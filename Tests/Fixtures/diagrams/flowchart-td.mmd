@@ -1,0 +1,10 @@
+flowchart TD
+    A[Receive order] --> B{In stock?}
+    B -->|Yes| C[Reserve items]
+    B -->|No| D[Back-order]
+    C --> E[Take payment]
+    D --> F[Notify customer]
+    E -->|paid| G[Ship parcel]
+    E -->|declined| F
+    F --> H[Close ticket]
+    G --> H

@@ -1,0 +1,11 @@
+flowchart LR
+    S[Source] --> A
+    S --> C
+    subgraph Web[Web tier]
+        A[Load balancer] --> B[App server]
+    end
+    subgraph Data[Data tier]
+        C[Primary] --> D[Replica]
+    end
+    B --> E[Metrics]
+    D --> E

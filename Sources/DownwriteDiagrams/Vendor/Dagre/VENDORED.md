@@ -58,3 +58,6 @@ ER diagrams. After vendoring, the code is ours: no sync script. Every local chan
    `EdgeId`, `GraphOptions`, `LayoutOptions`, `Order`, `Rank`, `Position` and the free function `layout` would
    otherwise be visible to every module that imports this one. Nothing was renamed. To compare a file with upstream,
    delete the `public `/`open ` modifiers from the upstream copy first (see the BeautifulMermaid `VENDORED.md`).
+
+Step 3 (the adapter's routing, plan D2) changed nothing here: dagre places nodes and reserves label room; the
+routing, container spacing and direction overrides are in `DagreRouting.swift` and `DagreWorld.swift` beside it.

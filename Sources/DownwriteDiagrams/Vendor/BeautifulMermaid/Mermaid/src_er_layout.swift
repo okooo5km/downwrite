@@ -192,6 +192,12 @@ private func _extractErLayout(
             }
             points.append(ErPoint(x: section.endPoint.x, y: section.endPoint.y))
         }
+        // DW: the label's centre as the layout placed it (upstream drew it at the path's midpoint,
+        // which need not be where the layout made room for it).
+        var labelPosition: ErPoint?
+        if let label = elkEdge.labels?.first, let lx = label.x, let ly = label.y {
+            labelPosition = ErPoint(x: lx + label.width / 2, y: ly + label.height / 2)
+        }
         relationships.append(
             PositionedErRelationship(
                 entity1: rel.entity1,
@@ -200,7 +206,8 @@ private func _extractErLayout(
                 cardinality2: rel.cardinality2,
                 label: rel.label,
                 identifying: rel.identifying,
-                points: points
+                points: points,
+                labelPosition: labelPosition
             )
         )
     }

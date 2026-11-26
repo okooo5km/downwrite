@@ -1,0 +1,10 @@
+flowchart LR
+    subgraph Frontend
+        A[Browser] --> B[React app]
+    end
+    subgraph Backend
+        C[API] --> D[(Postgres)]
+        C --> E[Cache]
+    end
+    B -->|HTTPS| C
+    E --> B

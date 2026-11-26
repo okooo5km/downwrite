@@ -1,0 +1,10 @@
+flowchart TB
+    S[Start] --> G1
+    subgraph G1[Group one]
+        B[Inside] --> C[Also inside]
+    end
+    G1 --> D[After group]
+    D --> G2
+    subgraph G2[Group two]
+        E[Left] --> F[Right]
+    end

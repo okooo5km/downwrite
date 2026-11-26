@@ -201,7 +201,7 @@ private func _renderRelationshipLabel(_ rel: PositionedErRelationship) -> String
         return ""
     }
 
-    let mid = _midpoint(rel.points)
+    let mid = rel.labelPosition ?? _midpoint(rel.points)  // DW: the layout's label position first
     let metrics = original_src_text_metrics.measureMultilineText(
         rel.label,
         fontSize: original_src_styles.FONT_SIZES.edgeLabel,

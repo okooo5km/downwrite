@@ -1,0 +1,11 @@
+flowchart TD
+    S[Start] --> A
+    S --> C
+    subgraph Left[Left team]
+        A[Design] --> B[Build]
+    end
+    subgraph Right[Right team]
+        C[Plan] --> D[Ship]
+    end
+    B --> E[Review]
+    D --> E

@@ -1,0 +1,7 @@
+flowchart TB
+    S[Start] --> P1
+    subgraph Pipeline
+        direction LR
+        P1[Fetch] --> P2[Parse] --> P3[Save]
+    end
+    P3 --> E[Done]

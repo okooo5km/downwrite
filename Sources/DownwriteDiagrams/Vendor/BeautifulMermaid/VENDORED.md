@@ -84,6 +84,22 @@ local change is marked with a `// DW:` comment in the file; `grep -rn "// DW:" .
    by 1.06 (`TextWidths.margin`); upstream's `fontSize * 0.15` pad is kept. `getCharWidth` and the mono measure
    (`estimateMonoTextWidth`, count × 0.6 × size) are unchanged.
 
+9. **Layout extractor tuned for the dagre adapter (plan D2, step 3)**, `src_layout.swift`:
+   - `_extractPositionedGraph` no longer calls `_alignLayerNodes` (the function is kept, unused). It snapped the
+     tops of nodes ELK staggers within a layer; dagre puts every node of a rank on one centre line, so the pass only
+     moved nodes of different heights off it after the edges had been routed to them.
+   - `_bundleEdgePaths` builds each fan-out or fan-in bundle as a proposal and keeps it only when
+     `_dwBundleIsClear` finds no trunk through a node, a header band, a container neither end is in, another edge's
+     label, along another edge, or ending within 8 pt of another edge's end; otherwise the edges keep the adapter's
+     routes. Upstream bundled unconditionally.
+   - `_clipToCircle` and `_clipToEllipseApprox` clip along the last segment's own axis when it is horizontal or
+     vertical, so an edge that meets a circle off its centre line stays orthogonal (upstream projected towards the
+     centre, which bent the last segment).
+10. **ER label position**, `src_er_parser.swift` / `src_er_layout.swift` / `src_er_renderer.swift`:
+    `PositionedErRelationship` gains `labelPosition` (the centre of the label the layout returned), and the renderer
+    draws the pill there, falling back to the path's midpoint as upstream did. Upstream drew it at the path's midpoint,
+    which need not be where the layout made room for it.
+
 ## Pending (later steps of the plan)
 
 - `src_xychart_renderer.swift`: a `NumberFormatter` (locale-dependent) formats interactive tooltip values; interactive
@@ -91,3 +107,5 @@ local change is marked with a `// DW:` comment in the file; `grep -rn "// DW:" .
 - The `<style>` block, the Google Fonts `@import`, `var(--…)` colours, `class` and `data-*` attributes (D4, step 4).
 - Parser quirks pinned by fixtures later (D10): statements are split on `;` as well as newlines, the whole source is
   XML-entity-decoded before parsing, and a node's label is taken from its first mention.
+- ER parser: `_parseCardinality` compares the sorted marker characters and accepts `o{`/`{o` but not `}o`, so a
+  relationship written `}o--…` is dropped silently (found in step 3; `er-three.mmd` uses `}|..o|` meanwhile).

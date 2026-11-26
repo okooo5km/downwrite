@@ -785,17 +785,20 @@ private func _bundleEdgePaths(
                 ? forward.compactMap { nodeMap[edges[$0].target]?.x }.min() ?? exitX
                 : forward.compactMap { nodeMap[edges[$0].target] }.map { $0.x + $0.width }.max() ?? exitX
             let junctionX = _adjustJunctionForGroups(exitX + (nearestX - exitX) / 2, refX: srcCX, refY: srcCY, groups: groups, direction: direction)
+            var proposed: [Int: [_PositionedPointPayload]] = [:]  // DW: bundled routes are checked before use
             for idx in forward {
                 guard let target = nodeMap[edges[idx].target] else { continue }
                 let entryX = isLR ? target.x : target.x + target.width
                 let entryY = target.y + target.height / 2
-                edges[idx].points = [
+                proposed[idx] = [
                     _PositionedPointPayload(x: exitX, y: exitY),
                     _PositionedPointPayload(x: junctionX, y: exitY),
                     _PositionedPointPayload(x: junctionX, y: entryY),
                     _PositionedPointPayload(x: entryX, y: entryY),
                 ]
-                processed.insert(idx)
+            }
+            if _dwBundleIsClear(proposed, edges, nodes, groups) {
+                for idx in forward { if let p = proposed[idx] { edges[idx].points = p; processed.insert(idx) } }
             }
         } else {
             let exitX = srcCX
@@ -805,18 +808,21 @@ private func _bundleEdgePaths(
                 ? forward.compactMap { nodeMap[edges[$0].target] }.map { $0.y + $0.height }.max() ?? exitY
                 : forward.compactMap { nodeMap[edges[$0].target]?.y }.min() ?? exitY
             let junctionY = _adjustJunctionForGroups(exitY + (nearestY - exitY) / 2, refX: srcCX, refY: srcCY, groups: groups, direction: direction)
+            var proposed: [Int: [_PositionedPointPayload]] = [:]  // DW: bundled routes are checked before use
             for idx in forward {
                 guard let target = nodeMap[edges[idx].target] else { continue }
                 let entryX = target.x + target.width / 2
                 // y=0 at top: TD enter at top of node = node.y
                 let entryY = isBT ? target.y + target.height : target.y
-                edges[idx].points = [
+                proposed[idx] = [
                     _PositionedPointPayload(x: exitX, y: exitY),
                     _PositionedPointPayload(x: exitX, y: junctionY),
                     _PositionedPointPayload(x: entryX, y: junctionY),
                     _PositionedPointPayload(x: entryX, y: entryY),
                 ]
-                processed.insert(idx)
+            }
+            if _dwBundleIsClear(proposed, edges, nodes, groups) {
+                for idx in forward { if let p = proposed[idx] { edges[idx].points = p; processed.insert(idx) } }
             }
         }
     }
@@ -854,16 +860,20 @@ private func _bundleEdgePaths(
                 ? forward.compactMap { nodeMap[edges[$0].source] }.map { $0.x + $0.width }.max() ?? entryX
                 : forward.compactMap { nodeMap[edges[$0].source]?.x }.min() ?? entryX
             let junctionX = _adjustJunctionForGroups(farthestX + (entryX - farthestX) / 2, refX: tgtCX, refY: tgtCY, groups: groups, direction: direction)
+            var proposed: [Int: [_PositionedPointPayload]] = [:]  // DW: bundled routes are checked before use
             for idx in forward {
                 guard let src = nodeMap[edges[idx].source] else { continue }
                 let exitX = isLR ? src.x + src.width : src.x
                 let exitY = src.y + src.height / 2
-                edges[idx].points = [
+                proposed[idx] = [
                     _PositionedPointPayload(x: exitX, y: exitY),
                     _PositionedPointPayload(x: junctionX, y: exitY),
                     _PositionedPointPayload(x: junctionX, y: entryY),
                     _PositionedPointPayload(x: entryX, y: entryY),
                 ]
+            }
+            if _dwBundleIsClear(proposed, edges, nodes, groups) {
+                for idx in forward { if let p = proposed[idx] { edges[idx].points = p } }
             }
         } else {
             let entryX = tgtCX
@@ -873,20 +883,90 @@ private func _bundleEdgePaths(
                 ? forward.compactMap { nodeMap[edges[$0].source]?.y }.min() ?? entryY
                 : forward.compactMap { nodeMap[edges[$0].source] }.map { $0.y + $0.height }.max() ?? entryY
             let junctionY = _adjustJunctionForGroups(farthestY + (entryY - farthestY) / 2, refX: tgtCX, refY: tgtCY, groups: groups, direction: direction)
+            var proposed: [Int: [_PositionedPointPayload]] = [:]  // DW: bundled routes are checked before use
             for idx in forward {
                 guard let src = nodeMap[edges[idx].source] else { continue }
                 let exitX = src.x + src.width / 2
                 // y=0 at top: TD exit at bottom = src.y + height
                 let exitY = isBT ? src.y : src.y + src.height
-                edges[idx].points = [
+                proposed[idx] = [
                     _PositionedPointPayload(x: exitX, y: exitY),
                     _PositionedPointPayload(x: exitX, y: junctionY),
                     _PositionedPointPayload(x: entryX, y: junctionY),
                     _PositionedPointPayload(x: entryX, y: entryY),
                 ]
             }
+            if _dwBundleIsClear(proposed, edges, nodes, groups) {
+                for idx in forward { if let p = proposed[idx] { edges[idx].points = p } }
+            }
         }
     }
+}
+
+// DW: upstream bundled fan-outs and fan-ins whatever was in the way (ELK's layouts rarely put anything
+// there). With dagre's a trunk can run through a node, a header band, a container it has no business in,
+// another edge's label or along another edge, or end where another edge ends; such a bundle is not made
+// and the edges keep the routes the layout gave them.
+private func _dwBundleIsClear(
+    _ proposed: [Int: [_PositionedPointPayload]],
+    _ edges: [_PositionedEdgePayload],
+    _ nodes: [_PositionedNodePayload],
+    _ groups: [_PositionedGroupPayload]
+) -> Bool {
+    let flat = _flattenGroupBounds(groups)
+    func crosses(_ a: _PositionedPointPayload, _ b: _PositionedPointPayload, _ x: Double, _ y: Double, _ w: Double, _ h: Double) -> Bool {
+        guard w > 0, h > 0 else { return false }
+        if abs(a.y - b.y) < 0.01 {
+            return a.y > y && a.y < y + h && min(max(a.x, b.x), x + w) - max(min(a.x, b.x), x) > 0.01
+        }
+        if abs(a.x - b.x) < 0.01 {
+            return a.x > x && a.x < x + w && min(max(a.y, b.y), y + h) - max(min(a.y, b.y), y) > 0.01
+        }
+        return true
+    }
+    func inside(_ p: _PositionedPointPayload, _ g: _PositionedGroupPayload) -> Bool {
+        p.x > g.x && p.x < g.x + g.width && p.y > g.y && p.y < g.y + g.height
+    }
+    for idx in proposed.keys.sorted() {
+        guard let pts = proposed[idx], pts.count >= 2 else { return false }
+        let edge = edges[idx]
+        for k in 1..<pts.count {
+            let a = pts[k - 1], b = pts[k]
+            for n in nodes {
+                let own = (n.id == edge.source && k == 1) || (n.id == edge.target && k == pts.count - 1)
+                if !own && crosses(a, b, n.x - 3, n.y - 3, n.width + 6, n.height + 6) { return false }
+            }
+            for g in flat {
+                if crosses(a, b, g.x, g.y, g.width, g.headerHeight) { return false }
+                // A container may be crossed only by an edge with an end inside it.
+                let ends = edge.points.count >= 2 ? (inside(edge.points[0], g) || inside(edge.points[edge.points.count - 1], g)) : false
+                if !ends && (crosses(a, b, g.x - 2, g.y - 2, g.width + 4, g.height + 4)) { return false }
+            }
+            for (o, other) in edges.enumerated() where proposed[o] == nil && o != idx {
+                if let label = other.label, !label.isEmpty, let c = other.labelPosition {
+                    let m = original_src_text_metrics.measureMultilineText(label, fontSize: original_src_styles.FONT_SIZES.edgeLabel,
+                                                                           fontWeight: original_src_styles.FONT_WEIGHTS.edgeLabel)
+                    let w = m.width + 20, h = m.height + 20
+                    if crosses(a, b, c.x - w / 2, c.y - h / 2, w, h) { return false }
+                }
+                guard other.points.count >= 2 else { continue }
+                for j in 1..<other.points.count {
+                    let c = other.points[j - 1], d = other.points[j]
+                    let sameH = abs(a.y - b.y) < 0.5 && abs(c.y - d.y) < 0.5 && abs(a.y - c.y) < 3
+                        && min(max(a.x, b.x), max(c.x, d.x)) - max(min(a.x, b.x), min(c.x, d.x)) > -1
+                    let sameV = abs(a.x - b.x) < 0.5 && abs(c.x - d.x) < 0.5 && abs(a.x - c.x) < 3
+                        && min(max(a.y, b.y), max(c.y, d.y)) - max(min(a.y, b.y), min(c.y, d.y)) > -1
+                    if sameH || sameV { return false }
+                }
+            }
+        }
+        for (o, other) in edges.enumerated() where proposed[o] == nil && o != idx && other.points.count >= 2 {
+            for q in [other.points[0], other.points[other.points.count - 1]] {
+                for p in [pts[0], pts[pts.count - 1]] where abs(p.x - q.x) < 8 && abs(p.y - q.y) < 8 { return false }
+            }
+        }
+    }
+    return true
 }
 
 private func _adjustJunctionForGroups(
@@ -1125,8 +1205,9 @@ private func _extractPositionedGraph(
         )
     }
 
-    // Layer alignment: snap same-layer nodes to uniform positions
-    _alignLayerNodes(&nodes, &edges, source.direction)
+    // DW: layer alignment is not run. It snaps the tops of nodes ELK staggered; dagre already puts every
+    // node of a rank on one centre line, so the pass would only move nodes of different heights off it
+    // after the edges were routed around them. (`_alignLayerNodes` is kept, unused.)
 
     // Bundle fan-out/fan-in edge paths into shared trunks
     _bundleEdgePaths(&edges, nodes, groups, source.direction)
@@ -1740,6 +1821,18 @@ private func _clipToCircle(
     halfW: Double, halfH: Double
 ) -> _PositionedPointPayload? {
     let radius = min(halfW, halfH)
+    // DW: clip along the segment's own axis, so an edge that reaches the circle off its centre line stays
+    // orthogonal (upstream projected towards the centre, which bends the last segment).
+    if abs(endpoint.x - adjacent.x) < 0.01 || abs(endpoint.y - adjacent.y) < 0.01 {
+        let vertical = abs(endpoint.x - adjacent.x) < 0.01
+        let off = vertical ? endpoint.x - cx : endpoint.y - cy
+        guard abs(off) < radius else { return nil }
+        let reach = sqrt(radius * radius - off * off)
+        if vertical {
+            return _PositionedPointPayload(x: endpoint.x, y: adjacent.y < cy ? cy - reach : cy + reach)
+        }
+        return _PositionedPointPayload(x: adjacent.x < cx ? cx - reach : cx + reach, y: endpoint.y)
+    }
     let dx = endpoint.x - cx
     let dy = endpoint.y - cy
     let dist = sqrt(dx * dx + dy * dy)
@@ -1778,6 +1871,17 @@ private func _clipToEllipseApprox(
     cx: Double, cy: Double,
     halfW: Double, halfH: Double
 ) -> _PositionedPointPayload? {
+    // DW: along the segment's own axis, as for circles above.
+    if abs(endpoint.x - adjacent.x) < 0.01 || abs(endpoint.y - adjacent.y) < 0.01 {
+        let vertical = abs(endpoint.x - adjacent.x) < 0.01
+        let t = vertical ? (endpoint.x - cx) / halfW : (endpoint.y - cy) / halfH
+        guard abs(t) < 1 else { return nil }
+        let reach = sqrt(1 - t * t)
+        if vertical {
+            return _PositionedPointPayload(x: endpoint.x, y: adjacent.y < cy ? cy - halfH * reach : cy + halfH * reach)
+        }
+        return _PositionedPointPayload(x: adjacent.x < cx ? cx - halfW * reach : cx + halfW * reach, y: endpoint.y)
+    }
     let dx = endpoint.x - cx
     let dy = endpoint.y - cy
     guard abs(dx) > 0.001 || abs(dy) > 0.001 else { return nil }

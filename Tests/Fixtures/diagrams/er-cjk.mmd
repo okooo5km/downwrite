@@ -1,0 +1,20 @@
+erDiagram
+    STUDENT ||--o{ ENROLLMENT : "选课"
+    COURSE ||--o{ ENROLLMENT : "包含"
+    TEACHER ||--|{ COURSE : "讲授 teaches"
+    STUDENT {
+        int id PK
+        string 姓名
+    }
+    COURSE {
+        int id PK
+        string 课程名称
+    }
+    ENROLLMENT {
+        int student_id FK
+        int course_id FK
+    }
+    TEACHER {
+        int id PK
+        string 姓名
+    }

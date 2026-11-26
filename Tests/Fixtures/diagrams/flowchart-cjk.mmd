@@ -1,0 +1,6 @@
+flowchart TD
+    A[开始] --> B[处理用户请求并返回结果]
+    B --> C{校验通过?}
+    C -->|是| D[结束]
+    C -->|否| E[Mixed 中文 and English 标签]
+    E --> B

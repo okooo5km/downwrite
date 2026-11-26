@@ -1,0 +1,14 @@
+stateDiagram-v2
+    [*] --> Off
+    Off --> On : power
+    state On {
+        [*] --> Standby
+        Standby --> Active : wake
+        state Active {
+            [*] --> Working
+            Working --> Saving : save
+            Saving --> Working : done
+        }
+        Active --> Standby : sleep
+    }
+    On --> Off : power

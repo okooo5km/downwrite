@@ -1,0 +1,5 @@
+flowchart RL
+    A[Input] --> B[Parse]
+    B --> C{Valid?}
+    C -->|yes| D[Store]
+    C -->|no| E[Reject]

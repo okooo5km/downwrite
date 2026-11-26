@@ -59,6 +59,8 @@ struct PositionedErRelationship: Sendable {
     var label: String
     var identifying: Bool
     var points: [ErPoint]
+    // DW: where the layout put the label (its centre); nil draws it at the path's midpoint as upstream did.
+    var labelPosition: ErPoint? = nil
 }
 
 struct ErPoint: Sendable {
