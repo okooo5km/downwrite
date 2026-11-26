@@ -90,6 +90,16 @@ final class DrawingTests: XCTestCase {
         XCTAssertGreaterThan(shift, 0.12, "selected text in a code block must show a selection highlight (shift \(shift))")
     }
 
+    /// Spec R13: token colours change the text's colour only, so a selection over coloured code still shows.
+    func testSelectionIsVisibleInsideAHighlightedCodeBlock() {
+        let h = EditorHarness(text: "intro\n\n```swift\nlet test = \"string\" // note\n```\n\nafter\n")
+        makeKey(h)
+        XCTAssertEqual(h.color(at: h.index(of: "\"string\"")), h.coordinator.styler.palette.tokens[.string].nsColor, "precondition: highlighted")
+        let word = NSRange(location: h.index(of: "\"string\" // note"), length: 16)
+        let shift = selectionShift(h, word: word) { self.rect(of: word, in: h).insetBy(dx: 1, dy: 3) }
+        XCTAssertGreaterThan(shift, 0.12, "selected highlighted code must show a selection highlight (shift \(shift))")
+    }
+
     func testSelectionIsVisibleInsideInlineCode() {
         let h = EditorHarness(text: "Some `Agy code` here and more words\n")
         makeKey(h)

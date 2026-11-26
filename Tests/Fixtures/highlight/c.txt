@@ -1,0 +1,123 @@
+C fixtures: see HighlightFixtureTests for the format.
+
+### preprocessor lines
+~~~ code
+#include <stdio.h>
+  #define MAX(a, b) ((a) > (b) ? (a) : (b))
+int x; # not first on its line
+~~~ tokens
+meta      "#include <stdio.h>"
+meta      "#define MAX(a, b) ((a) > (b) ? (a) : (b))"
+type      "int"
+
+### a directive continues over a backslash line break and stops at a comment
+~~~ code
+#define TWO \
+    2 // the value
+#if X /* why */ && Y
+~~~ tokens
+meta      "#define TWO \\\n    2 "
+comment   "// the value"
+meta      "#if X "
+comment   "/* why */"
+
+### comments do not nest in C
+~~~ code
+/* a /* b */ int c; */
+~~~ tokens
+comment   "/* a /* b */"
+type      "int"
+
+### strings, characters and prefixes
+~~~ code
+char *s = "tab\t\"q\""; char c = '\n'; wchar_t w = L'x'; const char *u = u8"ü";
+~~~ tokens
+type      "char"
+string    "\"tab\\t\\\"q\\\"\""
+type      "char"
+string    "'\\n'"
+type      "wchar_t"
+string    "L'x'"
+keyword   "const"
+type      "char"
+string    "u8\"ü\""
+
+### a string continues over an escaped line break
+~~~ code
+const char *s = "one \
+two";
+~~~ tokens
+keyword   "const"
+type      "char"
+string    "\"one \\\ntwo\""
+
+### numbers with suffixes and separators
+~~~ code
+unsigned long n = 0xFFul + 017 + 1'000'000 + 3.5f + 1e10L + 0b1010;
+~~~ tokens
+type      "unsigned"
+type      "long"
+number    "0xFFul"
+number    "017"
+number    "1'000'000"
+number    "3.5f"
+number    "1e10L"
+number    "0b1010"
+
+### keywords, types and constants
+~~~ code
+static inline bool ok(size_t n) { if (n == 0) return false; return sizeof(n) > 0 && NULL != nullptr; }
+~~~ tokens
+keyword   "static"
+keyword   "inline"
+type      "bool"
+function  "ok"
+type      "size_t"
+keyword   "if"
+number    "0"
+keyword   "return"
+constant  "false"
+keyword   "return"
+keyword   "sizeof"
+number    "0"
+constant  "NULL"
+constant  "nullptr"
+
+### capitals are not types in C, a struct's name is
+~~~ code
+struct point { int x; } p; FILE *f = fopen("a", "r"); enum Color c = RED;
+~~~ tokens
+keyword   "struct"
+type      "point"
+type      "int"
+function  "fopen"
+string    "\"a\""
+string    "\"r\""
+keyword   "enum"
+type      "Color"
+
+### C23 keywords
+~~~ code
+constexpr int k = 1; static_assert(k == 1); typeof(k) j; _Atomic int a; alignas(8) char b;
+~~~ tokens
+keyword   "constexpr"
+type      "int"
+number    "1"
+keyword   "static_assert"
+number    "1"
+keyword   "typeof"
+keyword   "_Atomic"
+type      "int"
+keyword   "alignas"
+number    "8"
+type      "char"
+
+### half-typed character and string
+~~~ code
+char c = 'x
+printf("%d
+~~~ tokens
+type      "char"
+string    "'x"
+function  "printf"
+string    "\"%d"

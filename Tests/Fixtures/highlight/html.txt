@@ -1,0 +1,114 @@
+HTML fixtures: see HighlightFixtureTests for the format.
+
+### comments
+~~~ code
+<!-- a comment with <tags> inside -->
+<p>text</p>
+<!-- spans
+lines -->
+~~~ tokens
+comment   "<!-- a comment with <tags> inside -->"
+tag       "p"
+tag       "p"
+comment   "<!-- spans\nlines -->"
+
+### tags, attributes and values
+~~~ code
+<a href="https://example.com" target='_blank' data-id=42 hidden>Link</a>
+<img src="x.png" alt="An &quot;image&quot;"/>
+<br />
+~~~ tokens
+tag       "a"
+attribute "href"
+string    "\"https://example.com\""
+attribute "target"
+string    "'_blank'"
+attribute "data-id"
+string    "42"
+attribute "hidden"
+tag       "a"
+tag       "img"
+attribute "src"
+string    "\"x.png\""
+attribute "alt"
+string    "\"An &quot;image&quot;\""
+tag       "br"
+
+### doctype and processing instructions as meta
+~~~ code
+<!DOCTYPE html>
+<?php echo 1; ?>
+<html lang="en">
+~~~ tokens
+meta      "<!DOCTYPE html>"
+meta      "<?php echo 1; ?>"
+tag       "html"
+attribute "lang"
+string    "\"en\""
+
+### entities
+~~~ code
+<p>Fish &amp; chips &lt;3 &#169; &#x1F600; &notanentity and & alone</p>
+~~~ tokens
+tag       "p"
+constant  "&amp;"
+constant  "&lt;"
+constant  "&#169;"
+constant  "&#x1F600;"
+tag       "p"
+
+### script and style bodies are plain
+~~~ code
+<script type="module">
+  if (a < b && "x") { /* not a comment here */ }
+</script>
+<style>p { color: red; }</STYLE>
+<p>after</p>
+~~~ tokens
+tag       "script"
+attribute "type"
+string    "\"module\""
+tag       "script"
+tag       "style"
+tag       "STYLE"
+tag       "p"
+tag       "p"
+
+### attribute values span lines
+~~~ code
+<div class="one
+two" id=main>
+~~~ tokens
+tag       "div"
+attribute "class"
+string    "\"one\ntwo\""
+attribute "id"
+string    "main"
+
+### a half-typed tag gives way to the next
+~~~ code
+<div class="a"
+<span>text</span>
+~~~ tokens
+tag       "div"
+attribute "class"
+string    "\"a\""
+tag       "span"
+tag       "span"
+
+### text is plain, and a lone < is not a tag
+~~~ code
+<p>1 < 2 and 3 > 2</p>
+~~~ tokens
+tag       "p"
+tag       "p"
+
+### half-typed: an unterminated comment runs to the end
+~~~ code
+<p>before</p>
+<!-- never closed
+<p>after</p>
+~~~ tokens
+tag       "p"
+tag       "p"
+comment   "<!-- never closed\n<p>after</p>"

@@ -79,7 +79,9 @@ extension PreviewState {
 /// find keep working) but take no space.
 final class MarkdownStyler {
     let typography: Typography
-    var palette: Palette { didSet { calloutColors.removeAll() } }
+    var palette: Palette { didSet { calloutColors.removeAll(); highlighting.palette = palette } }
+    /// Token colours of fenced code (`CodeHighlighting`): the cache, the per-line table and the colour table.
+    let highlighting: CodeHighlighting
     private let hiddenFont = NSFont.systemFont(ofSize: 0.1)
     /// `Palette.calloutColor` as an `NSColor`, per kind: asked for on every callout line, and it only changes with the palette.
     private var calloutColors: [CalloutKind: NSColor] = [:]
@@ -94,6 +96,7 @@ final class MarkdownStyler {
     init(typography: Typography, palette: Palette) {
         self.typography = typography
         self.palette = palette
+        highlighting = CodeHighlighting(palette: palette)
     }
 
     // MARK: Entry points
@@ -112,6 +115,7 @@ final class MarkdownStyler {
     func styleAll(into storage: NSTextStorage, analysis: MarkdownAnalysis, selection: NSRange, preview: PreviewState) {
         let all = NSRange(location: 0, length: storage.length)
         footnoteLines = FootnoteLines(analysis.footnotes)
+        highlighting.prepare(analysis)
         storage.beginEditing()
         // Reset to the base look first so characters outside any line (e.g. a trailing empty line) are sane.
         storage.setAttributes(baseAttributes(), range: all)
@@ -137,6 +141,7 @@ final class MarkdownStyler {
         guard !lines.isEmpty, storage.length > 0 else { return }
         let sorted = lines.sorted().filter { $0 < analysis.lines.count }
         footnoteLines = FootnoteLines(analysis.footnotes)
+        highlighting.prepare(analysis)
         var shared: [StyleRun]?
         let visible = sorted.filter { !preview.folded.contains($0) }
         if visible.count > 8, let first = visible.first, let last = visible.last {
@@ -313,6 +318,7 @@ final class MarkdownStyler {
             let attrs = runAttributes(run.flags, line: line, look: look)
             if !attrs.isEmpty { storage.addAttributes(attrs, range: rr) }
         }
+        highlighting.apply(line: index, range: r, storage: storage)
 
         let font = (base[.font] as? NSFont) ?? typography.font()
         if let task, let prefix = task.prefix, prefix.length > 0, NSMaxRange(prefix) <= storage.length {

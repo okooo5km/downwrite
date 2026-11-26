@@ -1,0 +1,108 @@
+Markdown fixtures: see HighlightFixtureTests for the format. No code line here may start with `### ` (the case header).
+
+### heading marks
+~~~ code
+# Title
+#### Fourth level with *emphasis*
+####### seven is not a heading
+#hashtag
+~~~ tokens
+keyword   "#"
+keyword   "####"
+keyword   "*"
+keyword   "*"
+
+### fences and their bodies are strings
+~~~ code
+Text before.
+```swift
+let x = 1
+```
+After.
+~~~ tokens
+string    "```swift"
+string    "let x = 1"
+string    "```"
+
+### a fence closes only with the same character and at least its length
+~~~ code
+````md
+```
+still inside
+~~~
+````
+done
+~~~ tokens
+string    "````md"
+string    "```"
+string    "still inside"
+string    "~~~"
+string    "````"
+
+### inline code
+~~~ code
+Use `let` or ``a ` b`` here, but ` alone stays plain.
+~~~ tokens
+string    "`let`"
+string    "``a ` b``"
+
+### emphasis marks
+~~~ code
+Some *emphasis*, **strong**, ***both***, _under_ and ~~struck~~ text.
+~~~ tokens
+keyword   "*"
+keyword   "*"
+keyword   "**"
+keyword   "**"
+keyword   "***"
+keyword   "***"
+keyword   "_"
+keyword   "_"
+keyword   "~~"
+keyword   "~~"
+
+### marks that are not emphasis
+~~~ code
+2 * 3 * 4, snake_case_name, \*escaped\*
+~~~ tokens
+
+### list markers are not emphasis
+~~~ code
+* item with *emphasis*
+- item
+1. first
+~~~ tokens
+keyword   "*"
+keyword   "*"
+
+### a thematic break is plain
+~~~ code
+***
+- - -
+~~~ tokens
+
+### link destinations
+~~~ code
+See [the docs](https://example.com/docs "Docs") and ![logo](img/logo.png).
+~~~ tokens
+string    "https://example.com/docs \"Docs\""
+string    "img/logo.png"
+
+### quotes are comments
+~~~ code
+> A quote with *emphasis* and `code`.
+>> nested
+~~~ tokens
+comment   "> A quote with *emphasis* and `code`."
+comment   ">> nested"
+
+### half-typed: an unclosed fence runs to the end
+~~~ code
+Intro
+```js
+const a = 1;
+more code
+~~~ tokens
+string    "```js"
+string    "const a = 1;"
+string    "more code"

@@ -1,0 +1,104 @@
+C++ fixtures: see HighlightFixtureTests for the format.
+
+### raw string literal
+~~~ code
+auto re = R"(a\d+"(b)c")";
+~~~ tokens
+keyword   "auto"
+string    "R\"(a\\d+\"(b)c\")\""
+
+### raw string with a delimiter spans lines
+~~~ code
+auto s = R"sql(SELECT ")"
+)" still)sql"; int n;
+~~~ tokens
+keyword   "auto"
+string    "R\"sql(SELECT \")\"\n)\" still)sql\""
+type      "int"
+
+### prefixed raw string
+~~~ code
+auto w = LR"x(wide)x";
+~~~ tokens
+keyword   "auto"
+string    "LR\"x(wide)x\""
+
+### an invalid raw delimiter is an ordinary string after R
+~~~ code
+auto s = R"a b(x)a b";
+~~~ tokens
+keyword   "auto"
+string    "\"a b(x)a b\""
+
+### classes, templates and namespaces
+~~~ code
+template <typename T> class Box final : public Base<T> { public: explicit Box(T v) noexcept; };
+~~~ tokens
+keyword   "template"
+keyword   "typename"
+type      "T"
+keyword   "class"
+type      "Box"
+keyword   "final"
+keyword   "public"
+keyword   "public"
+keyword   "explicit"
+function  "Box"
+keyword   "noexcept"
+
+### enum class names its type
+~~~ code
+enum class Color : uint8_t { Red };
+~~~ tokens
+keyword   "enum"
+keyword   "class"
+type      "Color"
+type      "uint8_t"
+
+### keywords of C++20 and later
+~~~ code
+co_return co_await std::move(x); concept C = requires { true; }; consteval int f();
+~~~ tokens
+keyword   "co_return"
+keyword   "co_await"
+function  "move"
+keyword   "concept"
+type      "C"
+keyword   "requires"
+constant  "true"
+keyword   "consteval"
+type      "int"
+function  "f"
+
+### digit separators, characters and constants
+~~~ code
+long long big = 1'234'567LL; char8_t c = u8'a'; bool b = nullptr == this;
+~~~ tokens
+type      "long"
+type      "long"
+number    "1'234'567LL"
+type      "char8_t"
+string    "u8'a'"
+type      "bool"
+constant  "nullptr"
+keyword   "this"
+
+### preprocessor and comments
+~~~ code
+#pragma once
+// line
+/* block */ using namespace std;
+~~~ tokens
+meta      "#pragma once"
+comment   "// line"
+comment   "/* block */"
+keyword   "using"
+keyword   "namespace"
+
+### half-typed raw string runs to the end
+~~~ code
+auto s = R"(never closed
+int x = 1;
+~~~ tokens
+keyword   "auto"
+string    "R\"(never closed\nint x = 1;"

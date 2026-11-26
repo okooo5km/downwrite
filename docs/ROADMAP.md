@@ -16,7 +16,7 @@ Candidate features that Downwrite does not have yet, with the reasoning for (and
 | -------------------------------------------------------------------- | ----------------------------------------------------- | --------------- | ----------------- | ---------------- |
 | [DW-001](#dw-001--export-and-print)                                  | Export and print                                      | 1               | Released (v0.9.3) | —                |
 | [DW-002](#dw-002--paste-and-drop-images)                             | Paste and drop images                                 | 1               | In progress       | 6hjfjGvqJXxhJqrH |
-| [DW-003](#dw-003--syntax-highlighting-in-code-blocks)                | Syntax highlighting in code blocks                    | 1               | Proposed          | 6hjfjGxrHHghQ9QH |
+| [DW-003](#dw-003--syntax-highlighting-in-code-blocks)                | Syntax highlighting in code blocks                    | 1               | In progress       | 6hjfjGxrHHghQ9QH |
 | [DW-004](#dw-004--typeset-math)                                      | Typeset math                                          | 1               | Proposed          | 6hjfjGw57MpVp2gq |
 | [DW-005](#dw-005--folders-quick-open-and-linking-between-notes)      | Folders, quick open and linking between notes         | 1               | Proposed          | 6hjfjH3Q4pH554Pq |
 | [DW-006](#dw-006--github-style-callouts)                             | GitHub-style callouts                                 | 2               | Released (v0.9.5) | —                |
@@ -81,10 +81,10 @@ Two agents can work on two items at once, each in its own git worktree and branc
 ## DW-003 — Syntax highlighting in code blocks
 
 - **Todoist:** https://app.todoist.com/app/task/6hjfjGxrHHghQ9QH
-- **Status:** Proposed
+- **Status:** In progress. Plan approved on 2026-11-26 and built on the branch `claude/syntax-highlight-82c3fe`, awaiting review ([`docs/changes/2026-11-26-syntax-highlight/`](changes/2026-11-26-syntax-highlight/intent.md)). The real-app self-test step is still owed.
 - **Why add it:** Fenced code is shown in a single monospaced style, so it looks unfinished next to the themed cards and careful typography around it. Anyone writing READMEs, documentation or tutorials expects ` ```swift ` to colour the code. The language is already parsed, and imported VS Code themes already carry `tokenColors` scopes that Downwrite reads and matches, so the colour data for token types partly exists.
 - **Why not, or what to watch:** This is where the project rule "keep the app light: no new dependencies without a strong reason" bites. The options are a hand-written tokenizer in `DownwriteCore` for a short list of languages (no dependency and testable on Linux, but limited coverage and ongoing upkeep) or a bundled highlighter such as highlight.js (broad coverage, but it adds size and a licence entry in `THIRD-PARTY-NOTICES.md` and `ThirdParty/`, and its output has to be mapped back onto text attributes because code cards are drawn by TextKit, not a web view). Every built-in palette would need token colours and keep to the legibility floors in `ThemeCatalogTests`.
-- **What the code has today:** The fence language is read in `MarkdownAnalyzer` only to recognise `mermaid`. All other code is one monospaced style with no token colours.
+- **What the code has today:** A hand-written lexer in `DownwriteCore` (`Highlight/`, no new dependency) colours fenced code in 23 languages by the fence's first word, in the editor and in print, PDF and HTML export (`language-…` and `tok-…` classes). Tokens are cached per block, so typing in body text lexes nothing, and only the colour changes. Every built-in theme has its own token colours, imported VS Code themes read theirs from `tokenColors`, and other palettes derive them; all keep to the legibility floors. Left for later: grammar-level accuracy (it reads words), code inside a quote or list line that starts with a partly consumed tab, and the real-app self-test.
 - **Related:** DW-004 (both are a bundled-library decision), DW-001.
 
 ## DW-004 — Typeset math

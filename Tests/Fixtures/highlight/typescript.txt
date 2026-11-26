@@ -1,0 +1,113 @@
+TypeScript fixtures: see HighlightFixtureTests for the format.
+
+### interfaces, types and built-in types
+~~~ code
+interface User { id: number; name?: string; tags: readonly string[] }
+type Id = string | bigint;
+~~~ tokens
+keyword   "interface"
+type      "User"
+type      "number"
+type      "string"
+keyword   "readonly"
+type      "string"
+keyword   "type"
+type      "Id"
+type      "string"
+type      "bigint"
+
+### generics, keyof and satisfies
+~~~ code
+function pick<T, K extends keyof T>(o: T, k: K): T[K] { return o[k] as T[K]; }
+const c = { a: 1 } satisfies Record<string, unknown>;
+~~~ tokens
+keyword   "function"
+function  "pick"
+type      "T"
+type      "K"
+keyword   "extends"
+keyword   "keyof"
+type      "T"
+type      "T"
+type      "K"
+type      "T"
+type      "K"
+keyword   "return"
+keyword   "as"
+type      "T"
+type      "K"
+keyword   "const"
+number    "1"
+keyword   "satisfies"
+type      "Record"
+type      "string"
+type      "unknown"
+
+### classes with modifiers and decorators
+~~~ code
+@Component({ selector: 'app' })
+export abstract class Base implements OnInit { private readonly x = 0; abstract run(): void; }
+~~~ tokens
+meta      "@Component"
+string    "'app'"
+keyword   "export"
+keyword   "abstract"
+keyword   "class"
+type      "Base"
+keyword   "implements"
+type      "OnInit"
+keyword   "private"
+keyword   "readonly"
+number    "0"
+keyword   "abstract"
+function  "run"
+keyword   "void"
+
+### enums, namespaces and declarations
+~~~ code
+declare namespace NS { enum Color { Red = 1 } }
+let v: never | undefined = undefined!;
+~~~ tokens
+keyword   "declare"
+keyword   "namespace"
+type      "NS"
+keyword   "enum"
+type      "Color"
+type      "Red"
+number    "1"
+keyword   "let"
+type      "never"
+constant  "undefined"
+constant  "undefined"
+
+### a regex after return, division after a call
+~~~ code
+const ok = (s: string): boolean => { return /^[a-z]+$/i.test(s) && f(x) / 2 > 1; };
+~~~ tokens
+keyword   "const"
+type      "string"
+type      "boolean"
+keyword   "return"
+string    "/^[a-z]+$/i"
+function  "test"
+function  "f"
+number    "2"
+number    "1"
+
+### template literal types
+~~~ code
+type Key = `on${Capitalize<string>}`;
+~~~ tokens
+keyword   "type"
+type      "Key"
+string    "`on${Capitalize<string>}`"
+
+### half-typed string and comment
+~~~ code
+const s: string = "abc
+/** docs
+~~~ tokens
+keyword   "const"
+type      "string"
+string    "\"abc"
+comment   "/** docs"

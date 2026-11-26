@@ -1,0 +1,74 @@
+XML fixtures: see HighlightFixtureTests for the format.
+
+### the declaration, comments and namespaces
+~~~ code
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- a comment -->
+<svg:rect xmlns:svg="http://www.w3.org/2000/svg" width="10"/>
+~~~ tokens
+meta      "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+comment   "<!-- a comment -->"
+tag       "svg:rect"
+attribute "xmlns:svg"
+string    "\"http://www.w3.org/2000/svg\""
+attribute "width"
+string    "\"10\""
+
+### CDATA is a string
+~~~ code
+<script><![CDATA[ if (a < b) { x = "y"; } ]]></script>
+~~~ tokens
+tag       "script"
+string    "<![CDATA[ if (a < b) { x = \"y\"; } ]]>"
+tag       "script"
+
+### a DOCTYPE is meta to its >
+~~~ code
+<!DOCTYPE note SYSTEM "Note.dtd">
+<note><to>Tove</to></note>
+~~~ tokens
+meta      "<!DOCTYPE note SYSTEM \"Note.dtd\">"
+tag       "note"
+tag       "to"
+tag       "to"
+tag       "note"
+
+### script bodies are not special in XML
+~~~ code
+<script><b>bold</b></script>
+~~~ tokens
+tag       "script"
+tag       "b"
+tag       "b"
+tag       "script"
+
+### plist
+~~~ code
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>Downwrite &amp; co</string>
+	<true/>
+</dict>
+</plist>
+~~~ tokens
+tag       "plist"
+attribute "version"
+string    "\"1.0\""
+tag       "dict"
+tag       "key"
+tag       "key"
+tag       "string"
+constant  "&amp;"
+tag       "string"
+tag       "true"
+tag       "dict"
+tag       "plist"
+
+### half-typed: unterminated CDATA runs to the end
+~~~ code
+<a><![CDATA[ never closed
+<b>still inside</b>
+~~~ tokens
+tag       "a"
+string    "<![CDATA[ never closed\n<b>still inside</b>"

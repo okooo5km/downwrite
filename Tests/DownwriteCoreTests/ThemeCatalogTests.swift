@@ -161,4 +161,34 @@ final class ThemeCatalogTests: XCTestCase {
             XCTAssertTrue(caution.r > caution.g && caution.r > caution.b, "\(theme) caution is red")
         }
     }
+
+    // MARK: Token colours (syntax highlighting, spec R19)
+
+    func testTokenColoursMeetTheirFloorsOnEveryBuiltInTheme() {
+        for t in ThemeCatalog.builtIn {
+            XCTAssertNotNil(t.palette.customTokens, "\(t.id) carries its own set")
+            for kind in TokenKind.allCases {
+                let c = t.palette.tokens[kind]
+                XCTAssertEqual(c.a, 1, "\(t.id) \(kind.name) is opaque")
+                XCTAssertGreaterThanOrEqual(c.contrast(with: t.palette.codeBackground), kind == .comment ? 3.0 : 4.5,
+                                            "\(t.id) \(kind.name) on the code card")
+            }
+        }
+    }
+
+    /// Plan D12: comment, string, keyword, number, function and the code text are pairwise at least ΔE*ab 15 apart in every
+    /// built-in theme (the closest pair, Latte's comment against its code text, is about 19.5).
+    func testTokenColoursArePairwiseDistinctOnEveryBuiltInTheme() {
+        for t in ThemeCatalog.builtIn {
+            let tokens = t.palette.tokens
+            let named: [(String, RGBA)] = [("comment", tokens[.comment]), ("string", tokens[.string]), ("keyword", tokens[.keyword]),
+                                           ("number", tokens[.number]), ("function", tokens[.function]), ("codeText", t.palette.codeText)]
+            for i in named.indices {
+                for j in named.indices where j > i {
+                    let d = deltaE(named[i].1, named[j].1)
+                    XCTAssertGreaterThanOrEqual(d, 15, "\(t.id): \(named[i].0) vs \(named[j].0) ΔE*ab \(d)")
+                }
+            }
+        }
+    }
 }

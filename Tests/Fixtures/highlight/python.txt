@@ -1,0 +1,169 @@
+Python fixtures: see HighlightFixtureTests for the format.
+
+### comments
+~~~ code
+# a comment
+x = 1  # trailing, with "quotes" inside
+~~~ tokens
+comment   "# a comment"
+number    "1"
+comment   "# trailing, with \"quotes\" inside"
+
+### single and double quotes
+~~~ code
+a = 'it\'s'
+b = "say \"hi\""
+c = "unterminated
+d = 2
+~~~ tokens
+string    "'it\\'s'"
+string    "\"say \\\"hi\\\"\""
+string    "\"unterminated"
+number    "2"
+
+### triple quotes span lines
+~~~ code
+doc = """first line
+second "line" with 'quotes'
+"""
+raw = '''x\'''y'''
+~~~ tokens
+string    "\"\"\"first line\nsecond \"line\" with 'quotes'\n\"\"\""
+string    "'''x\\'''y'''"
+
+### string prefixes in any case
+~~~ code
+p = r"\d+" + b'bytes' + f"{name!r}" + rb"\x00" + Rb'' + BR"" + fr'{x}' + u"text" + F"""
+{x}""" + ur"no"
+~~~ tokens
+string    "r\"\\d+\""
+string    "b'bytes'"
+string    "f\"{name!r}\""
+string    "rb\"\\x00\""
+string    "Rb''"
+string    "BR\"\""
+string    "fr'{x}'"
+string    "u\"text\""
+string    "F\"\"\"\n{x}\"\"\""
+string    "\"no\""
+
+### a raw string still skips an escaped quote
+~~~ code
+r"\"" == 'x'
+~~~ tokens
+string    "r\"\\\"\""
+string    "'x'"
+
+### numbers
+~~~ code
+n = [0, 42, 1_000_000, 3.14, .5, 1e-7, 6.02E23, 0xFF, 0o17, 0b1010, 2j, 1.5J]
+~~~ tokens
+number    "0"
+number    "42"
+number    "1_000_000"
+number    "3.14"
+number    ".5"
+number    "1e-7"
+number    "6.02E23"
+number    "0xFF"
+number    "0o17"
+number    "0b1010"
+number    "2j"
+number    "1.5J"
+
+### decorators
+~~~ code
+@dataclass
+@app.route("/", methods=["GET"])
+class Point:
+    x: int = 0
+m = a @ b
+~~~ tokens
+meta      "@dataclass"
+meta      "@app.route"
+string    "\"/\""
+string    "\"GET\""
+keyword   "class"
+type      "Point"
+type      "int"
+number    "0"
+
+### def and class names
+~~~ code
+async def fetch(url, *, timeout=None):
+    return await get(url)
+
+class Cache(dict):
+    def __init__(self):
+        super().__init__()
+~~~ tokens
+keyword   "async"
+keyword   "def"
+function  "fetch"
+constant  "None"
+keyword   "return"
+keyword   "await"
+function  "get"
+keyword   "class"
+type      "Cache"
+type      "dict"
+keyword   "def"
+function  "__init__"
+function  "super"
+function  "__init__"
+
+### keywords, constants and built-in types
+~~~ code
+if x is not None and y in items or not z:
+    pass
+elif True: raise ValueError(str(x))
+else: lambda: False
+~~~ tokens
+keyword   "if"
+keyword   "is"
+keyword   "not"
+constant  "None"
+keyword   "and"
+keyword   "in"
+keyword   "or"
+keyword   "not"
+keyword   "pass"
+keyword   "elif"
+constant  "True"
+keyword   "raise"
+type      "ValueError"
+type      "str"
+keyword   "else"
+keyword   "lambda"
+constant  "False"
+
+### capitalised names are types, constant case is not
+~~~ code
+MAX_SIZE = 10
+HTTP_OK = 200
+URL = Path("x")
+user: Optional[User] = load()
+~~~ tokens
+number    "10"
+number    "200"
+type      "URL"
+type      "Path"
+string    "\"x\""
+type      "Optional"
+type      "User"
+function  "load"
+
+### a word before a parenthesis is a call
+~~~ code
+print (len(xs), obj.method(), callback)
+~~~ tokens
+function  "print"
+function  "len"
+function  "method"
+
+### half-typed: an unterminated triple quote runs to the end
+~~~ code
+s = """never closed
+def f(): pass
+~~~ tokens
+string    "\"\"\"never closed\ndef f(): pass"

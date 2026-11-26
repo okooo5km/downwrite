@@ -137,6 +137,20 @@ final class PrintStyleTests: XCTestCase {
         }
     }
 
+    /// Spec R22: one rule per token kind, from the Downwrite light theme's token colours whatever the window uses; comments italic.
+    func testTokenRulesUseTheLightThemesTokenColours() {
+        XCTAssertEqual(light.tokens, .downwriteLight)
+        for css in [screen, print] {
+            XCTAssertEqual(css.components(separatedBy: ".tok-").count - 1, TokenKind.allCases.count, "one rule per kind, no more")
+            for kind in TokenKind.allCases {
+                let rule = declarations(".tok-\(kind.name)", in: css)
+                XCTAssertEqual(rule["color"], light.tokens[kind].css, "\(kind) colour")
+                XCTAssertEqual(rule["font-style"], kind == .comment ? "italic" : nil, "\(kind) style")
+                XCTAssertEqual(rule.count, kind == .comment ? 2 : 1, "\(kind) sets nothing else")
+            }
+        }
+    }
+
     func testPlainQuotesKeepTheirRuleAndCalloutsStayWholeOnAPage() {
         for css in [screen, print] {
             XCTAssertTrue(declarations("blockquote", in: css)["border-left"]?.contains(light.quoteBar.css) == true)

@@ -277,7 +277,12 @@ final class DocumentRenderer {
             diagrams.append(c.code.hasSuffix("\n") ? String(c.code.dropLast()) : c.code)
             html += Self.slot(firstDiagram + diagrams.count - 1) + "\n"
         } else {
-            html += "<pre><code>" + Self.escapeText(c.code) + "</code></pre>\n"
+            let cls = HighlightMarkup.languageClass(language).map { " class=\"language-\($0)\"" } ?? ""
+            // Only a block the editor can place is coloured, so the two agree on every block (`CodePlacement.isPlaceable`).
+            let supported = CodeLanguage(infoWord: language) != nil
+            let text = c.code.hasSuffix("\n") ? String(c.code.dropLast()) : c.code
+            let placeable = supported && CodePlacement.isPlaceable(c, text: text, in: source)
+            html += "<pre><code" + cls + ">" + HighlightMarkup.code(c.code, infoWord: language, highlight: placeable) + "</code></pre>\n"
         }
         endBlock()
     }
