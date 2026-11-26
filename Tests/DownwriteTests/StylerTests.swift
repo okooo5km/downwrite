@@ -523,7 +523,7 @@ final class StylerTests: XCTestCase {
     }
 
     func testEachKindGetsItsOwnMarkAndColour() throws {
-        let text = "> [!NOTE]\n> a\n\n> [!TIP]\n> a\n\n> [!IMPORTANT]\n> a\n\n> [!WARNING]\n> a\n\n> [!CAUTION]\n> a\n"
+        let text = CalloutKind.allCases.map { "> [!\($0.rawValue.uppercased())]\n> a\n" }.joined(separator: "\n")
         let h = EditorHarness(text: text)
         h.select(text.utf16.count)
         var colours: [NSColor] = []
@@ -533,7 +533,8 @@ final class StylerTests: XCTestCase {
             XCTAssertEqual(mark.name, kind.title)
             colours.append(mark.color)
         }
-        XCTAssertEqual(Set(colours.map { $0.hashValue }).count, 5)
+        XCTAssertEqual(Set(colours.prefix(CalloutKind.github.count).map { $0.hashValue }).count, 5, "GitHub's five are five colours")
+        XCTAssertEqual(Set(colours.map { $0.hashValue }).count, 8, "Obsidian's kinds share hues, three have their own (C5)")
     }
 
     func testPlainQuotesCarryNoCalloutAttributesAtAll() throws {

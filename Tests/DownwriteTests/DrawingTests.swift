@@ -727,7 +727,7 @@ final class DrawingTests: XCTestCase {
         XCTAssertEqual(inkPoints(render(h), in: strip, h).count, 0, "nothing is drawn where the callout was")
     }
 
-    func testTheFiveIconsAreDifferentShapesEvenInOneColour() throws {
+    func testEveryKindsIconIsADifferentShapeEvenInOneColour() throws {
         let side = 48
         func alpha(_ kind: CalloutKind) throws -> [CGFloat] {
             let rep = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8, samplesPerPixel: 4,
@@ -739,8 +739,11 @@ final class DrawingTests: XCTestCase {
             NSGraphicsContext.restoreGraphicsState()
             return (0..<side * side).map { rep.colorAt(x: $0 % side, y: $0 / side)?.alphaComponent ?? 0 }
         }
+        XCTAssertEqual(CalloutKind.allCases.count, 15)
+        XCTAssertEqual(Set(CalloutKind.allCases.map(CalloutIcon.symbolName)).count, 15, "fifteen different symbols")
         var shapes: [CalloutKind: [CGFloat]] = [:]
         for kind in CalloutKind.allCases {
+            XCTAssertNotNil(NSImage(systemSymbolName: CalloutIcon.symbolName(for: kind), accessibilityDescription: nil), "\(kind)'s symbol exists")
             let a = try alpha(kind)
             shapes[kind] = a
             let covered = CGFloat(a.filter { $0 > 0.5 }.count) / CGFloat(a.count)

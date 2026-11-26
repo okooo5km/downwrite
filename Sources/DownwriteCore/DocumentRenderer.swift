@@ -282,6 +282,7 @@ final class DocumentRenderer {
                 calloutTitleSentinels = sentinels(inSourceOf: marker)
                 var rest = Substring(marker.string)
                 rest = rest.firstIndex(of: "]").map { rest[rest.index(after: $0)...] } ?? ""
+                if rest.first == "+" || rest.first == "-" { rest = rest.dropFirst() }   // the fold sign (`CalloutSyntax` accepted it)
                 rest = rest.drop(while: { $0 == " " || $0 == "\t" })
                 // The node itself stays (cut at the front when written), so its place in the source is still known.
                 if rest.isEmpty { kids.removeFirst() } else { lead = marker.string.utf16.count - rest.utf16.count }

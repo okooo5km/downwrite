@@ -125,7 +125,8 @@ public struct CalloutInfo: Equatable, Sendable {
     public var lastLine: Int
     /// The line `[!TYPE]` is on: `firstLine`, or a later one when the quote opens with blank `>` lines.
     public var markerLine: Int
-    /// `[!TYPE]` plus the whitespace after it, up to the title or the end of the line's content. This is what hides.
+    /// `[!TYPE]`, its fold sign (`+`/`-`) if any, and the whitespace after it, up to the title or the end of the line's content.
+    /// This is what hides.
     public var markerRange: NSRange
     /// The title: the rest of the marker line, trimmed. Nil when the author wrote none.
     public var titleRange: NSRange?

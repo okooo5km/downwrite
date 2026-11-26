@@ -105,7 +105,9 @@ final class CalloutTests: XCTestCase {
     // MARK: Kinds
 
     func testKindFromMarkerWordInAnyCase() {
-        XCTAssertEqual(CalloutKind.allCases, [.note, .tip, .important, .warning, .caution])
+        XCTAssertEqual(CalloutKind.allCases, [.note, .tip, .important, .warning, .caution,
+                                              .abstract, .info, .todo, .success, .question, .failure, .danger, .bug, .example, .quote])
+        XCTAssertEqual(CalloutKind.github, [.note, .tip, .important, .warning, .caution])
         for kind in CalloutKind.allCases {
             XCTAssertEqual(CalloutKind(marker: kind.rawValue), kind)
             XCTAssertEqual(CalloutKind(marker: kind.rawValue.uppercased()), kind)
@@ -115,12 +117,33 @@ final class CalloutTests: XCTestCase {
         XCTAssertEqual(CalloutKind(marker: "wARNING"), .warning)
     }
 
+    /// C1: Obsidian's aliases, plus `hint` and `attention`; `important` and `caution` keep GitHub's reading (kinds of their own).
+    static let aliases: [String: CalloutKind] = [
+        "hint": .tip, "attention": .warning, "summary": .abstract, "tldr": .abstract, "check": .success, "done": .success,
+        "help": .question, "faq": .question, "fail": .failure, "missing": .failure, "error": .danger, "cite": .quote,
+    ]
+
+    func testAliasesInEveryASCIICase() {
+        for (alias, kind) in Self.aliases {
+            let variants = [alias, alias.uppercased(), alias.prefix(1).uppercased() + alias.dropFirst(),
+                            String(alias.enumerated().map { $0.offset % 2 == 0 ? Character($0.element.uppercased()) : $0.element })]
+            for v in variants {
+                XCTAssertEqual(CalloutKind(marker: v), kind, v)
+                XCTAssertEqual(classify("> [!\(v)]\n> body\n"), .callout(kind, title: nil), v)
+            }
+        }
+        XCTAssertEqual(CalloutKind(marker: "important"), .important)
+        XCTAssertEqual(CalloutKind(marker: "caution"), .caution)
+    }
+
     func testKindTitles() {
-        XCTAssertEqual(CalloutKind.allCases.map(\.title), ["Note", "Tip", "Important", "Warning", "Caution"])
+        XCTAssertEqual(CalloutKind.allCases.map(\.title), ["Note", "Tip", "Important", "Warning", "Caution", "Abstract", "Info", "Todo",
+                                                           "Success", "Question", "Failure", "Danger", "Bug", "Example", "Quote"])
+        XCTAssertEqual(CalloutKind(marker: "faq")?.title, "Question", "the label is the kind's name, not the alias (C2)")
     }
 
     func testUnknownOrMalformedWordsAreNotKinds() {
-        for word in ["", "info", "NOTES", "NOTE ", " NOTE", "no te", "danger", "quote", "[!NOTE]"] {
+        for word in ["", "foo", "NOTES", "NOTE ", " NOTE", "no te", "infos", "quotes", "[!NOTE]", "tl;dr", "faq-", "+", "-"] {
             XCTAssertNil(CalloutKind(marker: word), word)
         }
     }
@@ -138,7 +161,7 @@ final class CalloutTests: XCTestCase {
 
     func testEveryRowIsClassifiedAsTheFileSays() throws {
         let rows = try Self.rows()
-        XCTAssertGreaterThanOrEqual(rows.count, 45, "the fixture lost rows")
+        XCTAssertGreaterThanOrEqual(rows.count, 85, "the fixture lost rows")
         XCTAssertEqual(Set(rows.map(\.id)).count, rows.count, "row ids must be unique")
         for row in rows {
             XCTAssertEqual(classify(row.source), row.expected, "row \(row.id)\n\(row.source.debugDescription)")
@@ -211,11 +234,28 @@ final class CalloutTests: XCTestCase {
     }
 
     func testMarkerMustBeFollowedByEndOfLineOrWhitespace() {
-        for tail in ["+", "-", ":", "\\", "x", "!", ")", "["] {
+        for tail in [":", "\\", "x", "!", ")", "[", "+x", "-:", "+-", "--", "++", "-x", "+\\", "-!"] {
             XCTAssertEqual(classify("> [!NOTE]\(tail)\n> body\n"), .plain, "tail \(tail)")
         }
         XCTAssertEqual(classify("> [!NOTE] x\n"), .callout(.note, title: "x"))
         XCTAssertEqual(classify("> [!NOTE]\tx\n"), .callout(.note, title: "x"))
+    }
+
+    /// C3: one `+` or `-` right after `]` is the fold sign; it is part of the marker (it hides with it) and never of the title.
+    func testAFoldSignIsPartOfTheMarker() throws {
+        for sign in ["+", "-"] {
+            XCTAssertEqual(classify("> [!NOTE]\(sign)\n> body\n"), .callout(.note, title: nil), sign)
+            XCTAssertEqual(classify("> [!NOTE]\(sign)\n"), .plain, "nothing follows: \(sign)")
+            XCTAssertEqual(classify("> [!NOTE]\(sign) \t \n"), .plain, "only whitespace follows: \(sign)")
+            let text = "> [!faq]\(sign) Why?\n> body\n"
+            let found = try XCTUnwrap(matches(text).first)
+            XCTAssertEqual(found.match.kind, .question)
+            XCTAssertEqual(slice(text, found.match.markerRange), "[!faq]\(sign) ")
+            XCTAssertEqual(found.title, "Why?")
+            let alone = "> [!TIP]\(sign)\n> body\n"
+            XCTAssertEqual(slice(alone, try XCTUnwrap(matches(alone).first).match.markerRange), "[!TIP]\(sign)")
+        }
+        XCTAssertEqual(classify("> [!NOTE] - x\n"), .callout(.note, title: "- x"), "a sign after a space is title text")
     }
 
     // MARK: Ranges

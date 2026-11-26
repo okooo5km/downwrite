@@ -188,6 +188,18 @@ final class CalloutEditorTests: XCTestCase {
         XCTAssertEqual(log.messages.count, 4)
     }
 
+    /// C2: an alias is announced by its kind's name, and a fold sign changes nothing.
+    func testAnAliasIsAnnouncedByItsKindsName() {
+        let text = "intro\n\n> [!faq]- Why?\n> q1\n\nmid\n\n> [!cite]\n> c1\n\nend\n"
+        let h = EditorHarness(text: text)
+        let log = announcements(h)
+        XCTAssertEqual(callouts(h), [.question, .quote])
+        h.select(h.index(of: "q1"))
+        h.select(h.index(of: "mid"))
+        h.select(h.index(of: "c1"))
+        XCTAssertEqual(log.messages, ["Question callout", "Quote callout"])
+    }
+
     func testASelectionThatTouchesACalloutAnnouncesTheFirstOne() {
         let text = "intro\n\n> [!NOTE]\n> a\n\nmid\n\n> [!CAUTION]\n> c\n\nend\n"
         let h = EditorHarness(text: text)
