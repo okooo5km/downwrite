@@ -3,7 +3,7 @@ type: plan
 id: 2026-11-26-mermaid-native
 intent: ./intent.md
 spec: ./spec.md
-status: in-progress     # draft | approved | in-progress | done
+status: done            # draft | approved | in-progress | done
 approved: 2026-11-26
 branch: claude/mermaid-native-c775bc
 ---

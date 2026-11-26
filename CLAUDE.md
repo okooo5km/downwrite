@@ -156,6 +156,7 @@ Always update `FEATURE-LIST.md` (repo root) after a new feature has been fully r
 - cmark reports a table's range, and its header's range, from a text line directly above the header, so never derive a position inside a table from `range.lowerBound` (the delimiter row is the line above the first body row), and give every table corpus a text-line-above case (DW-025's no-change corpus had none, and a valid GFM table lost its table until review found it).
 
 - `String` equality and hashing are canonical equivalence: `é` as U+00E9 and as `e` + U+0301 are equal `String`s with different UTF-16 lengths. A cache or a "did it change" check keyed by `String` therefore hands one text the other's offsets (the token cache did, and a same-length swap of the two forms left the styler's token table stale). Anything that carries UTF-16 offsets compares units (`HighlightCache.sameUnits`, `sameBlocks`), and its tests put an NFC text next to an NFD one.
+- A process-wide cache shared by every editor (`DiagramRenderer`'s) makes app tests depend on their order: a picture an earlier test rendered is found at once by a later one, so a card has its real height where a freshly styled copy has the placeholder. `WindowSweeper` empties the cache after each test; a test that wants a cache hit fills it itself (`TypingStabilityTests.testRestyleMatchesAFreshStyleWithTheLightPicturesCached`).
 
 ## Agent backlog
 
