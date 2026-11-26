@@ -2,7 +2,8 @@
 type: spec
 id: 2026-11-26-footnotes
 intent: ./intent.md
-status: draft
+status: approved
+approved: 2026-11-26
 ---
 
 # Spec: real footnotes
