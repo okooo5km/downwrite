@@ -3,7 +3,8 @@ type: plan
 id: 2026-11-26-footnotes
 intent: ./intent.md
 spec: ./spec.md
-status: draft           # draft | approved | in-progress | done
+status: in-progress     # draft | approved | in-progress | done
+approved: 2026-11-26
 branch: claude/footnotes-c26f97
 ---
 
