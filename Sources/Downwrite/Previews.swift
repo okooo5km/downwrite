@@ -365,6 +365,8 @@ final class DiagramOverlay {
         return out
     }
     var diagramViews: [DiagramView] { entries.values.map(\.view) }
+    /// The card of the block starting at `firstLine` (tests).
+    func card(firstLine: Int) -> DiagramView? { entries[firstLine]?.view }
 
     // MARK: CSV/TSV cards
 
@@ -550,52 +552,78 @@ final class DiagramOverlay {
             if case .dataTable(let t) = b.kind { tables.append((b, t)) } else { blocks.append(b) }
         }
         _ = syncTables(tables, style: tableStyle ?? self.tableStyle)
-        // Cards are filed under their block's first line, which moves whenever a line is typed above them. A card whose block
-        // has the same content at another line moves with it instead of being thrown away and rendered again.
-        let keep = Set(blocks.map(\.firstLine))
-        var orphans = entries.filter { !keep.contains($0.key) }
-        for key in orphans.keys { entries[key] = nil }
-        var changed = false
-        for block in blocks {
-            var blockStyle: HTMLPageStyle?
-            var blockTheme: DiagramTheme?
+        // Cards are filed under their block's first line, which moves whenever a line is typed above them. Each block takes,
+        // in this order: the card at its own line if it shows the same thing; else the nearest card that shows the same thing
+        // (the block moved: the card moves with it instead of being rendered again, and no other block's card stands in for
+        // it meanwhile); else the card left at its own line (the block itself was edited: it keeps the old picture while the
+        // new one renders); else a new card. What is left is dropped.
+        struct Want { let block: PreviewBlock; let theme: DiagramTheme?; let style: HTMLPageStyle? }
+        let wants = blocks.map { block -> Want in
             switch block.kind {
-            case .html: blockStyle = style
-            case .mermaid: blockTheme = theme
-            case .image, .dataTable: break                  // (no `.dataTable` gets here: see `syncTables`)
+            case .html: return Want(block: block, theme: nil, style: style)
+            case .mermaid: return Want(block: block, theme: theme, style: nil)
+            case .image, .dataTable: return Want(block: block, theme: nil, style: nil)     // (no `.dataTable` gets here: see `syncTables`)
             }
-            if var e = entries[block.firstLine] {
-                e.view.isHidden = hiddenLines.contains(block.firstLine)
-                if e.kind == block.kind && e.theme == blockTheme && e.style == blockStyle && (!dependsOnBase(block.kind) || e.base == baseURL) { continue }
+        }
+        func same(_ e: Entry, _ w: Want) -> Bool {
+            e.kind == w.block.kind && e.theme == w.theme && e.style == w.style && (!dependsOnBase(w.block.kind) || e.base == baseURL)
+        }
+        let old = entries
+        var claimed = Set<Int>()
+        var source: [Int: Int] = [:]                        // block's first line → the old line of the card it takes
+        for w in wants {
+            let line = w.block.firstLine
+            if let e = old[line], same(e, w) { source[line] = line; claimed.insert(line) }
+        }
+        for w in wants where source[w.block.firstLine] == nil {
+            let line = w.block.firstLine
+            if let moved = old.filter({ !claimed.contains($0.key) && same($0.value, w) })
+                .min(by: { (abs($0.key - line), $0.key) < (abs($1.key - line), $1.key) }) {
+                source[line] = moved.key; claimed.insert(moved.key)
+            }
+        }
+        for w in wants where source[w.block.firstLine] == nil {
+            let line = w.block.firstLine
+            if old[line] != nil, !claimed.contains(line) { source[line] = line; claimed.insert(line) }
+        }
+        for (key, gone) in old where !claimed.contains(key) {
+            gone.task?.cancel()
+            gone.view.removeFromSuperview()
+        }
+        entries = [:]
+        for w in wants {
+            guard let from = source[w.block.firstLine], let e = old[from] else { continue }
+            e.view.isHidden = hiddenLines.contains(w.block.firstLine)
+            entries[w.block.firstLine] = e
+        }
+        var changed = false
+        for w in wants {
+            let line = w.block.firstLine
+            if let from = source[line], var e = entries[line] {
+                if same(e, w) {
+                    // (A moved card's render files its result under the old line: start it again under the new one.)
+                    if from != line, e.rendering, start(line) { changed = true }
+                    continue
+                }
                 e.task?.cancel()
                 // Typing in a diagram's source waits for a pause; a new theme draws at once (from the cache if it can).
-                let edited = e.kind != block.kind && e.hasRendered
-                e.kind = block.kind; e.theme = blockTheme; e.style = blockStyle; e.base = baseURL
-                entries[block.firstLine] = e
-                if start(block.firstLine, debounce: edited) { changed = true }
-            } else if let moved = orphans.filter({ $0.value.kind == block.kind && $0.value.theme == blockTheme && $0.value.style == blockStyle && (!dependsOnBase(block.kind) || $0.value.base == baseURL) })
-                        .min(by: { abs($0.key - block.firstLine) < abs($1.key - block.firstLine) }) {
-                orphans[moved.key] = nil
-                moved.value.view.isHidden = hiddenLines.contains(block.firstLine)
-                entries[block.firstLine] = moved.value
-                if moved.value.rendering, start(block.firstLine) { changed = true }       // (its result would be filed under the old line)
+                let edited = e.kind != w.block.kind && e.hasRendered
+                e.kind = w.block.kind; e.theme = w.theme; e.style = w.style; e.base = baseURL
+                entries[line] = e
+                if start(line, debounce: edited) { changed = true }
             } else {
                 let v = DiagramView(frame: NSRect(x: 0, y: 0, width: availableWidth, height: 100))
-                v.isHidden = hiddenLines.contains(block.firstLine)
+                v.isHidden = hiddenLines.contains(line)
                 v.applyPalette(palette)
                 // (An HTML card shows nothing, and keeps no room, until it knows how tall it is; a diagram says "Rendering…" only
                 // if its picture takes a while.)
-                if case .image = block.kind { v.showLoading(palette: palette) }
+                if case .image = w.block.kind { v.showLoading(palette: palette) }
                 tv.addSubview(v)
-                entries[block.firstLine] = Entry(kind: block.kind, theme: blockTheme, style: blockStyle, view: v,
-                                                 reserved: blockStyle == nil ? 72 : 0, base: baseURL)
+                entries[line] = Entry(kind: w.block.kind, theme: w.theme, style: w.style, view: v,
+                                      reserved: w.style == nil ? 72 : 0, base: baseURL)
                 changed = true
-                start(block.firstLine)
+                start(line)
             }
-        }
-        for (_, gone) in orphans {
-            gone.task?.cancel()
-            gone.view.removeFromSuperview()
         }
         if changed { onReservedHeightsChanged?() }
     }

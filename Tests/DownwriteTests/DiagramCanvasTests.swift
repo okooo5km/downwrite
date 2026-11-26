@@ -513,6 +513,78 @@ final class DiagramCanvasTests: XCTestCase {
         XCTAssertEqual(ink.height, expected.height, accuracy: 1.5, message)
     }
 
+    // MARK: A moved block keeps its own card (final review P2)
+
+    func testLinesInsertedAboveTwoDiagramsLeaveEachWithItsOwnCard() async throws {
+        let a = fresh("Alpha"), b = fresh("Beta")
+        // Two pictures of different heights, so a card shown under the wrong block would reserve the wrong room.
+        let text = "intro\n\n" + fence("flowchart TD\n  A[\(a)] --> B[Two] --> C[Three]") + "\nmiddle\n\n"
+            + fence("flowchart LR\n  P[\(b)] --> Q[Other]") + "\nafter\n"
+        let h = EditorHarness(text: text)
+        h.pinColumnWidth()
+        h.select(0)
+        let overlay: DiagramOverlay = h.coordinator.overlay!
+        let lines = h.coordinator.analysis.previewBlocks.map(\.firstLine)
+        XCTAssertEqual(lines.count, 2)
+        let (lineA, lineB) = (lines[0], lines[1])
+        let ready = await waitUntil {
+            overlay.card(firstLine: lineA)?.drawing != nil && overlay.card(firstLine: lineB)?.drawing != nil
+                && (overlay.reservedHeights[lineA] ?? 72) != 72 && (overlay.reservedHeights[lineB] ?? 72) != 72
+        }
+        XCTAssertTrue(ready)
+        let cardA = try XCTUnwrap(overlay.card(firstLine: lineA)), cardB = try XCTUnwrap(overlay.card(firstLine: lineB))
+        let pictureA = try XCTUnwrap(cardA.drawing), pictureB = try XCTUnwrap(cardB.drawing)
+        let roomA = try XCTUnwrap(overlay.reservedHeights[lineA]), roomB = try XCTUnwrap(overlay.reservedHeights[lineB])
+        XCTAssertNotEqual(roomA, roomB, "the test needs two heights")
+        let renders = DiagramRenderer.shared.renderCount
+
+        // One edit that moves the first block exactly onto the line the second one started on.
+        let shift = lineB - lineA
+        let inserted = String(repeating: "x\n", count: shift)
+        let at = h.index(of: "\n\n```mermaid") + 1
+        h.select(at)
+        var edits: [NSRange] = []
+        let g = h.recordGeometry { edits = h.recordEdits { h.type(inserted) } }
+        XCTAssertLessThanOrEqual(g.clip, 0.5, "the scroll position moved: \(g)")
+        XCTAssertLessThanOrEqual(g.height, 0.5, "the text view's height went past where it settled: \(g)")
+        let insertedRange = NSRange(location: at, length: inserted.utf16.count)
+        for e in edits {
+            XCTAssertTrue(e.location >= insertedRange.location && NSMaxRange(e) <= NSMaxRange(insertedRange) + 1,
+                          "a storage write \(e) outside the inserted lines \(insertedRange)")
+        }
+        func check(_ when: String) {
+            XCTAssertTrue(overlay.card(firstLine: lineA + shift) === cardA, "\(when): the first block lost its card")
+            XCTAssertTrue(overlay.card(firstLine: lineB + shift) === cardB, "\(when): the second block lost its card")
+            XCTAssertTrue(cardA.drawing == pictureA, "\(when): the first block shows another picture")
+            XCTAssertTrue(cardB.drawing == pictureB, "\(when): the second block shows another picture")
+            XCTAssertEqual(overlay.reservedHeights[lineA + shift], roomA, "\(when): the first block's room")
+            XCTAssertEqual(overlay.reservedHeights[lineB + shift], roomB, "\(when): the second block's room")
+            XCTAssertEqual(DiagramRenderer.shared.renderCount, renders, "\(when): nothing is rendered")
+        }
+        check("at once")
+        func laidOutHeight() -> CGFloat {
+            h.textView.layoutManager!.ensureLayout(for: h.textView.textContainer!)
+            return h.textView.layoutManager!.usedRect(for: h.textView.textContainer!).height
+        }
+        let height = laidOutHeight()
+        try await Task.sleep(nanoseconds: 400_000_000)
+        check("after the pause")
+        XCTAssertEqual(laidOutHeight(), height, "the text's height changed again after the edit")
+        XCTAssertEqual(cards(h).count, 2)
+        XCTAssertEqual(overlay.layoutProblems(analysis: h.coordinator.analysis), [])
+
+        // An edit inside a diagram's source still keeps that block's card: the old picture stays, one render follows the pause.
+        h.placeCaret(at: h.index(of: a) + a.utf16.count)
+        h.type("q")
+        XCTAssertTrue(overlay.card(firstLine: lineA + shift) === cardA, "the edited block lost its card")
+        XCTAssertTrue(cardA.drawing == pictureA, "the old picture stays while the new one is drawn")
+        let redrawn = await waitUntil { cardA.drawing != nil && cardA.drawing != pictureA }
+        XCTAssertTrue(redrawn)
+        XCTAssertEqual(DiagramRenderer.shared.renderCount, renders + 1, "one render for the edit")
+        XCTAssertTrue(overlay.card(firstLine: lineB + shift) === cardB)
+        XCTAssertTrue(cardB.drawing == pictureB)
+    }
+
     // MARK: The renderer
 
     func testTheCacheIsBoundedAndLeastRecentlyUsedGoesFirst() async {
