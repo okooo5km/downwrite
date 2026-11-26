@@ -17,6 +17,7 @@ struct EditorHarness {
 
     init(text: String, dark: Bool = false, size: NSSize = NSSize(width: 960, height: 760), font: FontChoice = .avenirNext, fileURL: URL? = nil) {
         _ = NSApplication.shared
+        WindowSweeper.install()
         let b = TextBox(text)
         box = b
         let (s, tv) = EditorTextView.make()
