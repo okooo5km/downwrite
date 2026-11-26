@@ -27,7 +27,12 @@ final class FootnoteEditorTests: XCTestCase {
     private func ready(_ text: String = FootnoteEditorTests.doc) -> EditorHarness {
         let h = EditorHarness(text: text, size: NSSize(width: 900, height: 760))
         let window = h.window
-        addTeardownBlock { @MainActor in window.isReleasedWhenClosed = false; window.close() }   // (the harness never closes its window)
+        let coordinator = h.coordinator
+        addTeardownBlock { @MainActor in
+            coordinator.closeFootnotePopover()
+            window.isReleasedWhenClosed = false
+            window.close()                                 // (the harness never closes its window)
+        }
         h.window.makeKeyAndOrderFront(nil)
         h.window.makeFirstResponder(h.textView)
         h.select(h.textView.string.utf16.count)            // away from every footnote
@@ -240,5 +245,258 @@ final class FootnoteEditorTests: XCTestCase {
             }
             XCTAssertNotNil(mark(h, at: h.index(of: "[^1] here")), "the reference stays hidden while typing beside it")
         }
+    }
+
+    // MARK: R9 — jumps
+
+    private final class Log { var messages: [String] = [] }
+
+    private func announcements(_ h: EditorHarness) -> Log {
+        let log = Log()
+        h.coordinator.onAnnouncement = { log.messages.append($0) }
+        return log
+    }
+
+    /// A left click at `point` (text view coordinates). A click the editor does not take falls through to `NSTextView`, which tracks the
+    /// mouse until the button comes up, so `release` posts that mouse-up first.
+    private func click(_ h: EditorHarness, at point: NSPoint, command: Bool, release: Bool = false) {
+        func event(_ type: NSEvent.EventType) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: h.textView.convert(point, to: nil), modifierFlags: command ? [.command] : [],
+                               timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: h.window.windowNumber, context: nil,
+                               eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)!
+        }
+        if release { NSApp.postEvent(event(.leftMouseUp), atStart: false) }
+        h.textView.mouseDown(with: event(.leftMouseDown))
+    }
+
+    private func centre(_ r: NSRect) -> NSPoint { NSPoint(x: r.midX, y: r.midY) }
+
+    private func frame(_ h: EditorHarness, of range: NSRange) throws -> NSRect {
+        try XCTUnwrap(h.coordinator.footnoteFrame(of: range, in: h.textView))
+    }
+
+    private func refRange(_ h: EditorHarness, _ s: String) -> NSRange { NSRange(location: h.index(of: s), length: 4) }
+    private func tokenRange(_ h: EditorHarness, _ s: String) -> NSRange { NSRange(location: h.index(of: s), length: 5) }
+
+    func testCommandClickOnAHiddenReferenceGoesToTheNote() throws {
+        let h = ready()
+        let log = announcements(h)
+        click(h, at: centre(try frame(h, of: refRange(h, "[^n]"))), command: true)
+        XCTAssertEqual(h.textView.selectedRange(), NSRange(location: h.index(of: "First note."), length: 0), "the start of the note's body")
+        XCTAssertEqual(log.messages, ["Footnote 1"])
+        XCTAssertTrue(h.textView.visibleRect.contains(h.caretRect()), "scrolled into view")
+    }
+
+    func testCommandClickOnANumberedTokenGoesBackToItsFirstReference() throws {
+        let h = ready()
+        let log = announcements(h)
+        XCTAssertNotNil(h.attrs(at: h.index(of: "[^b]:"))[.dwFootnote], "precondition: the token shows its number")
+        click(h, at: centre(try frame(h, of: tokenRange(h, "[^b]:"))), command: true)
+        XCTAssertEqual(h.textView.selectedRange(), NSRange(location: NSMaxRange(refRange(h, "[^b]")), length: 0), "just after the first reference")
+        XCTAssertEqual(log.messages, ["Reference to footnote 2"])
+    }
+
+    func testCommandClickOnARevealedReferenceJumpsToo() throws {
+        let h = ready()
+        let ref = refRange(h, "[^N]")
+        h.select(ref.location + 1)
+        XCTAssertNil(h.attrs(at: ref.location)[.dwFootnote], "precondition: revealed")
+        click(h, at: centre(try frame(h, of: ref)), command: true)
+        XCTAssertEqual(h.textView.selectedRange().location, h.index(of: "First note."))
+    }
+
+    func testAPlainClickOnAReferenceOnlyPlacesTheCaret() throws {
+        let h = ready()
+        let log = announcements(h)
+        let ref = refRange(h, "[^n]")
+        click(h, at: centre(try frame(h, of: ref)), command: false, release: true)
+        XCTAssertTrue(log.messages.isEmpty)
+        let caret = h.textView.selectedRange().location
+        XCTAssertTrue(caret >= ref.location - 1 && caret <= NSMaxRange(ref) + 1, "the caret is at the reference (\(caret)), not in the note")
+    }
+
+    func testAJumpIntoAFoldOpensIt() throws {
+        let h = ready("# A\n\ntext[^1] here\n\n# B\n\n[^1]: the note\n\nend\n")
+        let anchor = h.index(of: "# B")
+        let region = try XCTUnwrap(h.coordinator.analysis.foldRegions.first { $0.anchor == anchor })
+        h.coordinator.toggleFold(headerLine: region.headerLines.lowerBound)
+        XCTAssertTrue(h.coordinator.foldState.isFolded(region), "precondition")
+        click(h, at: centre(try frame(h, of: refRange(h, "[^1] here"))), command: true)
+        XCTAssertEqual(h.textView.selectedRange().location, h.index(of: "the note"))
+        XCTAssertNil(h.coordinator.foldState.foldHiding(offset: h.index(of: "the note"), in: h.coordinator.analysis), "the fold opened")
+        XCTAssertFalse(h.isHidden(at: h.index(of: "the note")))
+    }
+
+    func testTheMenuCommandsActFromTheCaretAndBeepElsewhere() {
+        let h = ready()
+        let log = announcements(h)
+        var beeps = 0
+        h.coordinator.beep = { beeps += 1 }
+        h.select(h.index(of: "[^b]") + 4)                   // just after the reference: it touches it
+        h.textView.dwGoToFootnote(nil)
+        XCTAssertEqual(h.textView.selectedRange().location, h.index(of: "Second"))
+        h.select(h.index(of: "continued"))                  // a continuation line is not the first line
+        h.textView.dwBackToFootnoteReference(nil)
+        XCTAssertEqual(beeps, 1)
+        h.select(h.index(of: "Second") + 2)
+        h.textView.dwBackToFootnoteReference(nil)
+        XCTAssertEqual(h.textView.selectedRange().location, NSMaxRange(refRange(h, "[^b]")))
+        h.select(h.index(of: "end"))
+        h.textView.dwGoToFootnote(nil)
+        h.textView.dwBackToFootnoteReference(nil)
+        XCTAssertEqual(beeps, 3)
+        XCTAssertEqual(log.messages, ["Footnote 2", "Reference to footnote 2"])
+        h.select(h.index(of: "[^nope]") + 2)
+        h.textView.dwGoToFootnote(nil)
+        XCTAssertEqual(beeps, 4, "an unresolved reference has no note")
+    }
+
+    func testTheMenuItemsAreEnabledOnlyWhereThereIsAJump() async {
+        let h = ready()
+        let goTo = NSMenuItem(title: "Go to Footnote", action: #selector(EditorTextView.dwGoToFootnote(_:)), keyEquivalent: "")
+        let back = NSMenuItem(title: "Back to Footnote Reference", action: #selector(EditorTextView.dwBackToFootnoteReference(_:)), keyEquivalent: "")
+        XCTAssertEqual(goTo.keyEquivalent, "", "no default shortcut")
+        let state = FootnoteMenuState()
+        h.coordinator.footnoteMenu = state
+        func check(_ caret: Int, goTo g: Bool, back b: Bool, _ what: String) async {
+            h.select(caret)
+            XCTAssertEqual(h.textView.validateUserInterfaceItem(goTo), g, "\(what): Go to Footnote")
+            XCTAssertEqual(h.textView.validateUserInterfaceItem(back), b, "\(what): Back to Footnote Reference")
+            let published = await waitUntil(timeout: 5) { state.canGoToFootnote == g && state.canGoBack == b }
+            XCTAssertTrue(published, "\(what): the Edit menu's state follows the caret")
+        }
+        await check(h.index(of: "[^n]") + 2, goTo: true, back: false, "in a reference")
+        await check(h.index(of: "First note.") + 4, goTo: false, back: true, "on a note's first line")
+        await check(h.index(of: "end"), goTo: false, back: false, "elsewhere")
+        await check(h.index(of: "[^u]:") + 2, goTo: false, back: false, "an unused definition")
+        await check(h.index(of: "[^nope]") + 2, goTo: false, back: false, "an unresolved reference")
+    }
+
+    func testVoiceOverOffersTheJumpsAsCustomActions() throws {
+        let h = ready()
+        func names() -> [String] { (h.textView.accessibilityCustomActions() ?? []).map(\.name) }
+        XCTAssertFalse(names().contains("Go to Footnote"))
+        XCTAssertFalse(names().contains("Back to Footnote Reference"))
+        h.select(h.index(of: "[^n]") + 1)
+        XCTAssertTrue(names().contains("Go to Footnote"))
+        let action = try XCTUnwrap((h.textView.accessibilityCustomActions() ?? []).first { $0.name == "Go to Footnote" })
+        XCTAssertTrue(action.handler?() ?? false)
+        XCTAssertEqual(h.textView.selectedRange().location, h.index(of: "First note."))
+        XCTAssertTrue(names().contains("Back to Footnote Reference"))
+    }
+
+    func testTheSourceViewHasNoFootnoteClicks() throws {
+        let h = ready()
+        let log = announcements(h)
+        let point = centre(try frame(h, of: refRange(h, "[^n]")))
+        h.coordinator.setSourceMode(true)
+        XCTAssertNil(h.coordinator.footnoteHit(at: point))
+        click(h, at: point, command: true, release: true)
+        XCTAssertTrue(log.messages.isEmpty, "⌘-click does nothing special")
+        XCTAssertNotEqual(h.textView.selectedRange().location, h.index(of: "First note."))
+    }
+
+    // MARK: R10 — the popover
+
+    private final class PopoverLog { var events: [String?] = [] }
+
+    private func popoverReady(_ text: String = FootnoteEditorTests.doc) -> (EditorHarness, PopoverLog) {
+        let h = ready(text)
+        let log = PopoverLog()
+        h.coordinator.footnotePopoverDelay = 0
+        h.coordinator.footnotePopoverGrace = 0
+        h.coordinator.onFootnotePopover = { log.events.append($0) }
+        return (h, log)
+    }
+
+    func testRestingOnAReferenceShowsTheNoteWithoutTakingFocusOrMovingTheCaret() throws {
+        let (h, log) = popoverReady()
+        let wasKey = h.window.isKeyWindow
+        let caret = h.textView.selectedRange()
+        h.coordinator.pointerMoved(to: centre(try frame(h, of: refRange(h, "[^b]"))))
+        XCTAssertEqual(log.events, ["2. Second note continued line"])
+        XCTAssertNotNil(h.coordinator.footnotePopover)
+        XCTAssertTrue(h.coordinator.footnotePopover?.isShown ?? false)
+        XCTAssertEqual(h.coordinator.footnotePopover?.behavior, .applicationDefined)
+        XCTAssertTrue(h.window.firstResponder === h.textView, "never takes focus")
+        if wasKey { XCTAssertTrue(h.window.isKeyWindow, "the editor's window stays key") }
+        XCTAssertEqual(h.textView.selectedRange(), caret, "never moves the caret")
+        h.coordinator.pointerMoved(to: centre(try frame(h, of: refRange(h, "[^b]"))).applying(.init(translationX: 1, y: 0)))
+        XCTAssertEqual(log.events.count, 1, "moving on the same reference keeps the one popover")
+    }
+
+    func testTheDelayComesFromTheSeam() throws {
+        let (h, log) = popoverReady()
+        h.coordinator.footnotePopoverDelay = 60
+        h.coordinator.pointerMoved(to: centre(try frame(h, of: refRange(h, "[^n]"))))
+        XCTAssertTrue(log.events.isEmpty, "nothing before the delay")
+        XCTAssertNotNil(h.coordinator.footnoteHoverTimer, "a timer waits")
+        h.coordinator.pointerMoved(to: NSPoint(x: 5, y: 5))
+        XCTAssertNil(h.coordinator.footnoteHoverTimer, "leaving the reference drops it")
+        XCTAssertTrue(log.events.isEmpty)
+    }
+
+    func testAKeyPressClosesThePopover() throws {
+        let (h, log) = popoverReady()
+        h.coordinator.pointerMoved(to: centre(try frame(h, of: refRange(h, "[^n]"))))
+        XCTAssertEqual(log.events, ["1. First note."])
+        let right = String(UnicodeScalar(NSRightArrowFunctionKey)!)
+        let e = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.numericPad, .function], timestamp: ProcessInfo.processInfo.systemUptime,
+                                               windowNumber: h.window.windowNumber, context: nil, characters: right, charactersIgnoringModifiers: right,
+                                               isARepeat: false, keyCode: 124))
+        h.textView.keyDown(with: e)
+        XCTAssertEqual(log.events, ["1. First note.", nil])
+        XCTAssertNil(h.coordinator.footnotePopover)
+    }
+
+    func testLeavingTheReferenceScrollingAndLosingKeyCloseThePopover() throws {
+        let (h, log) = popoverReady()
+        let point = centre(try frame(h, of: refRange(h, "[^n]")))
+        h.coordinator.pointerMoved(to: point)
+        h.coordinator.pointerMoved(to: NSPoint(x: point.x, y: point.y + 200))
+        XCTAssertEqual(log.events.last ?? "x", nil, "the pointer left the reference")
+
+        h.coordinator.pointerMoved(to: point)
+        XCTAssertEqual(log.events.count, 3, "shown again")
+        h.coordinator.pointerLeft()
+        XCTAssertEqual(log.events.last ?? "x", nil, "the pointer left the editor")
+
+        h.coordinator.pointerMoved(to: point)
+        let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -3, wheel2: 0, wheel3: 0))
+        h.textView.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: wheel)))
+        XCTAssertEqual(log.events.last ?? "x", nil, "a scroll")
+
+        h.coordinator.pointerMoved(to: point)
+        XCTAssertNotNil(h.coordinator.footnotePopover)
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: h.window)
+        XCTAssertNil(h.coordinator.footnotePopover, "the window lost key status")
+        XCTAssertEqual(log.events.last ?? "x", nil)
+    }
+
+    func testAnEditClosesThePopover() throws {
+        let (h, log) = popoverReady()
+        h.coordinator.pointerMoved(to: centre(try frame(h, of: refRange(h, "[^n]"))))
+        h.type("x")
+        XCTAssertEqual(log.events, ["1. First note.", nil])
+    }
+
+    func testALongNoteIsCutAtFiveHundredCharacters() throws {
+        let long = String(repeating: "word ", count: 200)            // 1,000 characters
+        let (h, log) = popoverReady("See[^1].\n\n[^1]: \(long)\n")
+        h.coordinator.pointerMoved(to: centre(try frame(h, of: refRange(h, "[^1]."))))
+        let shown = try XCTUnwrap(log.events.first ?? nil)
+        XCTAssertTrue(shown.hasPrefix("1. word word"))
+        XCTAssertTrue(shown.hasSuffix("…"))
+        XCTAssertEqual(shown.count, "1. ".count + 500 + 1)
+    }
+
+    func testNoPopoverInTheSourceViewOrOverPlainText() throws {
+        let (h, log) = popoverReady()
+        let point = centre(try frame(h, of: refRange(h, "[^n]")))
+        h.coordinator.pointerMoved(to: centre(try frame(h, of: NSRange(location: h.index(of: "Intro"), length: 5))))
+        XCTAssertTrue(log.events.isEmpty, "plain text")
+        h.coordinator.setSourceMode(true)
+        h.coordinator.pointerMoved(to: point)
+        XCTAssertTrue(log.events.isEmpty, "the source view")
     }
 }

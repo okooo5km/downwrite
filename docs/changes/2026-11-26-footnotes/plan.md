@@ -73,7 +73,7 @@ Docs: `CLAUDE.md` architecture paragraph for footnotes; `docs/changes/2026-10-10
 - [x] 3. Analyzer: masking, block list, walk skip, sub-builders, references, markers; `AnalyzerTests` and `FootnotesTests` green; `scripts/linux-test.sh` (or the per-test Docker loop) green.
 - [x] 4. Export: `HeadingAnchor.reserved`, definition removal, renderer references and notes, `PrintStyle`; `DocumentHTMLTests` replaced and green.
 - [x] 5. App styling and drawing (`FootnoteMark`, layout manager), `FootnoteEditorTests` attribute and drawing cases.
-- [ ] 6. App interaction: ⌘-click, menu, accessibility, popover; remaining app tests.
+- [x] 6. App interaction: ⌘-click, menu, accessibility, popover; remaining app tests.
 - [ ] 7. Docs (`CLAUDE.md`, export spec pointer); `swift test` and `scripts/ci-local.sh --no-e2e` green; review.
 
 ## Risks
@@ -114,3 +114,10 @@ Recorded while building step 5 (app styling and drawing).
 - **Per-line lookups are app-side.** `FootnoteTable.referenceIndex(touching:)` needs the selection to touch a reference, so the styler finds a line's references with its own binary search (`FootnoteTable.referenceIndices(in:)`, an extension in `MarkdownStyler.swift`); Core is unchanged. Which lines belong to a definition and which note's token sits on a line are built once per styling entry point (`FootnoteLines`).
 - **Colours.** A revealed reference or numbered token has `.footnote | .marker`; `runAttributes` now checks `.footnote` (without `.dim`) before `.marker`, so it is the footnote colour (accent), and an unused or duplicate token (`.footnote | .dim`) takes the dim branch (marker colour). Definition lines tint only `.body` lines secondary: a code block inside a note keeps its code look.
 - **Tests.** `TypingStabilityTests.everyMark` carries a footnote and `.dwFootnote` is in `everyKey`, so the no-op restyle test covers the mark's value equality. The PDF case reads the notes' numbers and back-links: PDFKit returns raised reference numbers out of line order, so the references themselves are checked as "no label text left in the paragraph".
+
+Recorded while building step 6 (app interaction).
+
+- **Menu enablement through a focused object, not only `validateUserInterfaceItem`.** SwiftUI's `Commands` buttons decide their enabled state from what the body reads, never from the responder chain, so `validateUserInterfaceItem` alone cannot disable Edit ▸ Go to Footnote / Back to Footnote Reference. Each window has a `FootnoteMenuState` (`@StateObject` in `EditorScene`, passed to `EditorView` like `TOCModel`, published with `.focusedSceneObject`); the coordinator updates it one run-loop turn after `selectionChanged` and `reanalyze` (publishing inside `updateNSView` is forbidden), and `FormatCommands` disables the buttons from it. `EditorTextView.validateUserInterfaceItem` answers the same question for AppKit-built items and the tests.
+- **The jumps work in the source view too** (as Copy Code Block does: they are commands on the text); only ⌘-click and the popover are off there (R12), and a jump opens folds only in the formatted view.
+- **Popover close grace.** The popover is anchored below the reference with a gap the height of its arrow, so leaving the reference (or the text view) closes it after `footnotePopoverGrace` (0.3 s) unless the pointer is then inside the popover or back on the reference; the popover's own tracking area closes it when the pointer leaves it. Tests set the delay and the grace to 0. It also closes on every re-analysis (its reference index belongs to the old text) and on any jump.
+- **Hit area.** A reference's (and a numbered token's) hit and anchor rectangle is the drawn number's width (hidden) or the characters' width (revealed), the full height of the line fragment, 2 pt wider on each side.

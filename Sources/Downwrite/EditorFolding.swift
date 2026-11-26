@@ -129,12 +129,14 @@ extension EditorCoordinator {
         let hit = preview.foldHeaders.isEmpty && analysis.codeBlocks.isEmpty ? nil : pointerLine(at: point)
         setHoveredHeader(hit.flatMap { preview.foldHeaders[$0.line] }, in: lm)
         setHoveredCodeBlock(at: point, hit: hit, in: lm)
+        updateFootnoteHover(at: point)
     }
 
     func pointerLeft() {
         guard let lm = textView?.layoutManager as? DWLayoutManager else { return }
         setHoveredHeader(nil, in: lm)
         clearHoveredCodeBlock(in: lm)
+        pointerLeftFootnote()
     }
 
     private func setHoveredHeader(_ header: FoldHeader?, in lm: DWLayoutManager) {
