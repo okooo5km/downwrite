@@ -106,6 +106,12 @@ public struct CodeBlockInfo: Equatable, Sendable {
     /// What a reader would copy: cmark's `CodeBlock.code` (no fence lines, language tag, quote or list prefix) with one final
     /// line break removed. Never empty; a block with nothing to copy has no record.
     public var text: String
+    /// The first word of the info string as written, lower-cased in ASCII (`CodeLanguage.firstWord(of:)`); `""` for none and
+    /// for indented blocks. Whether it names a supported language is `CodeLanguage(infoWord:)`'s business.
+    public var language: String = ""
+    /// Where each `\n`-separated line of `text` starts in the document (`CodePlacement`), or nil when the block has no
+    /// language word or cannot be placed line for line (a tab partly consumed by its container): then it gets no tokens.
+    public var lineStarts: [Int]? = nil
 }
 
 /// A top-level block quote that is a callout (`> [!NOTE]` …), as decided by `CalloutSyntax`.
