@@ -3,8 +3,9 @@ type: intent
 id: 2026-11-26-syntax-extensions
 title: Extension-syntax pack (emoji shortcodes, definition lists, TOML front matter, more callouts, CSV/TSV tables)
 track: feature
-status: proposed
+status: accepted
 raised: 2026-11-26
+accepted: 2026-11-26
 backlog: "none yet: the Todoist backlog was not reachable from this session; a DW key is owed"
 ---
 
@@ -59,4 +60,4 @@ Anyone opening notes from Obsidian vaults, Hugo/Zola sites, Pandoc documents or 
 
 ## Decision
 
-Waiting for Boss's decision.
+Accepted on 2026-11-26 as a feature. On open question 1 Boss chose "All five at once": one change, not the A/B split. Questions 2–6 carry forward to the spec, which answers them with the recommendations above for approval.
