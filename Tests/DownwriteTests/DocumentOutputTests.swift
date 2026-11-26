@@ -186,6 +186,78 @@ final class PrintRendererTests: XCTestCase {
     }
 
 
+    /// Syntax highlighting on paper (spec R20–R22): a Swift block printed to a real PDF shows its keyword in the light theme's
+    /// keyword colour and a plain name in the code text colour. Read twice: the fill colour PDFKit reports on the page's text, which
+    /// is the CSS colour exactly (within one step of 255), and the page drawn into a bitmap, where every inked pixel inside each word's
+    /// selection rectangle is counted by which of the two colours it is closer to (an offscreen bitmap never reproduces a colour
+    /// exactly; see `DrawingTests.isCloser`).
+    func testAHighlightedKeywordIsPrintedInTheKeywordColour() async throws {
+        let md = "Intro.\n\n```swift\nreturn plainIdentifierName\n```\n"
+        let (html, _) = Self.page(of: md, folder: nil, target: .print)
+        XCTAssertTrue(html.contains("<span class=\"tok-keyword\">return</span>"), "the export marks the keyword")
+        let renderer = PrintRenderer()
+        try await renderer.load(html)
+        let window = Self.hostWindow()
+        defer { window.close() }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("dw-highlight-\(UUID().uuidString).pdf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await renderer.writePDF(to: url, in: window, jobTitle: "highlight")
+        let doc = try XCTUnwrap(PDFDocument(url: url))
+        let page = try XCTUnwrap(doc.page(at: 0))
+        let text = page.string ?? ""
+        let light = Palette.palette(for: .light)
+        let keyword = light.tokens[.keyword], plain = light.codeText
+
+        let box = page.bounds(for: .mediaBox), scale: CGFloat = 4
+        let rep = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(box.width * scale), pixelsHigh: Int(box.height * scale),
+                                                 bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                 colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        let context = try XCTUnwrap(NSGraphicsContext(bitmapImageRep: rep))
+        context.cgContext.setFillColor(NSColor.white.cgColor)
+        context.cgContext.fill(CGRect(x: 0, y: 0, width: rep.pixelsWide, height: rep.pixelsHigh))
+        context.cgContext.scaleBy(x: scale, y: scale)
+        page.draw(with: .mediaBox, to: context.cgContext)
+
+        func distance(_ c: NSColor, _ t: RGBA) -> Double {
+            let n = t.nsColor.usingColorSpace(.deviceRGB)!
+            return Double(abs(c.redComponent - n.redComponent) + abs(c.greenComponent - n.greenComponent) + abs(c.blueComponent - n.blueComponent))
+        }
+        /// Inked pixels in the word's rectangle: (closer to the keyword colour, closer to the code text colour).
+        func ink(of word: String) throws -> (keyword: Int, plain: Int) {
+            let range = (text as NSString).range(of: word)
+            XCTAssertNotEqual(range.location, NSNotFound, "\(word) is in the PDF's text")
+            let rect = try XCTUnwrap(page.selection(for: range)).bounds(for: page)
+            var counts = (keyword: 0, plain: 0)
+            for py in Int((rect.minY - box.minY) * scale)..<Int((rect.maxY - box.minY) * scale) {
+                for px in Int((rect.minX - box.minX) * scale)..<Int((rect.maxX - box.minX) * scale) {
+                    guard let c = rep.colorAt(x: px, y: rep.pixelsHigh - 1 - py)?.usingColorSpace(.deviceRGB) else { continue }
+                    let k = distance(c, keyword), t = distance(c, plain)
+                    guard min(k, t) < 0.3 else { continue }                           // the card, or an anti-aliased edge
+                    if k < t { counts.keyword += 1 } else { counts.plain += 1 }
+                }
+            }
+            return counts
+        }
+        let ret = try ink(of: "return"), name = try ink(of: "plainIdentifierName")
+        let attributed = try XCTUnwrap(page.attributedString)
+        func printedColour(of word: String) throws -> NSColor {
+            let r = (attributed.string as NSString).range(of: word)
+            XCTAssertNotEqual(r.location, NSNotFound, "\(word) is in the PDF's text")
+            return try XCTUnwrap((attributed.attribute(.foregroundColor, at: r.location, effectiveRange: nil) as? NSColor)?.usingColorSpace(.sRGB), word)
+        }
+        func same(_ c: NSColor, _ t: RGBA) -> Bool {
+            let n = t.nsColor.usingColorSpace(.sRGB)!
+            return [abs(c.redComponent - n.redComponent), abs(c.greenComponent - n.greenComponent), abs(c.blueComponent - n.blueComponent)].allSatisfy { $0 <= 1.0 / 255 }
+        }
+        let returnColour = try printedColour(of: "return"), nameColour = try printedColour(of: "plainIdentifierName")
+        XCTAssertTrue(same(returnColour, keyword), "`return` is printed in \(keyword.nsColor), not \(returnColour)")
+        XCTAssertTrue(same(nameColour, plain), "the name is printed in \(plain.nsColor), not \(nameColour)")
+        XCTAssertGreaterThan(ret.keyword, 50, "the keyword is inked: \(ret)")
+        XCTAssertGreaterThan(ret.keyword, ret.plain * 4, "`return` is printed in the keyword colour: \(ret)")
+        XCTAssertGreaterThan(name.plain, 50, "the name is inked: \(name)")
+        XCTAssertGreaterThan(name.plain, name.keyword * 4, "a plain name keeps the code text colour: \(name)")
+    }
+
     /// A row with a tall cell must stay whole wherever the page break falls: the same table is printed at four vertical offsets.
     func testNoMultiLineTableRowIsCutWhereverThePageBreakFalls() async throws {
         func row(_ i: Int) -> String { String(format: "| Row %03d | code %d | %d<br>middle %03d<br>end of row %03d |\n", i, i, i * 7 % 101, i, i) }
