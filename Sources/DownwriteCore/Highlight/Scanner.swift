@@ -28,14 +28,18 @@ enum U {
     static func lower(_ u: UInt16) -> UInt16 { (u >= 0x41 && u <= 0x5A) ? u + 0x20 : u }
 }
 
+/// The code's UTF-16 units, borrowed for the length of one `Highlighter.tokens` call (an unsafe buffer: a debug build
+/// checks bounds but does not retain an array on every access, which made lexing several times slower there).
+typealias Units = UnsafeBufferPointer<UInt16>
+
 /// A forward cursor over the code's UTF-16 units. Every helper either consumes at least one unit or consumes nothing and
 /// says so, and none of them moves backwards, so a lexer loop built from them is linear as long as each turn consumes.
 struct Scanner {
-    let units: [UInt16]
+    let units: Units
     var i: Int = 0
     var end: Int { units.count }
 
-    init(_ units: [UInt16]) { self.units = units }
+    init(_ units: Units) { self.units = units }
 
     var atEnd: Bool { i >= units.count }
     var current: UInt16 { units[i] }
@@ -149,11 +153,11 @@ struct Scanner {
 /// the code, and an edge that falls between the two halves of a surrogate pair moves forward past the pair. So the output is
 /// sorted, never overlaps and never splits a pair.
 struct TokenSink {
-    let units: [UInt16]
+    let units: Units
     private(set) var tokens: [CodeToken] = []
     private var lastEnd = 0
 
-    init(_ units: [UInt16]) { self.units = units }
+    init(_ units: Units) { self.units = units }
 
     mutating func add(_ range: Range<Int>, _ kind: TokenKind) { add(range.lowerBound, range.upperBound, kind) }
 

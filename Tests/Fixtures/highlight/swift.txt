@@ -1,0 +1,226 @@
+Swift fixtures: see HighlightFixtureTests for the format.
+
+### line and doc comments
+~~~ code
+let a = 1 // trailing
+/// Doc comment
+~~~ tokens
+keyword   "let"
+number    "1"
+comment   "// trailing"
+comment   "/// Doc comment"
+
+### block comment nests in Swift
+~~~ code
+/* a /* b */ still */ let x = 1
+~~~ tokens
+comment   "/* a /* b */ still */"
+keyword   "let"
+number    "1"
+
+### multi-line block comment
+~~~ code
+/*
+ * text
+ */
+var y = 2
+~~~ tokens
+comment   "/*\n * text\n */"
+keyword   "var"
+number    "2"
+
+### string with escapes
+~~~ code
+let s = "say \"hi\"\n"
+~~~ tokens
+keyword   "let"
+string    "\"say \\\"hi\\\"\\n\""
+
+### interpolation is part of the string, even with quotes inside
+~~~ code
+print("total: \(sum("a", 2)) items")
+~~~ tokens
+function  "print"
+string    "\"total: \\(sum(\"a\", 2)) items\""
+
+### single quotes are not strings in Swift
+~~~ code
+let c = 'x'
+~~~ tokens
+keyword   "let"
+
+### multi-line string
+~~~ code
+let text = """
+    line "one"
+    \(name) two
+    """
+done()
+~~~ tokens
+keyword   "let"
+string    "\"\"\"\n    line \"one\"\n    \\(name) two\n    \"\"\""
+function  "done"
+
+### raw string with one hash
+~~~ code
+let r = #"a "quoted" \d"# + x
+~~~ tokens
+keyword   "let"
+string    "#\"a \"quoted\" \\d\"#"
+
+### raw string needs the same number of hashes to close
+~~~ code
+let r = ##"one "# still"## ; end
+~~~ tokens
+keyword   "let"
+string    "##\"one \"# still\"##"
+
+### multi-line raw string
+~~~ code
+let r = #"""
+  """ not yet
+  """#
+~~~ tokens
+keyword   "let"
+string    "#\"\"\"\n  \"\"\" not yet\n  \"\"\"#"
+
+### numbers
+~~~ code
+let n = [0xFF, 0b1010, 0o17, 1_000_000, 3.14, 1e-3, 2.5E+10, 0x1p-2, 0x1.8p3]
+~~~ tokens
+keyword   "let"
+number    "0xFF"
+number    "0b1010"
+number    "0o17"
+number    "1_000_000"
+number    "3.14"
+number    "1e-3"
+number    "2.5E+10"
+number    "0x1p-2"
+number    "0x1.8p3"
+
+### a range is two numbers, a tuple member is not a fraction
+~~~ code
+for i in 0..<10 { t.0 }
+~~~ tokens
+keyword   "for"
+keyword   "in"
+number    "0"
+number    "10"
+number    "0"
+
+### attributes
+~~~ code
+@MainActor @available(macOS 26, *) final class Model {}
+~~~ tokens
+meta      "@MainActor"
+meta      "@available"
+number    "26"
+keyword   "final"
+keyword   "class"
+type      "Model"
+
+### compiler directives
+~~~ code
+#if DEBUG
+let s = #selector(tap)
+#endif
+~~~ tokens
+meta      "#if"
+type      "DEBUG"
+keyword   "let"
+meta      "#selector"
+meta      "#endif"
+
+### declared function names and calls
+~~~ code
+func load<T>(from url: URL) async throws -> T { try await fetch (url) }
+~~~ tokens
+keyword   "func"
+function  "load"
+type      "T"
+type      "URL"
+keyword   "async"
+keyword   "throws"
+type      "T"
+keyword   "try"
+keyword   "await"
+function  "fetch"
+
+### capitalised words are types, calls of them too
+~~~ code
+let view = UIView(frame: .zero) as? Any
+~~~ tokens
+keyword   "let"
+type      "UIView"
+keyword   "as"
+keyword   "Any"
+
+### a word after a dot is a member, not a keyword
+~~~ code
+x.default = y.class; super.init(); T.self
+~~~ tokens
+keyword   "super"
+keyword   "init"
+type      "T"
+keyword   "self"
+
+### constants
+~~~ code
+if flag == true || value != nil { return false }
+~~~ tokens
+keyword   "if"
+constant  "true"
+constant  "nil"
+keyword   "return"
+constant  "false"
+
+### backtick identifiers and closure arguments are plain
+~~~ code
+let `default` = list.map { $0 * 2 }
+~~~ tokens
+keyword   "let"
+number    "2"
+
+### type declarations
+~~~ code
+struct Point: Equatable { var x: Double }
+extension Array where Element == Int {}
+~~~ tokens
+keyword   "struct"
+type      "Point"
+type      "Equatable"
+keyword   "var"
+type      "Double"
+keyword   "extension"
+type      "Array"
+keyword   "where"
+type      "Element"
+type      "Int"
+
+### non-ASCII identifiers and emoji in strings
+~~~ code
+let café = "😀 ok" // ✓
+~~~ tokens
+keyword   "let"
+string    "\"😀 ok\""
+comment   "// ✓"
+
+### half-typed string runs to the end of its line
+~~~ code
+let s = "unfinished
+let t = 1
+~~~ tokens
+keyword   "let"
+string    "\"unfinished"
+keyword   "let"
+number    "1"
+
+### half-typed block comment runs to the end
+~~~ code
+let a = 1 /* not closed
+let b = 2
+~~~ tokens
+keyword   "let"
+number    "1"
+comment   "/* not closed\nlet b = 2"

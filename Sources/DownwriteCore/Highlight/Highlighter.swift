@@ -22,12 +22,22 @@ public enum Highlighter {
         guard code.utf16.count <= maxLength else { return [] }
         let units = Array(code.utf16)
         guard !units.isEmpty else { return [] }
-        let sink = TokenSink(units)
-        switch language {
-        case .swift, .objc, .c, .cpp, .java, .kotlin, .go, .rust, .javascript, .typescript, .php,
-             .python, .ruby, .shell, .json, .yaml, .toml, .html, .xml, .css, .sql, .markdown, .diff:
-            _ = cssLineComments
+        return units.withUnsafeBufferPointer { units in
+            var sink = TokenSink(units)
+            switch language {
+            case .swift: CLikeLexer.lex(units, .swift, into: &sink)
+            case .objc: CLikeLexer.lex(units, .objc, into: &sink)
+            case .c: CLikeLexer.lex(units, .c, into: &sink)
+            case .cpp: CLikeLexer.lex(units, .cpp, into: &sink)
+            case .java: CLikeLexer.lex(units, .java, into: &sink)
+            case .kotlin: CLikeLexer.lex(units, .kotlin, into: &sink)
+            case .go: CLikeLexer.lex(units, .go, into: &sink)
+            case .rust: CLikeLexer.lex(units, .rust, into: &sink)
+            case .javascript, .typescript, .php,
+                 .python, .ruby, .shell, .json, .yaml, .toml, .html, .xml, .css, .sql, .markdown, .diff:
+                _ = cssLineComments
+            }
+            return sink.tokens
         }
-        return sink.tokens
     }
 }

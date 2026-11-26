@@ -1,0 +1,98 @@
+Java fixtures: see HighlightFixtureTests for the format.
+
+### annotations, classes and methods
+~~~ code
+@Override public final String toString() { return String.format("%d", id); }
+~~~ tokens
+meta      "@Override"
+keyword   "public"
+keyword   "final"
+type      "String"
+function  "toString"
+keyword   "return"
+type      "String"
+function  "format"
+string    "\"%d\""
+
+### text block
+~~~ code
+String sql = """
+    SELECT "x" FROM t \"""
+    """;
+int n;
+~~~ tokens
+type      "String"
+string    "\"\"\"\n    SELECT \"x\" FROM t \\\"\"\"\n    \"\"\""
+type      "int"
+
+### characters and primitive types
+~~~ code
+char c = '\''; boolean b = true; long l = 10_000L; double d = .5e3; float f = 0x1.8p1f;
+~~~ tokens
+type      "char"
+string    "'\\''"
+type      "boolean"
+constant  "true"
+type      "long"
+number    "10_000L"
+type      "double"
+number    ".5e3"
+type      "float"
+number    "0x1.8p1f"
+
+### records, sealed types and switch expressions
+~~~ code
+sealed interface Shape permits Circle {}
+record Circle(double r) implements Shape {}
+var k = switch (x) { case 1 -> yield 2; default -> 0; };
+~~~ tokens
+keyword   "sealed"
+keyword   "interface"
+type      "Shape"
+keyword   "permits"
+type      "Circle"
+keyword   "record"
+type      "Circle"
+type      "double"
+keyword   "implements"
+type      "Shape"
+keyword   "var"
+keyword   "switch"
+keyword   "case"
+number    "1"
+keyword   "yield"
+number    "2"
+keyword   "default"
+number    "0"
+
+### comments
+~~~ code
+/** Javadoc {@link X} */ int a; // done
+~~~ tokens
+comment   "/** Javadoc {@link X} */"
+type      "int"
+comment   "// done"
+
+### an annotation declaration and a generic call
+~~~ code
+public @interface Marker {} List<String> xs = new ArrayList<>(); this.<T>run(null);
+~~~ tokens
+keyword   "public"
+meta      "@interface"
+type      "Marker"
+type      "List"
+type      "String"
+keyword   "new"
+type      "ArrayList"
+keyword   "this"
+type      "T"
+function  "run"
+constant  "null"
+
+### half-typed text block runs to the end
+~~~ code
+String s = """
+  open
+~~~ tokens
+type      "String"
+string    "\"\"\"\n  open"

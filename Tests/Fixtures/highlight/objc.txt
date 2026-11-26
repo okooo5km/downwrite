@@ -1,0 +1,85 @@
+Objective-C fixtures: see HighlightFixtureTests for the format.
+
+### interface, property and end
+~~~ code
+#import <Foundation/Foundation.h>
+@interface Note : NSObject
+@property (nonatomic, copy, nullable) NSString *title;
+@end
+~~~ tokens
+meta      "#import <Foundation/Foundation.h>"
+keyword   "@interface"
+type      "Note"
+type      "NSObject"
+keyword   "@property"
+keyword   "nonatomic"
+keyword   "nullable"
+type      "NSString"
+keyword   "@end"
+
+### at-strings and literals
+~~~ code
+NSString *s = @"hi \"you\""; NSNumber *n = @42; BOOL b = @YES.boolValue;
+~~~ tokens
+type      "NSString"
+string    "@\"hi \\\"you\\\"\""
+type      "NSNumber"
+number    "42"
+type      "BOOL"
+constant  "YES"
+
+### messages, selectors and constants
+~~~ code
+- (instancetype)init { self = [super init]; if (self) { _x = nil; } return self; }
+SEL s = @selector(tap:);
+~~~ tokens
+type      "instancetype"
+keyword   "self"
+keyword   "super"
+keyword   "if"
+keyword   "self"
+constant  "nil"
+keyword   "return"
+keyword   "self"
+type      "SEL"
+keyword   "@selector"
+
+### blocks and qualifiers
+~~~ code
+__weak typeof(self) weakSelf = self; void (^done)(BOOL ok) = ^(BOOL ok) { };
+~~~ tokens
+keyword   "__weak"
+keyword   "typeof"
+keyword   "self"
+keyword   "self"
+type      "void"
+type      "BOOL"
+type      "BOOL"
+
+### a capitalised call is a function in Objective-C
+~~~ code
+NSRect r = NSMakeRect(0, 0, w, h);
+~~~ tokens
+type      "NSRect"
+function  "NSMakeRect"
+number    "0"
+number    "0"
+
+### C parts still work
+~~~ code
+static const int kCount = 0x10; /* hex */ char c = 'a';
+~~~ tokens
+keyword   "static"
+keyword   "const"
+type      "int"
+number    "0x10"
+comment   "/* hex */"
+type      "char"
+string    "'a'"
+
+### half-typed at-string
+~~~ code
+NSLog(@"value: %@
+~~~ tokens
+function  "NSLog"
+string    "@\"value: %@"

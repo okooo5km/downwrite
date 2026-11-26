@@ -14,7 +14,7 @@ final class HighlightInvariantTests: XCTestCase {
     /// Patterns that stress a lexer: runs of openers that never close, escapes, nesting, one 100,000-unit line.
     static let hostilePatterns: [String] = [
         "\"\\",             // a string full of escapes, unterminated
-        "\"\\a",            // one string with many escapes (M1)
+        "\"\\a",            // short strings with an escape each
         "/*",               // nested comment openers
         "/*/",              // alternating comment open and close
         "#\"",              // Swift raw string openers
@@ -51,9 +51,32 @@ final class HighlightInvariantTests: XCTestCase {
         "[",
     ]
 
+    /// Inputs that open one construct and then fill it: `prefix` once, then `body` repeated.
+    static let hostileOpenings: [(prefix: String, body: String)] = [
+        ("\"", "\\a"),          // one string with many escapes (M1)
+        ("'", "\\a"),
+        ("`", "\\a${"),          // one template literal
+        ("\"\"\"", "\\a"),     // one multi-line string
+        ("#\"", "\"\\"),        // one raw string full of quotes that do not close it
+        ("R\"x(", ")x"),         // one C++ raw string full of near-closers
+        ("/*", "/*"),             // ever deeper nesting
+        ("<<<EOT\n", "EO\n"),    // a heredoc with near-terminators
+        ("x = /", "[\\/"),        // one regex literal
+    ]
+
     /// `pattern` repeated to about `length` UTF-16 units (whole repetitions only, so nothing is cut mid-character).
     static func hostile(_ pattern: String, length: Int) -> String {
         String(repeating: pattern, count: max(1, length / pattern.utf16.count))
+    }
+
+    static func hostile(prefix: String, body: String, length: Int) -> String {
+        prefix + hostile(body, length: length - prefix.utf16.count)
+    }
+
+    /// Every hostile input at about `length` units, with a name for messages.
+    static func hostileInputs(length: Int) -> [(name: String, code: String)] {
+        hostilePatterns.map { ($0.debugDescription, hostile($0, length: length)) }
+            + hostileOpenings.map { ("\($0.prefix.debugDescription) + \($0.body.debugDescription)…", hostile(prefix: $0.prefix, body: $0.body, length: length)) }
     }
 
     /// Binary rubbish: random units, every scalar value class, seeded.
@@ -116,9 +139,10 @@ final class HighlightInvariantTests: XCTestCase {
     }
 
     func testHostileInputsFinish() {
+        let hostileFull = Self.hostileInputs(length: Highlighter.maxLength)
         for language in CodeLanguage.allCases {
-            for pattern in Self.hostilePatterns {
-                assertInvariants(Self.hostile(pattern, length: Highlighter.maxLength), language, "hostile \(pattern.debugDescription)")
+            for (name, code) in hostileFull {
+                assertInvariants(code, language, "hostile \(name)")
             }
             assertInvariants(Self.rubbish(length: Highlighter.maxLength - 1, seed: 7), language, "rubbish")
             for n in 0..<20 {
@@ -166,15 +190,10 @@ final class HighlightInvariantTests: XCTestCase {
     func testFourTimesTheInputCostsAtMostEightTimes() {
         let floor = 0.002
         var worst = (ratio: 0.0, what: "")
+        let hostile = zip(Self.hostileInputs(length: 25_000), Self.hostileInputs(length: 100_000)).map { ($0.name, $0.code, $1.code) }
         for language in CodeLanguage.allCases {
             let code = seedCode(language) + "\n"
-            var inputs: [(String, String, String)] = [
-                ("fixture",
-                 Self.hostile(code, length: 20_000), Self.hostile(code, length: 80_000)),
-            ]
-            for p in Self.hostilePatterns {
-                inputs.append((p.debugDescription, Self.hostile(p, length: 25_000), Self.hostile(p, length: 100_000)))
-            }
+            let inputs = [("fixture", Self.hostile(code, length: 20_000), Self.hostile(code, length: 80_000))] + hostile
             for (what, small, big) in inputs {
                 let a = medianCPU(small, language), b = medianCPU(big, language)
                 let ratio = b / max(a, floor)
