@@ -15,7 +15,7 @@ final class TypingStabilityTests: XCTestCase {
     /// Points a value may wander outside the interval between where it started and where it settled.
     private let tolerance: CGFloat = 0.5
 
-    /// A long document of headings, lists, a task, quotes, a callout, an emoji shortcode and a code fence (no table, diagram or image card: those load web
+    /// A long document of headings, lists, a task, quotes, a callout, an emoji shortcode, a definition list and a code fence (no table, diagram or image card: those load web
     /// content), ending in a plain paragraph to type at.
     private var mixedDocument: String {
         let section = { (i: Int) in
@@ -29,6 +29,9 @@ final class TypingStabilityTests: XCTestCase {
             - [ ] a task
 
             > a quote line
+
+            Term \(i)
+            : its definition
 
             > [!NOTE] A title
             > The callout's body.
@@ -146,6 +149,9 @@ final class TypingStabilityTests: XCTestCase {
 
     > a quote
     > > nested
+
+    Term
+    : definition
 
     > [!TIP] Callout title
     > callout body
