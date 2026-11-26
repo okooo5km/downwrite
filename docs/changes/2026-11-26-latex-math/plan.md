@@ -3,7 +3,8 @@ type: plan
 id: 2026-11-26-latex-math
 intent: ./intent.md
 spec: ./spec.md
-status: draft          # draft | approved | in-progress | done
+status: in-progress    # draft | approved | in-progress | done
+approved: 2026-11-26
 branch: claude/latex-math-309020
 ---
 
@@ -19,7 +20,7 @@ I chose mask-and-reparse over a pre-parse scanner because only a parse can say w
 
 ## Decisions for approval
 
-Four points go beyond the spec or need a yes from the Boss. The plan assumes the recommended answer for each; details are in *Risks and open points* and *Notes on the spec*.
+All four approved as recommended on 2026-11-26 (Latin Modern Math ships; the LPPL text is fetched and committed; the three readings stand; R17 is as deep as the limits and the fuzz). For the record: details are in *Risks and open points* and *Notes on the spec*.
 
 1. **Font licence.** Latin Modern Math ships under the GUST Font License (LPPL 1.3c based), which the FSF lists as free but not GPL-compatible, and CLAUDE.md says "permissive licences only". Recommended: ship it, unmodified, as a separate data file with its licence text (aggregation, the way TeX distributions and GPL apps carry it); it is SwiftMath's default font and the one its math tables are tuned for. The alternative is an OFL font from SwiftMath's set (XITS), which is in the same position towards the GPL and looks less like TeX.
 2. **One download.** The GUST licence refers to the LPPL 1.3c text, which SwiftMath does not carry. Recommended: fetch `lppl-1-3c.txt` from latex-project.org at step 1 and commit it under `ThirdParty/` (about 19 KB, plain text). Without a yes, the notices cite its URL instead.
