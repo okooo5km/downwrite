@@ -218,29 +218,83 @@ final class StylerTests: XCTestCase {
         XCTAssertFalse(b.font(at: 0).isFixedPitch)
     }
 
+    /// The 180 KB document the cost tests use: 2,000 sections of a heading and a paragraph of inline formatting.
+    static func largeDocument() -> String {
+        var s = ""
+        for i in 0..<2000 { s += "## Heading \(i)\n\nA paragraph with **bold**, *italic*, `code` and a [link](https://x.y/\(i)).\n\n" }
+        return s
+    }
+
+    /// One short snippet per supported language (spec R1), each about the size of a section of `largeDocument()`.
+    static let codeSnippets: [(word: String, code: String)] = [
+        ("swift", "func area(_ r: Double) -> Double {\n    return .pi * r * r // \"circle\"\n}"),
+        ("objc", "@interface Box : NSObject\n- (void)fill:(int)n; // @\"x\"\n@end"),
+        ("c", "#include <stdio.h>\nint main(void) { printf(\"%d\\n\", 42); }"),
+        ("cpp", "template <typename T>\nT twice(T x) { return x * 2; } // auto\nstd::string s = \"a\";"),
+        ("java", "public final class Point {\n    private int x = 0x1F; // field\n}"),
+        ("kotlin", "data class User(val name: String)\nfun greet(u: User) = \"hi ${u.name}\""),
+        ("go", "package main\nfunc main() { fmt.Println(\"go\", 3.14) } // run"),
+        ("rust", "fn main() {\n    let v: Vec<i32> = vec![1, 2]; // 'a\n    println!(\"{:?}\", v);\n}"),
+        ("javascript", "const xs = [1, 2, 3].map(x => x * 2);\nif (/^a+$/.test(s)) { console.log(`ok`) }"),
+        ("typescript", "interface Item { id: number; name: string }\nexport function f(i: Item): void {}"),
+        ("php", "<?php\nfunction add(int $a, int $b): int { return $a + $b; } // sum\n?>"),
+        ("python", "@cache\ndef fib(n: int) -> int:\n    return n if n < 2 else fib(n - 1) + fib(n - 2)  # r"),
+        ("ruby", "class Greeter\n  def hello(name) = \"Hello, #{name}!\" # :sym\nend"),
+        ("bash", "for f in *.md; do\n  echo \"$f\" | wc -l  # count\ndone"),
+        ("json", "{\n  \"name\": \"downwrite\",\n  \"version\": 3, \"ok\": true, \"tags\": null\n}"),
+        ("yaml", "server:\n  host: \"localhost\" # local\n  port: 8080\n  debug: false"),
+        ("toml", "[package]\nname = \"downwrite\"\nversion = \"1.0\" # x\nedition = 2021"),
+        ("html", "<!DOCTYPE html>\n<p class=\"lead\">Hello &amp; welcome</p> <!-- c -->"),
+        ("xml", "<?xml version=\"1.0\"?>\n<plist version=\"1.0\"><dict/></plist> <!-- c -->"),
+        ("css", "@media print {\n  .card > p { color: #333; margin: 2px 4em; } /* c */\n}"),
+        ("sql", "SELECT id, count(*) FROM users\nWHERE name = 'x' AND age > 30; -- adults"),
+        ("markdown", "# Title\n\nSome *emphasis* and a [link](https://x.y) here.\n> quote"),
+        ("diff", "@@ -1,2 +1,2 @@\n-let a = 1\n+let a = 2\n context line"),
+    ]
+
+    /// `largeDocument()` with every tenth section replaced by a fenced block, cycling through the 23 languages (spec R12: about
+    /// a tenth of the document in code). `unknown` writes every language word as that many `z`s instead (`zz` for `go`), which no
+    /// alias matches: the same text length, the same analysis, cards and layout, and only highlighting differs (plan D15).
+    static func codeHeavyDocument(unknown: Bool = false) -> String {
+        var s = ""
+        for i in 0..<2000 {
+            if i % 10 == 5 {
+                let (word, code) = codeSnippets[(i / 10) % codeSnippets.count]
+                s += "```" + (unknown ? String(repeating: "z", count: word.count) : word) + "\n" + code + "\n```\n\n"
+            } else {
+                s += "## Heading \(i)\n\nA paragraph with **bold**, *italic*, `code` and a [link](https://x.y/\(i)).\n\n"
+            }
+        }
+        return s
+    }
+
     /// A caret move restyles only the lines whose look changes, so it costs a small fraction of restyling the whole document. Seconds on the
     /// wall measure the machine as much as the code (a runner about five times slower than a Mac took 4.3 s for 50 moves against a budget of 3 s),
     /// so the moves are compared with one full restyle of the same document, both in the CPU time of this thread (waiting for a core does not
     /// count): a move that restyled everything would cost about as much as the full restyle, and today's costs about a fifteenth of it. The
-    /// absolute budget is kept where the machine is known, a developer's (no `CI` variable), also in CPU time.
+    /// absolute budget is kept where the machine is known, a developer's (no `CI` variable), also in CPU time. It runs on the plain
+    /// document and on the code-heavy one (spec R12).
     func testLargeDocumentStylesQuickly() {
-        var s = ""
-        for i in 0..<2000 { s += "## Heading \(i)\n\nA paragraph with **bold**, *italic*, `code` and a [link](https://x.y/\(i)).\n\n" }
+        assertStylesQuickly(Self.largeDocument(), "plain")
+        assertStylesQuickly(Self.codeHeavyDocument(), "code-heavy")
+    }
+
+    private func assertStylesQuickly(_ s: String, _ label: String, file: StaticString = #filePath, line: UInt = #line) {
         let start = Date()
         let h = EditorHarness(text: s)
         h.select(100)
         let elapsed = Date().timeIntervalSince(start)
-        XCTAssertLessThan(elapsed, 10, "initial style of ~180KB took \(elapsed)s")
+        XCTAssertLessThan(elapsed, 10, "initial style of ~180KB (\(label)) took \(elapsed)s", file: file, line: line)
         // (Twice, keeping the quicker: the first pass pays for one-off set-up, which would make the moves look cheap by comparison.)
         let full = min(cpuSeconds { h.coordinator.restyleAll() }.seconds, cpuSeconds { h.coordinator.restyleAll() }.seconds)
         let moves = (0..<50).map { i in cpuSeconds { h.select(200 + i * 40) }.seconds }
         let median = moves.sorted()[moves.count / 2]
-        let timing = String(format: "styler move median=%.4fs full restyle=%.3fs ratio=%.3f (50 moves %.2fs)",
+        let timing = String(format: "styler move (\(label)) median=%.4fs full restyle=%.3fs ratio=%.3f (50 moves %.2fs)",
                             median, full, median / max(full, 0.001), moves.reduce(0, +))
         print("TIMING: \(timing)")
-        XCTAssertLessThanOrEqual(median, full / 4, "a caret move should cost a fraction of restyling everything: \(timing)")
+        XCTAssertLessThanOrEqual(median, full / 4, "a caret move should cost a fraction of restyling everything: \(timing)", file: file, line: line)
         if ProcessInfo.processInfo.environment["CI"] == nil {
-            XCTAssertLessThan(moves.reduce(0, +), 3, "50 caret moves should stay interactive on a developer machine: \(timing)")
+            XCTAssertLessThan(moves.reduce(0, +), 3, "50 caret moves should stay interactive on a developer machine: \(timing)", file: file, line: line)
         }
     }
 
@@ -251,8 +305,11 @@ final class StylerTests: XCTestCase {
     /// and with a whole-document attribute write added after it (what the old styler did on top of the styling), for the record; layout is
     /// not CPU work done here, so neither number claims typing got faster.
     func testRestylingCostsLittleMoreThanStyling() {
-        var s = ""
-        for i in 0..<2000 { s += "## Heading \(i)\n\nA paragraph with **bold**, *italic*, `code` and a [link](https://x.y/\(i)).\n\n" }
+        assertRestylingCostsLittle(Self.largeDocument(), "plain")
+        assertRestylingCostsLittle(Self.codeHeavyDocument(), "code-heavy")
+    }
+
+    private func assertRestylingCostsLittle(_ s: String, _ label: String, file: StaticString = #filePath, line: UInt = #line) {
         let h = EditorHarness(text: s)
         h.placeCaret(at: h.storage.length)
         let c = h.coordinator
@@ -276,25 +333,53 @@ final class StylerTests: XCTestCase {
             }.seconds
         }.sorted()[4]
 
-        let timing = String(format: "restyle unchanged=%.4fs style into fresh storage=%.4fs ratio=%.3f; keystroke=%.4fs, with a whole-document write=%.4fs",
+        let timing = String(format: "(\(label)) restyle unchanged=%.4fs style into fresh storage=%.4fs ratio=%.3f; keystroke=%.4fs, with a whole-document write=%.4fs",
                             again, fresh, again / max(fresh, 0.0001), keystroke, whole)
         print("TIMING: \(timing)")
         // (Measured on a Mac: the copy and the comparison cost about as much as the styling, ratio 2.0; the bound stops them growing, e.g. a
         // per-character lookup. The claim that matters is the second: a keystroke costs less than it did with the whole-document write.)
-        XCTAssertLessThanOrEqual(again, fresh * 3, "the copy and the comparison should not cost more than a few times the styling: \(timing)")
-        XCTAssertLessThanOrEqual(keystroke, whole, "a keystroke should cost no more than it did with the whole-document write: \(timing)")
+        XCTAssertLessThanOrEqual(again, fresh * 3, "the copy and the comparison should not cost more than a few times the styling: \(timing)", file: file, line: line)
+        XCTAssertLessThanOrEqual(keystroke, whole, "a keystroke should cost no more than it did with the whole-document write: \(timing)", file: file, line: line)
         if ProcessInfo.processInfo.environment["CI"] == nil {
-            XCTAssertLessThan(keystroke, 1, "a keystroke in a 180 KB document should stay interactive on a developer machine: \(timing)")
+            XCTAssertLessThan(keystroke, 1, "a keystroke in a 180 KB document should stay interactive on a developer machine: \(timing)", file: file, line: line)
         }
+    }
+
+    /// Spec R12, plan D15: a keystroke in body text of the code-heavy document costs at most 1.25× the same keystroke in the same
+    /// document with every language word unknown, so only highlighting differs (the baseline pays for the analysis, the cards and the
+    /// layout, not for the cost under test). Both in this thread's CPU time, the two editors typed into in turn, median of nine. With
+    /// a warm cache a keystroke lexes nothing, so the difference is applying the token colours to the detached copy on every restyle
+    /// and `StyleDiff` comparing the extra runs. What it can catch is a cost of about a quarter of a keystroke (0.1 s of CPU on a Mac):
+    /// looking up a line's pieces by scanning every piece of the document fails it (ratio 3.3). What it cannot catch, measured: applying
+    /// the colours one UTF-16 unit at a time (M10; `NSTextStorage` merges the equal runs, so applying every line went from 2.4 to
+    /// 3.3 ms, ratio 1.02), and no cache at all, every block lexed on every keystroke (1.02): lexing 16 KB of code is too cheap next to
+    /// a keystroke to move the ratio (spec R12 as amended). The lexer-run counts here and in `HighlightEditorTests` prove the cache.
+    func testHighlightingCostsLittleOnAKeystroke() {
+        let lit = EditorHarness(text: Self.codeHeavyDocument()), dull = EditorHarness(text: Self.codeHeavyDocument(unknown: true))
+        XCTAssertEqual(lit.storage.length, dull.storage.length)
+        XCTAssertEqual(lit.coordinator.styler.highlighting.lexRuns, Self.codeSnippets.count, "every snippet is lexed once")
+        XCTAssertEqual(dull.coordinator.styler.highlighting.lexRuns, 0, "the baseline highlights nothing")
+        let code = lit.coordinator.analysis.codeBlocks.reduce(0) { $0 + $1.range.length }
+        XCTAssertEqual(Double(code) / Double(lit.storage.length), 0.1, accuracy: 0.03, "about a tenth of the document is code")
+        for h in [lit, dull] { h.placeCaret(at: h.storage.length); h.type("a") }     // (one-off set-up on neither side)
+        var withTokens: [Double] = [], without: [Double] = []
+        for _ in 0..<9 {
+            withTokens.append(cpuSeconds { lit.type("a") }.seconds)
+            without.append(cpuSeconds { dull.type("a") }.seconds)
+        }
+        XCTAssertEqual(lit.coordinator.styler.highlighting.lexRuns, Self.codeSnippets.count, "typing in body text lexes nothing")
+        let a = withTokens.sorted()[4], b = without.sorted()[4]
+        let timing = String(format: "keystroke highlighted=%.4fs unknown languages=%.4fs ratio=%.3f (code %d of %d units)",
+                            a, b, a / max(b, 0.0001), code, lit.storage.length)
+        print("TIMING: \(timing)")
+        XCTAssertLessThanOrEqual(a, b * 1.25, "highlighting should add little to a keystroke: \(timing)")
     }
 
     /// DW-024: the editor uses contiguous layout, so the first time the caret reaches the end of a long document everything before it is laid
     /// out. That must cost no more than styling the document, which opening it already does: both are measured on the same 180 KB document
     /// in this thread's CPU time (the probe recorded in the plan put the jump at about 0.6 of a full restyle on the runner).
     func testReachingTheEndOfALongDocumentCostsLittle() {
-        var s = ""
-        for i in 0..<2000 { s += "## Heading \(i)\n\nA paragraph with **bold**, *italic*, `code` and a [link](https://x.y/\(i)).\n\n" }
-        let h = EditorHarness(text: s)
+        let h = EditorHarness(text: Self.largeDocument())
         h.placeCaret(at: 0)
         XCTAssertFalse(h.textView.layoutManager!.allowsNonContiguousLayout, "the editor uses contiguous layout")
         let full = min(cpuSeconds { h.coordinator.restyleAll() }.seconds, cpuSeconds { h.coordinator.restyleAll() }.seconds)
