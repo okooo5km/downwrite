@@ -405,6 +405,7 @@ final class FootnoteEditorTests: XCTestCase {
         let log = PopoverLog()
         h.coordinator.footnotePopoverDelay = 0
         h.coordinator.footnotePopoverGrace = 0
+        h.coordinator.footnotePointerLocation = { NSPoint(x: -100_000, y: -100_000) }      // nowhere near the popover
         h.coordinator.onFootnotePopover = { log.events.append($0) }
         return (h, log)
     }
@@ -419,6 +420,8 @@ final class FootnoteEditorTests: XCTestCase {
         XCTAssertTrue(h.coordinator.footnotePopover?.isShown ?? false)
         XCTAssertEqual(h.coordinator.footnotePopover?.behavior, .applicationDefined)
         XCTAssertTrue(h.window.firstResponder === h.textView, "never takes focus")
+        let popoverWindow = try XCTUnwrap(h.coordinator.footnotePopover?.contentViewController?.view.window)
+        XCTAssertFalse(popoverWindow.isKeyWindow, "the popover's window is not key")
         if wasKey { XCTAssertTrue(h.window.isKeyWindow, "the editor's window stays key") }
         XCTAssertEqual(h.textView.selectedRange(), caret, "never moves the caret")
         h.coordinator.pointerMoved(to: centre(try frame(h, of: refRange(h, "[^b]"))).applying(.init(translationX: 1, y: 0)))
@@ -462,9 +465,11 @@ final class FootnoteEditorTests: XCTestCase {
         XCTAssertEqual(log.events.last ?? "x", nil, "the pointer left the editor")
 
         h.coordinator.pointerMoved(to: point)
-        let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -3, wheel2: 0, wheel3: 0))
-        h.textView.scrollWheel(with: try XCTUnwrap(NSEvent(cgEvent: wheel)))
+        XCTAssertNotNil(h.coordinator.footnotePopover)
+        let clip = h.scroll.contentView
+        clip.setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: clip.bounds.origin.y + 10))   // a scroll, as the clip view sees any
         XCTAssertEqual(log.events.last ?? "x", nil, "a scroll")
+        clip.setBoundsOrigin(NSPoint(x: clip.bounds.origin.x, y: clip.bounds.origin.y - 10))
 
         h.coordinator.pointerMoved(to: point)
         XCTAssertNotNil(h.coordinator.footnotePopover)
@@ -498,5 +503,73 @@ final class FootnoteEditorTests: XCTestCase {
         h.coordinator.setSourceMode(true)
         h.coordinator.pointerMoved(to: point)
         XCTAssertTrue(log.events.isEmpty, "the source view")
+    }
+
+    func testTheEditorKeepsResponsiveScrolling() {
+        // Overriding `scrollWheel(with:)` would opt the editor out of AppKit's responsive scrolling for every document.
+        XCTAssertEqual(class_getMethodImplementation(EditorTextView.self, #selector(NSResponder.scrollWheel(with:))),
+                       class_getMethodImplementation(NSTextView.self, #selector(NSResponder.scrollWheel(with:))))
+    }
+
+    func testAKeyEquivalentClosesThePopover() throws {
+        let (h, log) = popoverReady()
+        h.coordinator.pointerMoved(to: centre(try frame(h, of: refRange(h, "[^n]"))))
+        XCTAssertNotNil(h.coordinator.footnotePopover)
+        let e = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command], timestamp: ProcessInfo.processInfo.systemUptime,
+                                               windowNumber: h.window.windowNumber, context: nil, characters: "g", charactersIgnoringModifiers: "g",
+                                               isARepeat: false, keyCode: 5))
+        _ = h.textView.performKeyEquivalent(with: e)
+        XCTAssertNil(h.coordinator.footnotePopover)
+        XCTAssertEqual(log.events.last ?? "x", nil)
+    }
+
+    func testAPopoverStaysWhileThePointerIsInItAndClosesWhenItMovesOn() throws {
+        let (h, log) = popoverReady()
+        let point = centre(try frame(h, of: refRange(h, "[^n]")))
+        h.coordinator.pointerMoved(to: point)
+        let popoverFrame = try XCTUnwrap(h.coordinator.footnotePopover?.contentViewController?.view.window?.frame)
+        h.coordinator.footnotePointerLocation = { NSPoint(x: popoverFrame.midX, y: popoverFrame.midY) }
+        h.coordinator.pointerMoved(to: NSPoint(x: point.x, y: point.y + 60))
+        XCTAssertNotNil(h.coordinator.footnotePopover, "the pointer went into the popover")
+        h.coordinator.footnotePointerLocation = { NSPoint(x: -100_000, y: -100_000) }
+        h.coordinator.pointerMoved(to: NSPoint(x: point.x, y: point.y + 70))
+        XCTAssertNil(h.coordinator.footnotePopover, "…and moved on: the next move off every reference checks again")
+        XCTAssertEqual(log.events.last ?? "x", nil)
+    }
+
+    func testAWaitingPopoverThatIsCancelledStartsAgainOnTheSameReference() throws {
+        let (h, _) = popoverReady()
+        h.coordinator.footnotePopoverDelay = 60
+        let point = centre(try frame(h, of: refRange(h, "[^n]")))
+        h.coordinator.pointerMoved(to: point)
+        XCTAssertNotNil(h.coordinator.footnoteHoverTimer)
+        h.coordinator.closeFootnotePopover()                 // a key press while only the timer waits
+        XCTAssertNil(h.coordinator.footnoteHoverTimer)
+        h.coordinator.pointerMoved(to: point.applying(.init(translationX: 1, y: 0)))
+        XCTAssertNotNil(h.coordinator.footnoteHoverTimer, "resting on the reference again waits again")
+    }
+
+    func testAGridTableHidesTheFootnotesOfItsRows() throws {
+        let (h, log) = popoverReady("Intro[^1].\n\n| a | b |\n| --- | --- |\n| x[^1] | yy[^averyveryverylonglabel] |\n\nafter\n\n[^1]: one\n\n[^averyveryverylonglabel]: two\n")
+        h.textView.layoutManager?.ensureLayout(for: h.textView.textContainer!)
+        let row = h.index(of: "| x[^1]")
+        XCTAssertTrue(h.coordinator.analysis.tables.first?.isGrid ?? false, "precondition: a grid")
+        let lm = h.textView.layoutManager!
+        let o = h.textView.textContainerOrigin
+        var band = NSRect.null
+        for i in [h.index(of: "| a |"), row] {
+            band = band.union(lm.lineFragmentRect(forGlyphAt: lm.glyphIndexForCharacter(at: i), effectiveRange: nil).offsetBy(dx: o.x, dy: o.y))
+        }
+        var y = band.minY
+        while y < band.maxY {
+            var x = band.minX
+            while x < band.maxX {
+                XCTAssertNil(h.coordinator.footnoteHit(at: NSPoint(x: x, y: y)), "nothing at (\(x), \(y)) behind the grid")
+                h.coordinator.pointerMoved(to: NSPoint(x: x, y: y))
+                x += 6
+            }
+            y += 3
+        }
+        XCTAssertTrue(log.events.isEmpty, "no popover from behind the grid")
     }
 }

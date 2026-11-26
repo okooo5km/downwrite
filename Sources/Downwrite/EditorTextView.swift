@@ -477,15 +477,17 @@ final class EditorTextView: NSTextView {
         coordinator?.pointerMoved(to: convert(event.locationInWindow, from: nil))
     }
 
-    /// A key press or a scroll closes the footnote popover (R10).
+    /// A key press, a key equivalent included, closes the footnote popover (R10). (A scroll closes it through the clip view's bounds
+    /// notification, so this view keeps AppKit's responsive scrolling; keys typed elsewhere in the window go through the coordinator's
+    /// key monitor.)
     override func keyDown(with event: NSEvent) {
         coordinator?.closeFootnotePopover()
         super.keyDown(with: event)
     }
 
-    override func scrollWheel(with event: NSEvent) {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
         coordinator?.closeFootnotePopover()
-        super.scrollWheel(with: event)
+        return super.performKeyEquivalent(with: event)
     }
 
     override func mouseExited(with event: NSEvent) {

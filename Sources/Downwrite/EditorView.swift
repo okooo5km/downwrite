@@ -146,7 +146,13 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     var hoveredFootnote: Int?
     var footnotePopover: NSPopover?
     var footnotePopoverReference: Int?
+    /// While the popover shows: the window losing key status, the clip view scrolling (any scroll, programmatic ones too) and any key
+    /// press in the app close it.
     var footnoteResignObserver: NSObjectProtocol?
+    var footnoteScrollObserver: NSObjectProtocol?
+    var footnoteKeyMonitor: Any?
+    /// Where the pointer is, in screen coordinates (a seam: tests put it inside or outside the popover).
+    var footnotePointerLocation: () -> NSPoint = { NSEvent.mouseLocation }
     /// True while a caret-movement command runs: the selection it leaves may sit in hidden text, which `snapCaretOverFolds`
     /// then steps over, instead of the fold being opened.
     var isMovingCaret = false
@@ -171,6 +177,10 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
 
     deinit {
         if let observer = imageCloseObserver { NotificationCenter.default.removeObserver(observer) }
+        footnoteHoverTimer?.invalidate()
+        for observer in [footnoteResignObserver, footnoteScrollObserver].compactMap({ $0 }) { NotificationCenter.default.removeObserver(observer) }
+        if let monitor = footnoteKeyMonitor { NSEvent.removeMonitor(monitor) }
+        if let popover = footnotePopover, Thread.isMainThread { MainActor.assumeIsolated { popover.close() } }
     }
 
     // MARK: Setup

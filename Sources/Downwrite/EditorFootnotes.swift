@@ -151,6 +151,10 @@ extension EditorCoordinator {
     func footnoteHit(at point: NSPoint) -> FootnoteHit? {
         let table = analysis.footnotes
         guard !table.references.isEmpty, let tv = textView, let hit = pointerLine(at: point), hit.inColumn else { return nil }
+        // A line behind a grid, a collapsed preview source or a fold shows no footnote (its glyphs are slivers, and its last line's
+        // reserved room is the card's).
+        if preview.folded.contains(hit.line) { return nil }
+        if let extent = analysis.collapsibleExtent(containingLine: hit.line), preview.collapsed.contains(extent.first) { return nil }
         let line = analysis.lines[hit.line].range
         for i in table.referenceIndices(in: line) {
             if let frame = footnoteFrame(of: table.references[i].range, in: tv), frame.contains(point) { return .reference(i) }
@@ -170,11 +174,14 @@ extension EditorCoordinator {
         let origin = tv.textContainerOrigin
         let glyphs = lm.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
         guard glyphs.length > 0 else { return nil }
-        let fragment = lm.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil)
+        // The used rect: a line's reserved paragraph spacing (the room under a card) is not the reference.
+        let fragment = lm.lineFragmentUsedRect(forGlyphAt: glyphs.location, effectiveRange: nil)
         let box: NSRect
         if let drawn = lm.footnoteRect(forCharacterAt: range.location) {
             box = NSRect(x: drawn.minX, y: fragment.minY, width: drawn.width, height: fragment.height)
         } else {
+            // Revealed syntax is in a real font; 0.1 pt slivers (hidden by something else) are not a target.
+            guard ((storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont)?.pointSize ?? 0) > 1 else { return nil }
             let chars = lm.boundingRect(forGlyphRange: glyphs, in: tc)
             box = NSRect(x: chars.minX, y: fragment.minY, width: chars.width, height: fragment.height)
         }
@@ -203,7 +210,12 @@ extension EditorCoordinator {
     func updateFootnoteHover(at point: NSPoint) {
         var reference: Int?
         if !sourceMode, case .reference(let i)? = footnoteHit(at: point) { reference = i }
-        guard reference != hoveredFootnote else { return }
+        guard reference != hoveredFootnote else {
+            // Off every reference with the popover open and nothing pending (the pointer was in the popover's window at the last check
+            // and has moved on): check again.
+            if reference == nil, footnotePopover != nil, footnoteHoverTimer == nil { closeFootnotePopoverAfterGrace() }
+            return
+        }
         footnoteHoverTimer?.invalidate()
         footnoteHoverTimer = nil
         hoveredFootnote = reference
@@ -233,7 +245,7 @@ extension EditorCoordinator {
         let check = { [weak self] in
             guard let self, let popover = self.footnotePopover else { return }
             if self.hoveredFootnote != nil, self.hoveredFootnote == self.footnotePopoverReference { return }
-            if let frame = popover.contentViewController?.view.window?.frame, frame.contains(NSEvent.mouseLocation) { return }
+            if let frame = popover.contentViewController?.view.window?.frame, frame.contains(self.footnotePointerLocation()) { return }
             self.closeFootnotePopover()
         }
         if footnotePopoverGrace <= 0 { check(); return }
@@ -267,6 +279,7 @@ extension EditorCoordinator {
         guard !sourceMode, let tv = textView, tv.window != nil, let text = footnotePopoverText(reference: i),
               let anchor = footnoteFrame(of: analysis.footnotes.references[i].range, in: tv) else { return }
         closeFootnotePopover()
+        hoveredFootnote = i                               // (the pointer is on it: the close above forgot that)
         let view = FootnotePopoverView(text: text)
         view.onExit = { [weak self] in
             MainActor.assumeIsolated {
@@ -280,14 +293,27 @@ extension EditorCoordinator {
         popover.behavior = .applicationDefined
         popover.animates = false
         popover.contentViewController = controller
-        popover.show(relativeTo: anchor, of: tv, preferredEdge: .maxY)
+        // The closers are in place before the popover shows, so a popover that took key status would close at once (and a test sees it).
         footnotePopover = popover
         footnotePopoverReference = i
+        let center = NotificationCenter.default
         if let window = tv.window {
-            footnoteResignObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self] _ in
+            footnoteResignObserver = center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: nil) { [weak self] _ in
                 MainActor.assumeIsolated { self?.closeFootnotePopover() }
             }
         }
+        if let clip = tv.enclosingScrollView?.contentView {
+            clip.postsBoundsChangedNotifications = true
+            footnoteScrollObserver = center.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: nil) { [weak self] _ in
+                MainActor.assumeIsolated { self?.closeFootnotePopover() }
+            }
+        }
+        footnoteKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
+            MainActor.assumeIsolated { self?.closeFootnotePopover() }
+            return event
+        }
+        popover.show(relativeTo: anchor, of: tv, preferredEdge: .maxY)
+        guard footnotePopover === popover else { return }   // (closed while showing)
         onFootnotePopover?(text)
     }
 
@@ -295,12 +321,15 @@ extension EditorCoordinator {
     func closeFootnotePopover() {
         footnoteHoverTimer?.invalidate()
         footnoteHoverTimer = nil
-        if let observer = footnoteResignObserver { NotificationCenter.default.removeObserver(observer) }
+        hoveredFootnote = nil                             // (also when only a timer was pending: hovering the reference again restarts it)
+        for observer in [footnoteResignObserver, footnoteScrollObserver].compactMap({ $0 }) { NotificationCenter.default.removeObserver(observer) }
         footnoteResignObserver = nil
+        footnoteScrollObserver = nil
+        if let monitor = footnoteKeyMonitor { NSEvent.removeMonitor(monitor) }
+        footnoteKeyMonitor = nil
         guard let popover = footnotePopover else { return }
         footnotePopover = nil
         footnotePopoverReference = nil
-        hoveredFootnote = nil
         popover.close()
         onFootnotePopover?(nil)
     }

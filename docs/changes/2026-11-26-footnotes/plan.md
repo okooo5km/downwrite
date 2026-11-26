@@ -131,3 +131,9 @@ Core review round (each fix has a test that failed before it):
 - **Mask character.** The mask is the first of U+E00F … U+E0FF that the text does not contain (`Footnotes.mask(for:)`), so putting masks back never turns a document's own U+E00F into `[` (code copy text, alt text, destinations, the popover). `testADocumentsOwnMaskCharacterIsKept`.
 - **Numbering cost.** The walk over used notes groups the references by their definition once; it was one pass over all references per used note (6,000 notes: 4.6 s, now 34 ms). `testNumberingScalesLinearly`.
 
+Recorded in the app review round.
+
+- **Closing the popover without a `scrollWheel` override.** Overriding `scrollWheel(with:)` opts a view out of responsive scrolling, so the popover closes on the clip view's `boundsDidChangeNotification` instead (every scroll, programmatic ones too), on `performKeyEquivalent` as well as `keyDown`, and through a local `keyDown` monitor installed only while it shows (keys typed in a table cell, which never reach the editor). The window and scroll observers and the monitor are installed before `show`, so a popover that took key status would close at once; the coordinator's `deinit` removes them. The monitor itself is not unit-tested (synthesised events do not pass through `NSApplication`'s event queue in the harness).
+- **No footnote target behind a grid, a collapsed source or a fold**, and the hit box is the line's used rect (not the paragraph spacing a card reserves) and needs a real font for revealed syntax.
+- **Hover bookkeeping.** A move off every reference while the popover is open and nothing is pending checks the grace again; closing forgets the hovered reference even when only a timer was pending. `footnotePointerLocation` is a seam for where the pointer is (tests put it inside or outside the popover).
+
