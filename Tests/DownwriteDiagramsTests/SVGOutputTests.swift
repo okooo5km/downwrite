@@ -65,6 +65,8 @@ final class SVGOutputTests: XCTestCase {
                               "<img src=x onerror=y>", "javascript:alert(1)"],
             "hostile-mindmap": ["<script>alert(1)</script>", "x onerror=y", "javascript:alert(1)", "</text><script>",
                                 "<img src=x onerror=y>"],
+            "hostile-timeline": ["<script>alert(1)</script>", "x onerror=alert(1)", "</text><script>", "<img src=x onerror=y>",
+                                 "a onerror=b", "javascript alert(1)"],
             "hostile-pie": ["<script>alert(1)</script>", "x onerror=alert(1)", "javascript:alert(1)", "</text><script>",
                             "<img src=x onerror=y>", "a & b < c"],
             "hostile-xychart": ["<script>alert(1)</script>", "javascript:alert(1)", "x onerror=alert(1)", "a onerror=b"],

@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1162 323.4" width="1162" height="323.4">
+<rect x="250" y="24" width="436" height="30" rx="6" fill="#cee0fd" stroke="#3b82f6" stroke-width="1"/>
+<text x="468" y="39" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="12" font-weight="600" fill="#27272a" dy="4.2">Spring</text>
+<rect x="702" y="24" width="436" height="30" rx="6" fill="#c3d6e9" stroke="#0d5ba5" stroke-width="1"/>
+<text x="920" y="39" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="12" font-weight="600" fill="#27272a" dy="4.2">Summer</text>
+<line x1="129" y1="93.9" x2="1033" y2="93.9" stroke="#939395" stroke-width="1"/>
+<line x1="129" y1="119.8" x2="129" y2="137.8" stroke="#939395" stroke-width="1"/>
+<rect x="24" y="68" width="210" height="51.8" rx="6" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1"/>
+<text x="129" y="93.9" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Before</text>
+<rect x="24" y="137.8" width="210" height="32.9" rx="4" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="1"/>
+<text x="36" y="154.25" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#27272a" dy="4.55">A period with no section</text>
+<line x1="355" y1="119.8" x2="355" y2="266.5" stroke="#939395" stroke-width="1"/>
+<rect x="250" y="68" width="210" height="51.8" rx="6" fill="#3b82f6" stroke="#3b82f6" stroke-width="1"/>
+<text x="355" y="93.9" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#000000" dy="4.55">March</text>
+<rect x="250" y="137.8" width="210" height="32.9" rx="4" fill="#cee0fd" stroke="#3b82f6" stroke-width="1"/>
+<text x="262" y="154.25" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#27272a" dy="4.55">One</text>
+<rect x="250" y="180.7" width="210" height="32.9" rx="4" fill="#cee0fd" stroke="#3b82f6" stroke-width="1"/>
+<text x="262" y="197.15" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#27272a" dy="4.55">Two</text>
+<rect x="250" y="223.6" width="210" height="32.9" rx="4" fill="#cee0fd" stroke="#3b82f6" stroke-width="1"/>
+<text x="262" y="240.05" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#27272a" dy="4.55">Three</text>
+<rect x="250" y="266.5" width="210" height="32.9" rx="4" fill="#cee0fd" stroke="#3b82f6" stroke-width="1"/>
+<text x="262" y="282.95" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#27272a" dy="4.55">Four</text>
+<line x1="581" y1="119.8" x2="581" y2="137.8" stroke="#939395" stroke-width="1"/>
+<rect x="476" y="68" width="210" height="51.8" rx="6" fill="#3b82f6" stroke="#3b82f6" stroke-width="1"/>
+<text x="581" y="93.9" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#000000" dy="4.55">April</text>
+<rect x="476" y="137.8" width="210" height="32.9" rx="4" fill="#cee0fd" stroke="#3b82f6" stroke-width="1"/>
+<text x="488" y="154.25" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#27272a" dy="4.55">An empty event is skipped</text>
+<line x1="807" y1="119.8" x2="807" y2="137.8" stroke="#939395" stroke-width="1"/>
+<rect x="702" y="68" width="210" height="51.8" rx="6" fill="#0d5ba5" stroke="#0d5ba5" stroke-width="1"/>
+<text x="807" y="93.9" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#ffffff" dy="4.55">June</text>
+<rect x="702" y="137.8" width="210" height="117.4" rx="4" fill="#c3d6e9" stroke="#0d5ba5" stroke-width="1"/>
+<text x="714" y="196.5" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#27272a"><tspan x="714" dy="-37.7">This event is long enough</tspan><tspan x="714" dy="16.9">that it has to wrap over</tspan><tspan x="714" dy="16.9">several lines inside its card,</tspan><tspan x="714" dy="16.9">and then some more words</tspan><tspan x="714" dy="16.9">follow so that it reaches the</tspan><tspan x="714" dy="16.9">line limit and gets cut shor…</tspan></text>
+<line x1="1033" y1="119.8" x2="1033" y2="137.8" stroke="#939395" stroke-width="1"/>
+<rect x="928" y="68" width="210" height="51.8" rx="6" fill="#0d5ba5" stroke="#0d5ba5" stroke-width="1"/>
+<text x="1033" y="93.9" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#ffffff"><tspan x="1033" dy="-3.9">July</tspan><tspan x="1033" dy="16.9">and August</tspan></text>
+<rect x="928" y="137.8" width="210" height="49.8" rx="4" fill="#c3d6e9" stroke="#0d5ba5" stroke-width="1"/>
+<text x="940" y="162.7" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#27272a"><tspan x="940" dy="-3.9">Line</tspan><tspan x="940" dy="16.9">break</tspan></text>
+</svg>

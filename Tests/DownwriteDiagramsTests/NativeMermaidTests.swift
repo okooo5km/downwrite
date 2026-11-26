@@ -27,7 +27,7 @@ final class NativeMermaidTests: XCTestCase {
             ("erDiagram\n A ||--o{ B : has", "erDiagram"),
             ("xychart-beta\n x-axis [a, b]\n bar [1, 2]", "xychart-beta"), ("xychart\n x-axis [a, b]\n bar [1, 2]", "xychart"),
             ("GRAPH TD\n A --> B", "GRAPH"),
-            ("pie\n \"a\" : 1", "pie"), ("gantt\n A :2024-01-01, 1d", "gantt"), ("mindmap\n root", "mindmap"),
+            ("pie\n \"a\" : 1", "pie"), ("gantt\n A :2024-01-01, 1d", "gantt"), ("mindmap\n root", "mindmap"), ("timeline\n 2024 : a", "timeline"),
         ]
         for (source, kind) in sources {
             guard case .svg(let svg, let k, _) = render(source) else { XCTFail("\(kind): \(render(source))"); continue }
@@ -37,11 +37,10 @@ final class NativeMermaidTests: XCTestCase {
     }
 
     func testUnsupportedKeywords() {
-        let later = ["timeline"]  // drawn by the later steps
         let others = ["journey", "gitGraph", "quadrantChart", "sankey-beta", "sankey", "requirementDiagram",
                       "C4Context", "C4Container", "C4Component", "C4Dynamic", "C4Deployment", "block-beta", "packet-beta",
                       "kanban", "architecture-beta", "zenuml", "radar-beta", "treemap-beta", "info"]
-        for keyword in later + others {
+        for keyword in others {
             XCTAssertEqual(render("\(keyword)\n  title Something\n  a : 1"), .unsupported(kind: keyword))
             XCTAssertEqual(NativeMermaid.kind(of: "%% note\n\(keyword) x"), keyword)
         }

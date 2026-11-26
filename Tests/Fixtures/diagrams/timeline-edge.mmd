@@ -1,0 +1,10 @@
+%% several events on one row, continuation rows, empty events, a period before the first section, a long event
+timeline
+    Before : A period with no section
+    section Spring
+        March : One : Two : Three
+              : Four
+        April : : An empty event is skipped
+    section Summer
+        June : This event is long enough that it has to wrap over several lines inside its card, and then some more words follow so that it reaches the line limit and gets cut short at the end of the last line
+        July<br>and August : Line<br>break

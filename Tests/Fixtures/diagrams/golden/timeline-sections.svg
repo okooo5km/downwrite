@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1162 253" width="1162" height="253">
+<text x="581" y="35.7" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="18" font-weight="600" fill="#27272a" dy="6.3">Timeline of Industrial Revolution</text>
+<rect x="24" y="65.4" width="662" height="30" rx="6" fill="#cee0fd" stroke="#3b82f6" stroke-width="1"/>
+<text x="355" y="80.4" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="12" font-weight="600" fill="#27272a" dy="4.2">17th-20th century</text>
+<rect x="702" y="65.4" width="436" height="30" rx="6" fill="#c3d6e9" stroke="#0d5ba5" stroke-width="1"/>
+<text x="920" y="80.4" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="12" font-weight="600" fill="#27272a" dy="4.2">21st century</text>
+<line x1="129" y1="126.85" x2="1033" y2="126.85" stroke="#939395" stroke-width="1"/>
+<line x1="129" y1="144.3" x2="129" y2="162.3" stroke="#939395" stroke-width="1"/>
+<rect x="24" y="109.4" width="210" height="34.9" rx="6" fill="#3b82f6" stroke="#3b82f6" stroke-width="1"/>
+<text x="129" y="126.85" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#000000" dy="4.55">Industry 1.0</text>
+<rect x="24" y="162.3" width="210" height="66.7" rx="4" fill="#cee0fd" stroke="#3b82f6" stroke-width="1"/>
+<text x="36" y="195.65" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#27272a"><tspan x="36" dy="-12.35">Machinery, Water power,</tspan><tspan x="36" dy="16.9">Steam</tspan><tspan x="36" dy="16.9">power</tspan></text>
+<line x1="355" y1="144.3" x2="355" y2="162.3" stroke="#939395" stroke-width="1"/>
+<rect x="250" y="109.4" width="210" height="34.9" rx="6" fill="#3b82f6" stroke="#3b82f6" stroke-width="1"/>
+<text x="355" y="126.85" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#000000" dy="4.55">Industry 2.0</text>
+<rect x="250" y="162.3" width="210" height="66.7" rx="4" fill="#cee0fd" stroke="#3b82f6" stroke-width="1"/>
+<text x="262" y="195.65" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#27272a"><tspan x="262" dy="-12.35">Electricity, Internal</tspan><tspan x="262" dy="16.9">combustion engine, Mass</tspan><tspan x="262" dy="16.9">production</tspan></text>
+<line x1="581" y1="144.3" x2="581" y2="162.3" stroke="#939395" stroke-width="1"/>
+<rect x="476" y="109.4" width="210" height="34.9" rx="6" fill="#3b82f6" stroke="#3b82f6" stroke-width="1"/>
+<text x="581" y="126.85" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#000000" dy="4.55">Industry 3.0</text>
+<rect x="476" y="162.3" width="210" height="49.8" rx="4" fill="#cee0fd" stroke="#3b82f6" stroke-width="1"/>
+<text x="488" y="187.2" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#27272a"><tspan x="488" dy="-3.9">Electronics, Computers,</tspan><tspan x="488" dy="16.9">Automation</tspan></text>
+<line x1="807" y1="144.3" x2="807" y2="162.3" stroke="#939395" stroke-width="1"/>
+<rect x="702" y="109.4" width="210" height="34.9" rx="6" fill="#0d5ba5" stroke="#0d5ba5" stroke-width="1"/>
+<text x="807" y="126.85" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#ffffff" dy="4.55">Industry 4.0</text>
+<rect x="702" y="162.3" width="210" height="49.8" rx="4" fill="#c3d6e9" stroke="#0d5ba5" stroke-width="1"/>
+<text x="714" y="187.2" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#27272a"><tspan x="714" dy="-3.9">Internet, Robotics, Internet</tspan><tspan x="714" dy="16.9">of Things</tspan></text>
+<line x1="1033" y1="144.3" x2="1033" y2="162.3" stroke="#939395" stroke-width="1"/>
+<rect x="928" y="109.4" width="210" height="34.9" rx="6" fill="#0d5ba5" stroke="#0d5ba5" stroke-width="1"/>
+<text x="1033" y="126.85" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#ffffff" dy="4.55">Industry 5.0</text>
+<rect x="928" y="162.3" width="210" height="49.8" rx="4" fill="#c3d6e9" stroke="#0d5ba5" stroke-width="1"/>
+<text x="940" y="187.2" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#27272a"><tspan x="940" dy="-3.9">Artificial intelligence, Big</tspan><tspan x="940" dy="16.9">data, 3D printing</tspan></text>
+</svg>
