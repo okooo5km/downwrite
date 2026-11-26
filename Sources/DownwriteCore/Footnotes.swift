@@ -364,6 +364,20 @@ public enum Footnotes {
             while p < src.lineContentEnds[l] { if !src.isSpaceOrTab(p) { return false }; p += 1 }
             return true
         }
+        func isBlankAfter(_ p: Int, line l: Int) -> Bool {
+            var q = p
+            while q < src.lineContentEnds[l] { if !src.isSpaceOrTab(q) { return false }; q += 1 }
+            return true
+        }
+        /// Four or more columns of indentation (a tab reaches the next multiple of four).
+        func isIndented(_ l: Int) -> Bool {
+            var q = src.lineStarts[l], column = 0
+            while q < src.lineContentEnds[l], column < 4 {
+                if src.units[q] == space { column += 1 } else if src.units[q] == tab { column = (column / 4 + 1) * 4 } else { break }
+                q += 1
+            }
+            return column >= 4
+        }
         func isEqualsUnderline(_ l: Int) -> Bool {
             var p = src.lineStarts[l]
             while p < src.lineContentEnds[l], src.units[p] == space { p += 1 }
@@ -381,15 +395,32 @@ public enum Footnotes {
             let starts = block.lines.filter { byLine[$0] != nil }
             for (k, first) in starts.enumerated() {
                 let candidate = byLine[first]!
+                let blockEnd = k + 1 < starts.count ? starts[k + 1] - 1 : block.lines.upperBound
+                // With nothing after the token, the note has no paragraph yet: only an indented line continues it (and opens one), so the
+                // first unindented line of the block (lazy text to cmark's masked parse) is the document's again, as in cmark-gfm.
+                var emptyNote = false
+                var cut: Int?
+                if isBlankAfter(candidate.tokenEnd, line: first) {
+                    emptyNote = true
+                    if first < blockEnd {
+                        for l in (first + 1)...blockEnd {
+                            if isIndented(l) { emptyNote = false } else if emptyNote { cut = l - 1; break }
+                        }
+                    }
+                }
+                if let cut {
+                    out.append(definition(src, candidate, through: cut))
+                    continue
+                }
                 if k + 1 < starts.count {
-                    out.append(definition(src, candidate, through: starts[k + 1] - 1))
+                    out.append(definition(src, candidate, through: blockEnd))
                     continue
                 }
                 var end = block.lines.upperBound
-                var endsWithParagraph: Bool? = true
+                var endsWithParagraph: Bool? = !emptyNote
                 var done = false
                 if let u = underline {
-                    if isEqualsUnderline(u) { end = u } else { done = true }
+                    if isEqualsUnderline(u), !emptyNote { end = u } else { done = true }
                 }
                 var bj = bi + 1
                 while !done, bj < blocks.count {

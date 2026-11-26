@@ -227,6 +227,21 @@ final class FootnotesTests: XCTestCase {
         XCTAssertEqual(table("A[^1]\n\n[^1]: a\n2. b\n").notes[0].markdown, "a\n2. b")
     }
 
+    /// Review finding 3: a definition whose first line is empty has no paragraph for a lazy line to continue, so the unindented text
+    /// under it is the document's own paragraph (as in cmark-gfm); an indented line opens the note's paragraph, and lazy lines follow it.
+    func testAnEmptyFirstLineTakesOnlyIndentedLines() {
+        let s = "A[^1]\n\n[^1]:\nExisting paragraph\n"
+        let a = MarkdownAnalyzer.analyze(s)
+        XCTAssertEqual(a.footnotes.notes.map(\.markdown), [""])
+        XCTAssertEqual(a.footnotes.notes.first?.lastLine, 2)
+        XCTAssertEqual(DocumentHTML.prepare(s, options: .init()).body.components(separatedBy: "<section").first, "<p>A<sup class=\"footnote-ref\"><a href=\"#fn-1\" id=\"fnref-1\">1</a></sup></p>\n<p>Existing paragraph</p>\n")
+        XCTAssertEqual(table("A[^1]\n\n[^1]:\n    indented\nlazy\n").notes.map(\.markdown), ["\nindented\nlazy"], "one line of Markdown per line of the document")
+        XCTAssertEqual(table("A[^1]\n\n[^1]:\n    indented\n\n    more\n").notes.map(\.markdown), ["\nindented\n\nmore"])
+        XCTAssertEqual(table("A[^1]\n\n[^1]:  \n===\n").notes.map(\.markdown), [""])
+        XCTAssertEqual(table("A[^1][^2]\n\n[^1]:\ntext\n[^2]: two\n").notes.map(\.markdown), ["", "two"])
+        XCTAssertEqual(MarkdownAnalyzer.analyze("A[^1]\n\n[^1]:\n===\n").lines[3].kind, .body)
+    }
+
     func testUnderlinesUnderADefinition() {
         let eq = MarkdownAnalyzer.analyze("A[^1]\n\n[^1]: x\n===\nmore\n")
         XCTAssertEqual(eq.footnotes.notes[0].markdown, "x\n\\===\nmore", "lazy text, escaped so the note never reads it as an underline")
