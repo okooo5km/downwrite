@@ -349,6 +349,14 @@ final class DocumentHTMLTests: XCTestCase {
         XCTAssertTrue(html.contains("<table style=\"--w1:4;--w2:29;--w3:40\">"), html)
     }
 
+    /// Review finding C11: a reference in a cell is printed as its number, so it weighs one digit, not the sentinel's seven characters.
+    func testAReferenceInACellWeighsWhatIsDrawn() {
+        let html = body("| abcdef[^1] | b |\n|--|--|\n| x | y |\n\n[^1]: Note.\n")
+        XCTAssertTrue(html.contains("<table style=\"--w1:7;--w2:4\">"), html)
+        XCTAssertEqual(Footnotes.drawnLength("a[\u{E003}12-3\u{E004}]b"), 4)
+        XCTAssertEqual(Footnotes.drawnLength("a[\u{E003}"), 3)
+    }
+
     func testTextInsideAColumnCountsAsTypedNotAsMarkup() {
         let html = body("| a | b |\n|--|--|\n| **bold text here** | `code` and [a link](https://x.test) |\n")
         XCTAssertTrue(html.contains("<table style=\"--w1:14;--w2:15\">"), html)

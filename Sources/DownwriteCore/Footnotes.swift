@@ -208,6 +208,27 @@ public enum Footnotes {
     static let sentinelOpen: Unicode.Scalar = "\u{E003}"
     static let sentinelClose: Unicode.Scalar = "\u{E004}"
 
+    /// How many characters `line` shows once its sentinels are drawn: each `[` U+E003 `N-k` U+E004 `]` is printed as `N` (the table
+    /// weights in `DocumentRenderer` count what is drawn, not the sentinel; review finding C11).
+    static func drawnLength(_ line: String) -> Int {
+        guard line.unicodeScalars.contains(sentinelOpen) else { return line.count }
+        var count = 0
+        var scalars = Array(line.unicodeScalars)[...]
+        while let first = scalars.first {
+            if first == "[", scalars.dropFirst().first == sentinelOpen,
+               let close = scalars.firstIndex(of: sentinelClose), scalars.index(after: close) < scalars.endIndex,
+               scalars[scalars.index(after: close)] == "]" {
+                let inner = scalars[(scalars.startIndex + 2)..<close]
+                count += inner.prefix { $0 != "-" }.count
+                scalars = scalars[(scalars.index(after: close) + 1)...]
+                continue
+            }
+            count += 1
+            scalars = scalars.dropFirst()
+        }
+        return count
+    }
+
     /// How labels are matched: Unicode case folding, so `[^N]` finds `[^n]: …` and `[^Straße]` finds `[^STRASSE]` only as far as
     /// `folding(options: .caseInsensitive)` takes it.
     public static func key(_ label: String) -> String {

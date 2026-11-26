@@ -341,7 +341,7 @@ final class DocumentRenderer {
         var longest = [Int](repeating: 0, count: max(headCells.count, rows.map(\.count).max() ?? 0))
         for cells in [headCells] + rows {
             for (i, cell) in cells.enumerated() where i < longest.count {
-                for line in Self.plainText(of: cell).components(separatedBy: "\n") { longest[i] = max(longest[i], line.count) }
+                for line in Self.plainText(of: cell).components(separatedBy: "\n") { longest[i] = max(longest[i], Footnotes.drawnLength(line)) }
             }
         }
         let weights = longest.count > PrintStyle.maxWeightedColumns ? "" :
