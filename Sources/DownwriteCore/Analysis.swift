@@ -207,6 +207,14 @@ public struct HeadingInfo: Equatable, Sendable {
     /// What the editor shows for the heading while the caret is elsewhere: `title` with every syntax marker
     /// (`**`, link brackets, quote `>` …) removed and whitespace collapsed. Empty for a bare `#`.
     public var plainTitle: String = ""
+    /// The id from a trailing `{#id .class}` attribute block (nil if there is none or it has no id). The block is not part of `title` or
+    /// `plainTitle`.
+    public var id: String?
+    /// The classes of the attribute block, in written order.
+    public var classes: [String] = []
+    /// UTF-16 length of the attribute block and the whitespace before it, counted back from the end of the heading's content; 0 when the
+    /// heading has none. The export drops this many units from the end of the heading's text.
+    public var attributeLength: Int = 0
 }
 
 /// A heading or list item whose content can be hidden ("folded") behind its own first line(s). Line numbers are 0-based

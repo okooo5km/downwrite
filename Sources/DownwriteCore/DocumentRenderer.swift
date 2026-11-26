@@ -29,6 +29,9 @@ final class DocumentRenderer {
     private(set) var html = ""
     private(set) var diagrams: [String] = []
     private let headingIDs: [String?]
+    /// What each heading's attribute block (`{#id .class}`) means for the page, by heading order: the classes to write and how many
+    /// UTF-16 units to cut off the end of its text. Shorter than the headings (or empty) for a document without any.
+    private let headingAttributes: [ExportHeadingAttributes]
     /// The exact text the tree was parsed from, which `CalloutSyntax` reads where cmark's tree cannot say (the marker's characters).
     private let source: SourceText
     private var nextHeading = 0
@@ -47,8 +50,15 @@ final class DocumentRenderer {
     static let boundary = "\u{E002}"
     static func slot(_ number: Int) -> String { "\u{E000}D\(number)\u{E001}" }
 
-    init(headingIDs: [String?], source: SourceText, allowsCallouts: Bool = true, firstDiagram: Int = 1, ledger: FootnoteLedger? = nil) {
+    /// One heading's attribute block as the page needs it.
+    struct ExportHeadingAttributes {
+        var classes: [String] = []
+        var strip = 0
+    }
+
+    init(headingIDs: [String?], headingAttributes: [ExportHeadingAttributes] = [], source: SourceText, allowsCallouts: Bool = true, firstDiagram: Int = 1, ledger: FootnoteLedger? = nil) {
         self.headingIDs = headingIDs
+        self.headingAttributes = headingAttributes
         self.source = source
         self.allowsCallouts = allowsCallouts
         self.firstDiagram = firstDiagram
@@ -201,8 +211,11 @@ final class DocumentRenderer {
         switch node {
         case let h as Heading:
             let id = nextHeading < headingIDs.count ? headingIDs[nextHeading] : nil
+            let attributes = nextHeading < headingAttributes.count ? headingAttributes[nextHeading] : ExportHeadingAttributes()
             nextHeading += 1
-            html += "<h\(h.level)" + (id.map { " id=\"\(Self.escapeAttribute($0))\"" } ?? "") + ">" + inlines(of: h) + "</h\(h.level)>\n"
+            let classes = attributes.classes.isEmpty ? "" : " class=\"\(Self.escapeAttribute(attributes.classes.joined(separator: " ")))\""
+            html += "<h\(h.level)" + (id.map { " id=\"\(Self.escapeAttribute($0))\"" } ?? "") + classes + ">"
+                + inlines(of: h, dropTrailing: attributes.strip) + "</h\(h.level)>\n"
             endBlock()
         case let p as Paragraph:
             html += "<p>" + inlines(of: p) + "</p>\n"
@@ -400,6 +413,8 @@ final class DocumentRenderer {
         var sup: [Range<Int>] = []
         var delimiters: [Range<Int>] = []
         var offsets: [Int] = []
+        /// Text nodes at the end of a heading and how many units to cut off each (its attribute block).
+        var trims: [(text: Text, units: Int)] = []
         /// Offsets of a `^` that had a backslash before it in the source (the tree has dropped the backslash).
         var escapedCarets: Set<Int> = []
         var isEmpty: Bool { marked.isEmpty && sup.isEmpty }
@@ -409,8 +424,9 @@ final class DocumentRenderer {
     /// The inline children of `container` as HTML. `==highlight==` and `^superscript^` are found on the container's text as a whole (so
     /// they may span emphasis and links, as in the editor) and written as `<mark>` / `<sup>` around the text inside each element they
     /// touch, which keeps the markup well nested. A bare URL in a text run outside a link becomes a link.
-    private func inlines(of container: Markup) -> String {
+    private func inlines(of container: Markup, dropTrailing: Int = 0) -> String {
         var marks = Marks()
+        if dropTrailing > 0 { marks.trims = Self.trailingTrims(of: container, units: dropTrailing) }
         // The patterns only matter where the text has `==` or `^`, so everything else skips the flattening.
         if Self.containsMarker(container) {
             var flat = ""
@@ -438,6 +454,24 @@ final class DocumentRenderer {
         }
         var unit = 0
         return render(container, marks: marks, unit: &unit, inLink: false)
+    }
+
+    /// The Text nodes at the end of `container` that hold its last `units` UTF-16 units, with how many to drop from each. Empty (nothing is
+    /// cut) unless those units are what the analyzer said: they end in `}` and start with a blank or `{`.
+    private static func trailingTrims(of container: Markup, units: Int) -> [(text: Text, units: Int)] {
+        var remaining = units
+        var trims: [(text: Text, units: Int)] = []
+        var dropped: [UInt16] = []
+        for child in Array(container.children).reversed() {
+            guard remaining > 0, let t = child as? Text else { break }
+            let u = Array(t.string.utf16)
+            let n = min(remaining, u.count)
+            trims.append((t, n))
+            dropped = Array(u[(u.count - n)...]) + dropped
+            remaining -= n
+        }
+        guard remaining == 0, let first = dropped.first, let last = dropped.last, last == 125, first == 123 || first == 32 || first == 9 else { return [] }
+        return trims
     }
 
     private static func containsMarker(_ node: Markup) -> Bool {
@@ -507,10 +541,14 @@ final class DocumentRenderer {
             case let t as Text:
                 let start = tracking && unit < offsets.count ? offsets[unit] : 0
                 unit += 1
-                if t.string.unicodeScalars.contains(Footnotes.sentinelOpen) {
+                var string = t.string
+                if let cut = marks.trims.first(where: { $0.text.isIdentical(to: t) }) {
+                    string = String(decoding: Array(string.utf16).dropLast(cut.units), as: UTF16.self)
+                }
+                if string.unicodeScalars.contains(Footnotes.sentinelOpen) {
                     if t.range == nil { literalSentinels = calloutTitleSentinels; calloutTitleSentinels = [:] } else { literalSentinels = sentinels(inSourceOf: t) }
                 }
-                out += tracking ? highlightedRuns(t.string, start: start, marks: marks, linkify: !inLink) : textRun(t.string, linkify: !inLink)
+                out += tracking ? highlightedRuns(string, start: start, marks: marks, linkify: !inLink) : textRun(string, linkify: !inLink)
                 literalSentinels = [:]
             case is SoftBreak:
                 unit += 1
@@ -538,8 +576,13 @@ final class DocumentRenderer {
                 let inner = render(l, marks: marks, unit: &unit, inLink: true)
                 let destination = l.destination ?? ""
                 if !destination.isEmpty, LinkPolicy.isAllowedLinkDestination(destination) {
-                    // The editor lower-cases a fragment before it looks the heading up, so the link says it in lower case.
-                    let href = destination.hasPrefix("#") ? destination.lowercased() : destination
+                    // A fragment goes to the heading's anchor (`HeadingAnchor.resolve`, as in the editor); one that matches no heading is
+                    // lower-cased, as the editor reads a slug.
+                    var href = destination
+                    if destination.hasPrefix("#") {
+                        let fragment = String(destination.dropFirst())
+                        href = "#" + (HeadingAnchor.resolve(fragment, in: headingIDs).flatMap { headingIDs[$0] } ?? fragment.lowercased())
+                    }
                     out += "<a href=\"" + Self.escapeAttribute(href) + "\"" + (l.title.map { $0.isEmpty ? "" : " title=\"" + Self.escapeAttribute($0) + "\"" } ?? "") + ">" + inner + "</a>"
                 } else {
                     out += inner

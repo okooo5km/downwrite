@@ -10,6 +10,24 @@ public enum PrintStyle {
     private static let sansSerif = "-apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,Helvetica,Arial,sans-serif"
     private static let monospace = "ui-monospace,Menlo,Consolas,\"Liberation Mono\",monospace"
 
+    /// The class names the export page's own stylesheet uses (every class selector in it, either target), plus `toc`; a class in a
+    /// heading's attribute block that is one of these, or starts with `dw-` or `callout`, is dropped from the exported heading so a
+    /// document cannot borrow the page's look (`{.keep}`, `{.dw-table}`).
+    public static let reservedClassNames: Set<String> = {
+        var names: Set<String> = ["toc"]
+        let pattern = try! NSRegularExpression(pattern: "\\.([A-Za-z_][A-Za-z0-9_-]*)")
+        for css in [css(for: .screen), css(for: .print)] {
+            let ns = NSString(string: css)
+            for m in pattern.matches(in: css, range: NSRange(location: 0, length: ns.length)) { names.insert(ns.substring(with: m.range(at: 1))) }
+        }
+        return names
+    }()
+
+    /// Whether `name` may not be carried into the export as a heading class: `reservedClassNames`, and anything starting `dw-` or `callout`.
+    public static func isReservedClass(_ name: String) -> Bool {
+        reservedClassNames.contains(name) || name.hasPrefix("dw-") || name.hasPrefix("callout")
+    }
+
     public static func css(for target: DocumentHTML.Target) -> String {
         let p = Palette.palette(for: .light)
         let isPrint = target == .print

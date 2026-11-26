@@ -636,7 +636,9 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     }
 
     private func scrollToHeading(slug: String) {
-        guard let tv = textView, let h = analysis.headings.first(where: { HeadingAnchor.slug($0.title) == slug.lowercased() }) else { return }
+        guard let tv = textView,
+              let index = HeadingAnchor.resolve(slug, in: HeadingAnchor.anchors(for: analysis.headings)) else { return }
+        let h = analysis.headings[index]
         tv.setSelectedRange(NSRange(location: h.range.location, length: 0))
         tv.scrollRangeToVisible(h.range)
     }

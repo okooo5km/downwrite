@@ -95,4 +95,60 @@ final class HeadingAnchorTests: XCTestCase {
             if let first = slugs.firstIndex(where: { !$0.isEmpty }) { XCTAssertEqual(ids[first], slugs[first], "\(slugs) -> \(ids)") }
         }
     }
+
+    // MARK: anchors (explicit ids) and resolve
+
+    private func heading(_ title: String, id: String? = nil) -> HeadingInfo {
+        HeadingInfo(level: 1, title: title, range: NSRange(location: 0, length: 0), id: id)
+    }
+
+    private func anchors(_ spec: [(String, String?)]) -> [String?] {
+        HeadingAnchor.anchors(for: spec.map { heading($0.0, id: $0.1) })
+    }
+
+    func testWithoutExplicitIdsAnchorsAreExactlyUnique() {
+        // Every input of the `unique` tests above, and random ones.
+        var inputs: [[String]] = [["a", "b", "a", "a"], ["x", "x"], [], ["foo", "foo", "foo-1"], ["one", "one", "one-1", "one-2"],
+                                  ["foo-1", "foo", "foo"], ["", "a", "", "a"]]
+        let pool = ["a", "b", "a-1", "b-1", "a-1-1", "", "c"]
+        for _ in 0..<200 { inputs.append((0..<Int.random(in: 0...30)).map { _ in pool.randomElement()! }) }
+        for slugs in inputs {
+            let headings = slugs.map { heading($0) }
+            XCTAssertEqual(HeadingAnchor.anchors(for: headings), HeadingAnchor.unique(headings.map { HeadingAnchor.slug($0.title) }), "\(slugs)")
+        }
+    }
+
+    func testAnExplicitIdIsTheAnchor() {
+        XCTAssertEqual(anchors([("Install", "setup")]), ["setup"])
+        XCTAssertEqual(anchors([("Install", nil), ("Other", "x")]), ["install", "x"])
+        XCTAssertEqual(anchors([("!!!", "kept")]), ["kept"])
+    }
+
+    func testAnExplicitIdIsClaimedBeforeAnyEarlierSlug() {
+        // `# Intro` then `# Other {#intro}`: `#intro` goes to the second; the first becomes intro-1.
+        XCTAssertEqual(anchors([("Intro", nil), ("Other", "intro")]), ["intro-1", "intro"])
+        XCTAssertEqual(anchors([("Intro", nil), ("Intro", nil), ("Other", "intro")]), ["intro-1", "intro-2", "intro"])
+    }
+
+    func testARepeatedExplicitIdKeepsItsFirstHeading() {
+        XCTAssertEqual(anchors([("A", "x"), ("B", "x"), ("C", "x")]), ["x", "x-1", "x-2"])
+        // A suffix never lands on an id that a later heading claims.
+        XCTAssertEqual(anchors([("A", "x"), ("B", "x"), ("C", "x-1")]), ["x", "x-2", "x-1"])
+    }
+
+    func testASlugSuffixAvoidsExplicitIds() {
+        XCTAssertEqual(anchors([("Foo", nil), ("Foo", nil), ("Bar", "foo-1")]), ["foo", "foo-2", "foo-1"])
+    }
+
+    func testResolveGoesToTheExactAnchorThenTheLowerCasedOne() {
+        let list: [String?] = ["intro", nil, "Setup", "setup", "intro-1"]
+        XCTAssertEqual(HeadingAnchor.resolve("intro", in: list), 0)
+        XCTAssertEqual(HeadingAnchor.resolve("Setup", in: list), 2)
+        XCTAssertEqual(HeadingAnchor.resolve("setup", in: list), 3)
+        XCTAssertEqual(HeadingAnchor.resolve("SETUP", in: list), 3)
+        XCTAssertEqual(HeadingAnchor.resolve("Intro", in: list), 0)
+        XCTAssertEqual(HeadingAnchor.resolve("intro-1", in: list), 4)
+        XCTAssertNil(HeadingAnchor.resolve("missing", in: list))
+        XCTAssertNil(HeadingAnchor.resolve("", in: list))
+    }
 }

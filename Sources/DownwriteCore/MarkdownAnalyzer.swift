@@ -527,6 +527,8 @@ private struct Builder {
         let l0 = ls.lowerBound
         var p = firstNonSpace(line: l0)
         let end = src.lineContentEnds[l0]
+        // Where the heading's text ends (before a closing `#` sequence and trailing blanks), on which line, and where it starts there.
+        var content: (line: Int, start: Int, end: Int)?
         if p < end, src.units[p] == 35 {            // ATX
             let hashStart = p
             while p < end && src.units[p] == 35 { p += 1 }
@@ -534,18 +536,11 @@ private struct Builder {
             while q < end && src.isSpaceOrTab(q) { q += 1 }
             let reveal = lineReveal(l0)
             addMarker(NSRange(location: hashStart, length: q - hashStart), reveal: reveal, flags: .headingMarker)
-            // Optional closing sequence: ` ###`
-            var e = end
-            while e > q && src.isSpaceOrTab(e - 1) { e -= 1 }
-            var h0 = e
-            while h0 > q && src.units[h0 - 1] == 35 { h0 -= 1 }
-            if h0 < e, h0 > q, src.isSpaceOrTab(h0 - 1) {
-                var s = h0 - 1
-                while s > q && src.isSpaceOrTab(s - 1) { s -= 1 }
-                addMarker(NSRange(location: s, length: end - s), reveal: reveal, flags: .headingMarker)
-            }
+            let (textEnd, closing) = closingSequence(from: q, to: end)
+            if let closing { addMarker(closing, reveal: reveal, flags: .headingMarker) }
+            content = (l0, q, textEnd)
             lines[l0].kind = .heading(h.level)
-        } else {                                      // Setext (cmark's range can run over the line after the underline)
+        } else {                                      // Setext (cmark's range can run over the line after the underline), or in a quote/list
             let ls = headingLines(ls)
             for l in ls { lines[l].kind = .heading(h.level) }
             if ls.count > 1 {
@@ -553,13 +548,74 @@ private struct Builder {
                 lines[u].kind = .setextUnderline
                 addSpan(lines[u].contentRange, .dim)
             }
+            content = containerContent(of: ls)
         }
         inlineContent(of: h)
         let titleRange = NSRange(location: src.lineStarts[l0], length: src.lineContentEnds[l0] - src.lineStarts[l0])
-        let title = src.string(titleRange).replacingOccurrences(of: "^\\s*#{1,6}\\s*|\\s+#+\\s*$", with: "", options: .regularExpression)
-        headings.append(HeadingInfo(level: h.level, title: title, range: titleRange))
+        var titleSource = titleRange
+        var id: String?, classes: [String] = [], attributeLength = 0
+        if let c = content, c.end > c.start,
+           let attributes = HeadingAttributes.parse(src.string(NSRange(location: c.start, length: c.end - c.start))) {
+            // The block and the blanks before it are one marker that shows with the rest of the heading's syntax.
+            let block = NSRange(location: c.end - attributes.strippedLength, length: attributes.strippedLength)
+            addMarker(block, reveal: lineReveal(l0))
+            id = attributes.id
+            classes = attributes.classes
+            attributeLength = attributes.strippedLength
+            if c.line == l0 { titleSource.length = block.location - titleSource.location }
+        }
+        let title = src.string(titleSource).replacingOccurrences(of: "^\\s*#{1,6}\\s*|\\s+#+\\s*$", with: "", options: .regularExpression)
+        headings.append(HeadingInfo(level: h.level, title: title, range: titleRange, id: id, classes: classes, attributeLength: attributeLength))
         // Only top-level headings fold; one inside a quote or a list item neither folds nor ends the enclosing section.
         if ctx.quoteDepth == 0, ctx.listDepth == 0 { foldHeadings.append((h.level, headingLines(ls))) }
+    }
+
+    /// Where the text of an ATX heading's content (`q ..< end`) stops: before an optional closing sequence (` ###`, which is also
+    /// returned, with the blanks before it, to be hidden) and the blanks before that.
+    private func closingSequence(from q: Int, to end: Int) -> (textEnd: Int, closing: NSRange?) {
+        var e = end
+        while e > q && src.isSpaceOrTab(e - 1) { e -= 1 }
+        var h0 = e
+        while h0 > q && src.units[h0 - 1] == 35 { h0 -= 1 }
+        guard h0 < e, h0 > q, src.isSpaceOrTab(h0 - 1) else { return (e, nil) }
+        var s = h0 - 1
+        while s > q && src.isSpaceOrTab(s - 1) { s -= 1 }
+        return (s, NSRange(location: s, length: end - s))
+    }
+
+    private static let containerPrefix = try! NSRegularExpression(
+        pattern: "^(?:[ \\t]*>[ \\t]?|[ \\t]*(?:[-*+]|[0-9]{1,9}[.)])[ \\t]+)*[ \\t]*")
+    private static let atxOpening = try! NSRegularExpression(pattern: "#{1,6}(?:[ \\t]+|$)")
+    private static let setextUnderline = try! NSRegularExpression(pattern: "^[ \\t]*(?:=+|-+)[ \\t]*$")
+
+    /// The text of a heading that is not a top-level ATX heading (setext, or any heading inside a quote or list item): on which line it
+    /// ends, where its text starts on that line and where it stops. Nil if the heading's lines cannot be read that way.
+    private func containerContent(of ls: ClosedRange<Int>) -> (line: Int, start: Int, end: Int)? {
+        func bodyStart(_ l: Int) -> Int {
+            let line = src.string(lines[l].contentRange)
+            let ns = NSString(string: line)
+            let prefix = Self.containerPrefix.firstMatch(in: line, range: NSRange(location: 0, length: ns.length))?.range.length ?? 0
+            return src.lineStarts[l] + prefix
+        }
+        let first = ls.lowerBound
+        let start = bodyStart(first)
+        let end = src.lineContentEnds[first]
+        let rest = src.string(NSRange(location: start, length: end - start))
+        if let m = Self.atxOpening.firstMatch(in: rest, options: .anchored, range: NSRange(location: 0, length: NSString(string: rest).length)) {
+            let q = start + m.range.length
+            return (first, q, closingSequence(from: q, to: end).textEnd)
+        }
+        // Setext: the text ends on the line above the underline.
+        var last = first
+        for l in ls.dropFirst() {
+            let line = src.string(NSRange(location: bodyStart(l), length: src.lineContentEnds[l] - bodyStart(l)))
+            if Self.setextUnderline.firstMatch(in: line, range: NSRange(location: 0, length: NSString(string: line).length)) != nil { break }
+            last = l
+        }
+        let s = bodyStart(last)
+        var e = src.lineContentEnds[last]
+        while e > s && src.isSpaceOrTab(e - 1) { e -= 1 }
+        return (last, s, e)
     }
 
     /// The lines a heading really occupies. For a setext heading directly followed by text, cmark's range runs over that next
