@@ -46,7 +46,10 @@ public enum DocumentHTML {
         // reserved: a heading whose slug would be one takes a suffix instead (footnotes spec R15).
         let analysis = MarkdownAnalyzer.analyze(text)
         let footnotes = analysis.footnotes
-        let ids = HeadingAnchor.unique(analysis.headings.map { HeadingAnchor.slug($0.title) }, reserved: footnotes.reservedIDs)
+        let ids = HeadingAnchor.anchors(for: analysis.headings, reserved: footnotes.reservedIDs)
+        let attributes = analysis.headings.map { h in
+            DocumentRenderer.ExportHeadingAttributes(classes: h.classes.filter { !PrintStyle.isReservedClass($0) }, strip: h.attributeLength)
+        }
 
         // The analyzer's footnotes and formulas, applied to the text in one pass: front matter cut, definitions blank, other `[^x]:` lines
         // protected from cmark's link reference rule, references replaced by sentinels the renderer turns into links (see
@@ -59,7 +62,8 @@ public enum DocumentHTML {
         // Smart punctuation off: the text is shown as typed (the editor's own parse turns it on because only ranges are used there).
         // Through `TableTails`, as the editor's analysis is: a table ends at its last row, and the renderer reads the text that was parsed.
         let parsed = TableTails.parse(markdown, options: [.disableSmartOpts])
-        let renderer = DocumentRenderer(headingIDs: ids, source: SourceText(parsed.text), ledger: FootnoteLedger(footnotes), math: math.slots)
+        let renderer = DocumentRenderer(headingIDs: ids, headingAttributes: attributes, tocRows: TableOfContents(headings: analysis.headings).rows,
+                                        source: SourceText(parsed.text), ledger: FootnoteLedger(footnotes), math: math.slots)
         renderer.render(parsed.document)
         renderer.renderNotes(footnotes) { Footnotes.exportMarkdown(of: $0, table: footnotes, replacements: math.notes[$0.number] ?? []) }
 

@@ -70,6 +70,31 @@ final class MathOverlayTests: XCTestCase {
         XCTAssertEqual(h.coordinator.overlay.layoutProblems(analysis: h.coordinator.analysis), [], h.geometryReport())
     }
 
+    /// Merge with [TOC] (2026-11-26-supsub-ids-toc): a placeholder directly above and below display blocks: each overlay reserves
+    /// room on its own line, no card overlaps another, the contents card lists the headings and never a block's pseudo-heading.
+    func testAContentsCardBesideDisplayBlocksDoesNotCollide() async throws {
+        let text = "# One\n\n[TOC]\n$$\n\(Self.quadratic)\n$$\n[TOC]\n\n```math\n\\sum_{i=1}^{n} i\n```\n\n## Two\n\nBody.\n"
+        let h = MathProbe.harness(text)
+        h.select(h.storage.length)
+        let ready = await waitUntil(timeout: 8) { h.coordinator.tocOverlay.cards.count == 2 && h.coordinator.tocOverlay.layoutProblems().isEmpty }
+        XCTAssertTrue(ready, "the contents cards never settled: \(h.coordinator.tocOverlay.layoutProblems())")
+        settle(h)
+        h.coordinator.tocOverlay.reposition()
+        XCTAssertEqual(blocks(h).count, 2, "precondition: two display blocks")
+        XCTAssertEqual(h.coordinator.tocOverlay.cards.map { $0.rows.map(\.title) }, [["One", "Two"], ["One", "Two"]])
+        let heights = h.coordinator.preview.heights
+        let lines = blocks(h).map(\.firstLine) + h.coordinator.analysis.tocBlocks.map(\.line)
+        XCTAssertEqual(Set(lines).count, 4)
+        for l in lines { XCTAssertGreaterThan(heights[l] ?? 0, 10, "room for line \(l): \(heights)") }
+        var frames = overlay(h).cards.map(\.frame) + h.coordinator.tocOverlay.cards.map(\.frame)
+        frames.sort { $0.minY < $1.minY }
+        for (a, b) in zip(frames, frames.dropFirst()) {
+            XCTAssertLessThanOrEqual(a.maxY, b.minY + 0.5, "cards overlap: \(a) and \(b)\n\(h.geometryReport())")
+        }
+        XCTAssertEqual(overlay(h).layoutProblems(analysis: h.coordinator.analysis), [], h.geometryReport())
+        XCTAssertEqual(h.coordinator.tocOverlay.layoutProblems(), [], h.geometryReport())
+    }
+
     func testEveryDisplayBlockHasOneCardAndInlineFormulasHaveNone() throws {
         let h = MathProbe.harness(Self.document)
         settle(h)

@@ -52,6 +52,7 @@ extension EditorCoordinator {
         overlay.setHiddenLines(next.folded)
         mathOverlay.setHiddenLines(next.folded)
         tableOverlay.setHiddenLines(next.folded)          // (a cell that had the keyboard gives it back)
+        tocOverlay.setHiddenLines(next.folded)
         next.heights = combinedHeights()
 
         var dirty = Set<Int>()

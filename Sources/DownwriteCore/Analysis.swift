@@ -209,6 +209,14 @@ public struct HeadingInfo: Equatable, Sendable {
     /// What the editor shows for the heading while the caret is elsewhere: `title` with every syntax marker
     /// (`**`, link brackets, quote `>` …) removed and whitespace collapsed. Empty for a bare `#`.
     public var plainTitle: String = ""
+    /// The id from a trailing `{#id .class}` attribute block (nil if there is none or it has no id). The block is not part of `title` or
+    /// `plainTitle`.
+    public var id: String?
+    /// The classes of the attribute block, in written order.
+    public var classes: [String] = []
+    /// UTF-16 length of the attribute block and the whitespace before it, counted back from the end of the heading's content; 0 when the
+    /// heading has none. The export drops this many units from the end of the heading's text.
+    public var attributeLength: Int = 0
 }
 
 /// A heading or list item whose content can be hidden ("folded") behind its own first line(s). Line numbers are 0-based
@@ -293,6 +301,8 @@ public struct MarkdownAnalysis: Sendable {
     /// The document's footnotes (spec R6): numbered notes, resolved references, unused and duplicate definitions. Empty for a document
     /// without definitions and for a table cell. The export reads the same table, so a document's footnotes are the same in both.
     public internal(set) var footnotes: FootnoteTable = .empty
+    /// `[TOC]` placeholders in document order. Not preview blocks: the editor draws their card itself (`collapsibleExtent` includes them).
+    public internal(set) var tocBlocks: [TOCBlock] = []
 
     /// Mermaid diagrams, standalone images, HTML blocks and display math in document order.
     public var previewBlocks: [PreviewBlock] {
@@ -458,10 +468,11 @@ public struct MarkdownAnalysis: Sendable {
         tables.firstIndex { $0.isGrid && offset >= $0.range.location && offset <= NSMaxRange($0.range) }
     }
 
-    /// First and last source line of whichever collapsible block (preview or grid table) contains `line`.
+    /// First and last source line of whichever collapsible block (preview, grid table or `[TOC]` placeholder) contains `line`.
     public func collapsibleExtent(containingLine line: Int) -> (first: Int, last: Int)? {
         if let b = previewBlocks.first(where: { line >= $0.firstLine && line <= $0.lastLine }) { return (b.firstLine, b.lastLine) }
         if let t = tables.first(where: { $0.isGrid && line >= $0.firstLine && line <= $0.lastLine }) { return (t.firstLine, t.lastLine) }
+        if let b = tocBlocks.first(where: { $0.line == line }) { return (b.line, b.line) }
         return nil
     }
 }

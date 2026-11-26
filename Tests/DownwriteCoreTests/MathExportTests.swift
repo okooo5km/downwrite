@@ -322,4 +322,56 @@ final class MathExportTests: XCTestCase {
         XCTAssertTrue(swiftBody.contains("<span class=\"tok-keyword\">let</span>"), swiftBody)
         XCTAssertFalse(swiftBody.contains("\u{E000}M"), swiftBody)
     }
+
+    // MARK: With sub/superscripts, heading ids and [TOC] (merge of 2026-11-26-supsub-ids-toc)
+
+    private func supSub(_ runs: [SupSubTests.Run]) -> [SupSubTests.Run] { runs.filter { $0.kind != "strike" } }
+
+    func testNothingInsideAFormulaIsASuperscriptOrASubscriptInTheEditorOrTheExport() {
+        for md in ["$x^2$\n", "$x^2^$\n", "$a_1$\n", "$H~2~O$\n", "$$x^2^$$\n", "a $\\sum_{i}^{n}$ b\n", "$$\nx^2^ + H~2~O\n$$\n"] {
+            XCTAssertEqual(MarkdownAnalyzer.analyze(md).math.count, 1, md)
+            XCTAssertEqual(supSub(SupSubTests.editorReading(md)), [], md)
+            XCTAssertEqual(supSub(SupSubTests.exportReading(md)), [], md)
+        }
+    }
+
+    func testASuperscriptOutsideAFormulaAndRightAfterOneIsOne() {
+        let sup2 = [SupSubTests.Run(kind: "sup", text: "2")]
+        for (md, formulas) in [("x^2^\n", 0), ("$a$^2^\n", 1), ("H~2~O and $b$\n", 1), ("a$b x^2^ c$\n", 0)] {
+            XCTAssertEqual(MarkdownAnalyzer.analyze(md).math.count, formulas, md)
+            let expected = md.hasPrefix("H~") ? [SupSubTests.Run(kind: "sub", text: "2")] : sup2
+            XCTAssertEqual(supSub(SupSubTests.editorReading(md)), expected, md)
+            XCTAssertEqual(supSub(SupSubTests.exportReading(md)), expected, md)
+        }
+        let body = prepared("$a$^2^\n").body
+        XCTAssertEqual(body, "<p>" + slot(1, "$a$") + "<sup>2</sup></p>\n")
+        // A run never spans a formula: the formula is exempt like code.
+        XCTAssertEqual(MarkdownAnalyzer.analyze("x^($b$)^\n").math.count, 1)
+        XCTAssertEqual(supSub(SupSubTests.editorReading("x^($b$)^\n")), [])
+        XCTAssertEqual(supSub(SupSubTests.exportReading("x^($b$)^\n")), [])
+    }
+
+    func testAHeadingIdBesideAFormulaAndABlockNeverInTheContents() {
+        let withID = MarkdownAnalyzer.analyze("## Energy $E=mc^2$ {#energy}\n")
+        let plain = MarkdownAnalyzer.analyze("## Energy $E=mc^2$\n")
+        XCTAssertEqual(withID.math.map(\.source), ["E=mc^2"])
+        XCTAssertEqual(withID.headings.map(\.id), ["energy"])
+        XCTAssertEqual(withID.headings.map(\.plainTitle), plain.headings.map(\.plainTitle), "the block is not part of the title")
+        let body = prepared("## Energy $E=mc^2$ {#energy}\n").body
+        XCTAssertEqual(body, "<h2 id=\"energy\">Energy " + slot(1, "$E=mc^2$") + "</h2>\n")
+        // Without a block the slug is the title's, as before the merge.
+        XCTAssertEqual(prepared("## Energy $E=mc^2$\n").body,
+                       "<h2 id=\"\(HeadingAnchor.slug(plain.headings[0].title))\">Energy " + slot(1, "$E=mc^2$") + "</h2>\n")
+
+        // A display block's pseudo-heading is no heading: not in the contents, the sidebar's rows or the exported list.
+        let md = "[TOC]\n\n# One\n\n$$\nx^2\n$$\n\n```math\ny\n```\n\n## Two\n"
+        let analysis = MarkdownAnalyzer.analyze(md)
+        XCTAssertEqual(analysis.tocBlocks.count, 1)
+        XCTAssertEqual(analysis.math.count, 2)
+        XCTAssertEqual(TableOfContents(headings: analysis.headings).rows.map(\.title), ["One", "Two"])
+        let html = prepared(md).body
+        XCTAssertEqual(count("<li>", in: html) + count("<li ", in: html), 2, html)
+        XCTAssertEqual(count("<h", in: html), 2, html)
+        XCTAssertTrue(html.contains("href=\"#one\"") && html.contains("href=\"#two\""), html)
+    }
 }
