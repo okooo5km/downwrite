@@ -176,4 +176,24 @@ final class HighlightCacheTests: XCTestCase {
         XCTAssertTrue(HighlightCache.sameBlocks(a, a))
         XCTAssertFalse(HighlightCache.sameBlocks(a, a + b))
     }
+
+    /// Spec R2 (verifier finding, weak proof): a code block in a table cell gets no tokens. A cell's analysis records no code
+    /// blocks, whatever the cell holds (a fence typed with line breaks, or as the grid stores them, with `<br>`), and a fence
+    /// written inside a row of the document is inline code in a cell, not a block.
+    func testACodeBlockInATableCellGetsNoTokens() {
+        for cell in ["```js\nx = 1 // c\n```", "```js<br>x = 1 // c<br>```", "```js x = 1 // c```", "    x = 1"] {
+            let analysis = MarkdownAnalyzer.analyzeTableCell(cell)
+            XCTAssertEqual(analysis.codeBlocks, [], cell)
+            let (cache, _) = recordingCache()
+            XCTAssertTrue(cache.highlights(for: analysis.codeBlocks).isEmpty, cell)
+            XCTAssertEqual(cache.lexRuns, 0, cell)
+        }
+        let doc = "| a | b |\n| - | - |\n| ```js x = 1 // c``` | <pre>```js<br>x = 1<br>```</pre> |\n"
+        let analysis = MarkdownAnalyzer.analyze(doc)
+        XCTAssertEqual(analysis.tables.count, 1, "precondition: the document is a table")
+        XCTAssertEqual(analysis.codeBlocks, [])
+        let (cache, _) = recordingCache()
+        XCTAssertTrue(cache.highlights(for: analysis.codeBlocks).isEmpty)
+        XCTAssertEqual(cache.lexRuns, 0)
+    }
 }
