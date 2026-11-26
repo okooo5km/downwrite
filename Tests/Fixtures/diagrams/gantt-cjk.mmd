@@ -1,0 +1,12 @@
+gantt
+    title 产品发布计划
+    dateFormat YYYY-MM-DD
+    axisFormat %m月%d日
+    section 设计阶段
+        需求调研         :done, a1, 2025-01-06, 7d
+        交互与视觉设计   :active, a2, after a1, 10d
+    section 开发阶段
+        后端服务 API     :crit, b1, after a1, 14d
+        前端页面         :b2, after a2, 9d
+    section 上线
+        灰度发布         :milestone, after b1 b2, 0d

@@ -1,0 +1,17 @@
+%% excludes, inclusive end dates, times of day, forward references, several ids after `after`
+gantt
+    dateFormat YYYY-MM-DD HH:mm
+    axisFormat %m-%d
+    excludes weekends, 2024-05-08 00:00
+    inclusiveEndDates
+    todayMarker off
+    tickInterval 1day
+    weekday monday
+    section Work
+        Uses a later id     :w0, after w2 w3, 1d
+        Starts on Friday    :w1, 2024-05-03 09:00, 3d
+        Fixed end date      :w2, 2024-05-06 00:00, 2024-05-07 00:00
+        Half a day          :w3, 2024-05-06 08:00, 0.5d
+        Two weeks           :crit, active, w4, after w1, 2w
+        Hours               :w5, after w3, 6h
+    click w1 call doSomething()
