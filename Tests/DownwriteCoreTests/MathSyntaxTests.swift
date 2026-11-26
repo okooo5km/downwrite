@@ -283,7 +283,7 @@ final class MathSyntaxTests: XCTestCase {
 
     /// R1 to R5 written out naively, for documents made only of paragraph lines, blank lines, `$$` lines and backtick fences (no lists,
     /// quotes, HTML, links or headings), where the only protected ranges are code spans.
-    private enum Reference {
+    enum Reference {
         static func isBlank(_ s: [UInt16]) -> Bool { s.allSatisfy { $0 == 32 || $0 == 9 } }
 
         static func formulas(_ text: String) -> [Formula] {
@@ -466,7 +466,7 @@ final class MathSyntaxTests: XCTestCase {
         "q \\`$x$`", "$a`b$ c`", "$`$ x `", "**$x$**", "$x$ `", "w $$ $$ v", "```", "```math", "", "", "",
     ]
 
-    private struct Rng {
+    struct Rng {
         var state: UInt64
         mutating func next() -> UInt64 {
             state &+= 0x9E37_79B9_7F4A_7C15
@@ -478,7 +478,7 @@ final class MathSyntaxTests: XCTestCase {
         mutating func below(_ n: Int) -> Int { Int(next() % UInt64(n)) }
     }
 
-    private func randomDocuments(_ count: Int) -> [String] {
+    static func randomDocuments(_ count: Int) -> [String] {
         var rng = Rng(state: 20261126)
         return (0..<count).map { _ in
             (0..<(1 + rng.below(12))).map { _ in Self.pool[rng.below(Self.pool.count)] }.joined(separator: "\n") + "\n"
@@ -487,7 +487,7 @@ final class MathSyntaxTests: XCTestCase {
 
     func testThreeHundredRandomDocumentsAgreeWithTheReference() {
         var withMath = 0
-        for (n, text) in randomDocuments(300).enumerated() {
+        for (n, text) in Self.randomDocuments(300).enumerated() {
             let parsed = MathSyntax.parse(text)
             let expected = Reference.formulas(text)
             if !expected.isEmpty { withMath += 1 }

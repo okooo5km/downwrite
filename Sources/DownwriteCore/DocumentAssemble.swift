@@ -27,9 +27,11 @@ extension DocumentHTML {
     /// The complete page, and the images it had to leave out (in document order, each source once). Pure.
     ///
     /// `images` has an outcome for every source `prepare` listed; one that is missing is treated like a file that is not there. `diagrams`
-    /// has one outcome per Mermaid fence, in order; a missing one is shown as a note. The sanitiser has already run over the body, so
-    /// the diagrams (with their own `<style>`) are put in afterwards.
-    public static func assemble(_ p: Prepared, images: [String: ImageOutcome], diagrams: [DiagramOutcome]) -> (html: String, omissions: [Omission]) {
+    /// has one outcome per Mermaid fence, in order; a missing one is shown as a note. `math` has one outcome per slot in `p.math`, in
+    /// order; a missing one is shown as typed, like a formula that could not be typeset (R26). The sanitiser has already run over the
+    /// body, so the diagrams (with their own `<style>`) and the formulas are put in afterwards.
+    public static func assemble(_ p: Prepared, images: [String: ImageOutcome], diagrams: [DiagramOutcome],
+                                math: [MathOutcome] = []) -> (html: String, omissions: [Omission]) {
         func outcome(_ source: String) -> ImageOutcome {
             if let known = images[source] { return known }
             switch LinkPolicy.imageSourceKind(source) {
@@ -54,7 +56,8 @@ extension DocumentHTML {
             }
         }
 
-        let body = p.diagrams.isEmpty ? withImages : fillSlots(in: withImages, sources: p.diagrams, outcomes: diagrams)
+        let body = p.diagrams.isEmpty && p.math.isEmpty ? withImages
+            : fillSlots(in: withImages, sources: p.diagrams, outcomes: diagrams, math: p.math, mathOutcomes: math)
         let csp = "<meta http-equiv=\"Content-Security-Policy\" content=\"\(HTMLSupport.contentSecurityPolicy)\">"
         let html = """
         <!doctype html>
@@ -86,13 +89,29 @@ extension DocumentHTML {
 
     private static let unsafeSVG = try! NSRegularExpression(pattern: "<script|[\\s\"'/]on[a-z]+\\s*=|javascript:", options: [.caseInsensitive])
 
-    /// Puts each diagram where its slot is, in one pass.
-    private static func fillSlots(in body: String, sources: [String], outcomes: [DiagramOutcome]) -> String {
+    /// Puts each diagram and each formula where its slot is, in one pass. A formula's slot holds its text as typed up to the
+    /// `U+E000 / U+E001` that closes it, which the formula replaces.
+    private static func fillSlots(in body: String, sources: [String], outcomes: [DiagramOutcome], math: [MathSlot],
+                                  mathOutcomes: [MathOutcome]) -> String {
         var out = ""
         out.reserveCapacity(body.utf8.count)
         var parts = body.components(separatedBy: "\u{E000}")
         out += parts.removeFirst()
+        var inFormula = false
         for part in parts {
+            // Read by scalars: a combining mark after U+E001 would join it in one `Character`.
+            let scalars = part.unicodeScalars
+            if inFormula, scalars.first == "/", scalars.dropFirst().first == "\u{E001}" {
+                inFormula = false
+                out += String(scalars.dropFirst(2))
+                continue
+            }
+            if scalars.first == "M", let end = scalars.firstIndex(of: "\u{E001}"), let n = Int(String(scalars[scalars.index(after: scalars.startIndex)..<end])),
+               n >= 1, n <= math.count {
+                out += MathExport.html(for: math[n - 1], outcome: n <= mathOutcomes.count ? mathOutcomes[n - 1] : nil)
+                inFormula = true
+                continue
+            }
             // `part` is `D<n>` + U+E001 + the text that follows the slot.
             guard part.hasPrefix("D"), let end = part.firstIndex(of: "\u{E001}"), let n = Int(part[part.index(after: part.startIndex)..<end]),
                   n >= 1, n <= sources.count else {

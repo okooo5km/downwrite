@@ -43,6 +43,11 @@ public enum PrintStyle {
 
             "img{max-width:100%;height:auto}",
             ".dw-diagram{text-align:center}.dw-diagram svg{max-width:100%;height:auto}",
+            // A formula is inline SVG sized in em, so it follows the text around it; a display block is centred and never wider than
+            // the column (`height:auto` keeps the drawing's proportions when `max-width` narrows it). A formula shown as typed is code.
+            "svg.math{max-width:100%;height:auto;overflow:visible}",
+            ".math-block{text-align:center;margin:0 0 .8em}",
+            ".math-error{white-space:pre-wrap}",
             ".dw-missing,.dw-note{color:\(p.secondaryText.css);font-style:italic}",
 
             // A task item draws its own box and tick, so the look is the same on screen, on paper and in a PDF.
@@ -67,7 +72,7 @@ public enum PrintStyle {
         // is also wrapped with the block after it in `.keep` (R19).
         var paper = [
             "h1,h2,h3,h4,h5,h6{break-after:avoid;page-break-after:avoid}",
-            ".keep,tr,li.task,blockquote,.dw-diagram,img{break-inside:avoid;page-break-inside:avoid}",
+            ".keep,tr,li.task,blockquote,.dw-diagram,img,.math-block{break-inside:avoid;page-break-inside:avoid}",
             "p,li,pre{orphans:2;widows:2}",
             // 15 cm is a page's height on the smallest page the print panel offers (A4 on its side): WebKit ignores the orientation in CSS
             // (`vh` and `@media (orientation)` do not follow the page), and a taller figure would be cut instead of scaled to fit.

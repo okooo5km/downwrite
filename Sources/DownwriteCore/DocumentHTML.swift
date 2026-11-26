@@ -5,7 +5,7 @@ import Markdown
 /// never on the window).
 ///
 /// It works in two pure steps with the app's file and diagram work between them: ``prepare(_:options:)`` turns the text into a sanitised
-/// body and lists the images and diagrams the app must resolve; ``assemble(_:images:diagrams:)`` swaps those in and wraps the result in
+/// body and lists the images and diagrams the app must resolve; ``assemble(_:images:diagrams:math:)`` swaps those in and wraps the result in
 /// the print page.
 public enum DocumentHTML {
     /// Where the page is going. `print` is the paginated path (Print… and Export as PDF…): every `<details>` is open and the style has no
@@ -32,6 +32,8 @@ public enum DocumentHTML {
         public var imageSources: [String]
         /// The source of each Mermaid diagram, in document order.
         public var diagrams: [String]
+        /// Every formula, in document order: the analyzer's records, as the app must typeset them (R7, R25).
+        public var math: [MathSlot] = []
         var body: String
         var target: Target
     }
@@ -44,17 +46,19 @@ public enum DocumentHTML {
         let analysis = MarkdownAnalyzer.analyze(text)
         let ids = HeadingAnchor.unique(analysis.headings.map { HeadingAnchor.slug($0.title) })
 
-        var markdown = text
+        // Each formula the analyzer found becomes a slot before anything else reads the text (the front-matter cut, then the
+        // footnote protection, which never sees a formula's content). Every formula lies after the front matter, so one cut fits both.
         let source = SourceText(text)
-        if let end = FrontMatter.endLine(in: source) {
-            markdown = String(decoding: source.units[source.lineEnds[end]...], as: UTF16.self)
-        }
+        let cut = FrontMatter.endLine(in: source).map { source.lineEnds[$0] } ?? 0
+        let slotted = MathExport.slotted(text, math: analysis.math.filter { $0.range.location >= cut })
+        var markdown = slotted.text
+        if cut > 0 { markdown = String(decoding: Array(markdown.utf16)[cut...], as: UTF16.self) }
         markdown = protectFootnoteDefinitions(markdown)
 
         // Smart punctuation off: the text is shown as typed (the editor's own parse turns it on because only ranges are used there).
         // Through `TableTails`, as the editor's analysis is: a table ends at its last row, and the renderer reads the text that was parsed.
         let parsed = TableTails.parse(markdown, options: [.disableSmartOpts])
-        let renderer = DocumentRenderer(headingIDs: ids, source: SourceText(parsed.text))
+        let renderer = DocumentRenderer(headingIDs: ids, source: SourceText(parsed.text), math: slotted.slots)
         renderer.render(parsed.document)
 
         let scanned = HTMLSanitizer.scan(renderer.html, openDetails: options.target == .print, allowImageSource: LinkPolicy.isCandidateImageSource)
@@ -62,7 +66,8 @@ public enum DocumentHTML {
 
         var title = analysis.headings.first?.plainTitle ?? ""
         if title.isEmpty { title = OutputNaming.baseName(of: options.documentName) }
-        return Prepared(title: title, imageSources: scanned.imageSources, diagrams: renderer.diagrams, body: body, target: options.target)
+        return Prepared(title: title, imageSources: scanned.imageSources, diagrams: renderer.diagrams, math: slotted.slots, body: body,
+                        target: options.target)
     }
 
     /// `[^1]: https://example.com` and `[^1]: Note.` are valid link reference definitions to cmark, which would swallow them (and turn
