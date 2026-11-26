@@ -369,6 +369,24 @@ final class FootnotesTests: XCTestCase {
 
     // MARK: Candidates and protection
 
+    /// Review finding 1: a quoted fence line inside a top-level fence neither closes it nor opens another, so the candidate after it is
+    /// still code (never masked, never protected) and a real definition below it still works.
+    func testAPrefixedFenceLineDoesNotEndATopLevelFence() {
+        let s = "```\n> ```\n[^1]: x\n```\n\nText[^n].\n\n[^n]: Note.\n"
+        let a = MarkdownAnalyzer.analyze(s)
+        XCTAssertEqual(a.footnotes.notes.map(\.markdown), ["Note."])
+        XCTAssertEqual(a.footnotes.references.count, 1)
+        XCTAssertTrue(a.links.isEmpty, "[^n] is not a link to the note's text")
+        XCTAssertEqual(a.codeBlocks.map(\.text), ["> ```\n[^1]: x"])
+        XCTAssertEqual(Footnotes.protectCandidates(s), "```\n> ```\n[^1]: x\n```\n\nText[^n].\n\n\\[^n]: Note.\n")
+        let html = DocumentHTML.prepare(s, options: .init()).body
+        XCTAssertTrue(html.contains("<pre><code>&gt; ```\n[^1]: x\n</code></pre>"), html)
+        XCTAssertTrue(html.contains("<li id=\"fn-1\">"), html)
+        // And a plain fence line inside a quoted fence ends the quote (and its fence) but does not open a top-level one when it closes nothing.
+        XCTAssertEqual(table("> ```\n> [^1]: in code\n> ```\n\nA[^1]\n\n[^1]: n\n").notes.map(\.markdown), ["n"])
+    }
+
+
     func testCandidateLinesAndProtection() {
         let text = "[^1]: a\n   [^2]: b\n    [^3]: code\n> [^4]: q\n- [^5]: l\n```\n[^6]: fenced\n```\n[^ 7]: no\n[^8] : no\nx [^9]: no\n> ```\n> [^10]: quoted fence\n[^11]: after the quote\n"
         XCTAssertEqual(Footnotes.protectCandidates(text),

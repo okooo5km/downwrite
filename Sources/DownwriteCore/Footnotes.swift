@@ -261,8 +261,9 @@ public enum Footnotes {
         }
     }
 
-    /// Every candidate line from `firstLine` on, in order. Lines inside a code fence are skipped: a fence at the top level runs to its
-    /// closing fence (or the end), a fence inside a quote or list item also ends at a line that does not carry its container's prefix.
+    /// Every candidate line from `firstLine` on, in order. Lines inside a code fence are skipped: a fence opened on a plain line runs to a
+    /// closing fence on a plain line (or the end), a fence inside a quote or list item also ends at a line that does not carry its
+    /// container's prefix.
     static func candidates(in src: SourceText, from firstLine: Int = 0) -> [Candidate] {
         let u = src.units
         var hasToken = false
@@ -287,7 +288,9 @@ public enum Footnotes {
                     if let f = fence {
                         var rest = q
                         while rest < e, u[rest] == space || u[rest] == tab { rest += 1 }
-                        if f.char == u[c], run >= f.length, rest == e { fence = nil }
+                        // A fence opened on a plain line (the top level, or a list item's continuation) closes only on a plain line:
+                        // `> ```` inside it is code, not a quote with a fence of its own.
+                        if f.char == u[c], run >= f.length, rest == e, plain || f.contained { fence = nil }
                     } else if !(u[c] == backtick && u[q..<e].contains(backtick)) {
                         fence = (u[c], run, c - s, !plain)
                     }
