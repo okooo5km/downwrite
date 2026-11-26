@@ -77,7 +77,7 @@ extension DocumentHTML {
         let body = p.diagrams.isEmpty && p.math.isEmpty ? withImages
             : fillSlots(in: withImages, sources: p.diagrams, outcomes: diagrams, math: p.math, mathOutcomes: math)
         let csp = "<meta http-equiv=\"Content-Security-Policy\" content=\"\(HTMLSupport.contentSecurityPolicy(allowingEmbeddedFonts: true))\">"
-        let drawsADiagram = diagrams.prefix(p.diagrams.count).contains { if case .svg = $0 { return true } else { return false } }
+        let drawsADiagram = diagrams.prefix(p.diagrams.count).contains { if case .svg(let svg) = $0 { return isSafe(svg) } else { return false } }
         // After the page's own style, not straight after the policy: the faces are large, and `<meta charset>` belongs in the first 1,024 bytes.
         let fontBlock = drawsADiagram && !fonts.isEmpty ? "\n<style>" + fontFaceRules(fonts) + "</style>" : ""
         let html = """
@@ -129,6 +129,11 @@ extension DocumentHTML {
 
     private static let unsafeSVG = try! NSRegularExpression(pattern: "<script|[\\s\"'/]on[a-z]+\\s*=|javascript:", options: [.caseInsensitive])
 
+    /// Whether a diagram's SVG may go into the page (a refused one is shown as a note, and needs no font).
+    private static func isSafe(_ svg: String) -> Bool {
+        unsafeSVG.firstMatch(in: svg, range: NSRange(location: 0, length: svg.utf16.count)) == nil
+    }
+
     /// Puts each diagram and each formula where its slot is, in one pass. A formula's slot holds its text as typed up to the
     /// `U+E000 / U+E001` that closes it, which the formula replaces.
     private static func fillSlots(in body: String, sources: [String], outcomes: [DiagramOutcome], math: [MathSlot],
@@ -169,7 +174,7 @@ extension DocumentHTML {
         switch outcome {
         case .svg(let svg):
             let trimmed = svg.trimmingCharacters(in: .whitespacesAndNewlines)
-            if unsafeSVG.firstMatch(in: trimmed, range: NSRange(location: 0, length: trimmed.utf16.count)) == nil {
+            if isSafe(trimmed) {
                 return "<div class=\"dw-diagram\">" + rewriteSVGIDs(trimmed, prefix: "dw-d\(n)-") + "</div>"
             }
             reason = "the diagram output was not safe to include"
