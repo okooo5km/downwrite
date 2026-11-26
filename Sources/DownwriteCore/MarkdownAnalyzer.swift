@@ -4,8 +4,9 @@ import Markdown
 /// Turns Markdown text into a `MarkdownAnalysis`.
 ///
 /// CommonMark + GFM structure (tables, strikethrough, task lists, autolinks) comes from swift-markdown (cmark-gfm).
-/// Extensions cmark does not know — `==highlight==`, `$math$`, YAML front matter and Mermaid fences — are handled here, and
-/// footnotes (`[^label]` / `[^label]: …`) through `Footnotes`, whose result is `MarkdownAnalysis.footnotes`.
+/// Extensions cmark does not know — `==highlight==`, YAML front matter and Mermaid fences — are handled here; what is math (`$…$`,
+/// `$$…$$`, ```` ```math ````) is decided by `MathSyntax` before the walk, and footnotes (`[^label]` / `[^label]: …`) through
+/// `Footnotes`, whose result is `MarkdownAnalysis.footnotes`.
 public enum MarkdownAnalyzer {
     public static func analyze(_ text: String) -> MarkdownAnalysis {
         var b = Builder(text)
@@ -15,6 +16,13 @@ public enum MarkdownAnalyzer {
 
     /// `analyze` that always parses a second time with the definitions blanked, never walking the first parse: the reference the
     /// single-parse path is tested against (`FootnotesTests.testOneParseGivesWhatTheSecondParseGives`).
+    /// `analyze` and the number of times it parsed the text (sub-parses of footnote bodies not counted).
+    static func analyzeCountingParses(_ text: String) -> (analysis: MarkdownAnalysis, parses: Int) {
+        var b = Builder(text)
+        b.run()
+        return (b.finish(), b.parses)
+    }
+
     static func analyzeReparsingDefinitions(_ text: String) -> MarkdownAnalysis {
         var b = Builder(text)
         b.alwaysReparse = true
@@ -52,10 +60,13 @@ public enum MarkdownAnalyzer {
             .map { Marker(range: moved($0.range), reveal: moved($0.reveal), flags: $0.flags) }
         let links = whole.links.filter { inside($0.range) }
             .map { LinkSpan(range: moved($0.range), textRange: moved($0.textRange), destination: $0.destination) }
+        let math = whole.math.filter { inside($0.range) }.map {
+            MathInfo(kind: $0.kind, range: moved($0.range), sourceRange: moved($0.sourceRange), source: $0.source, firstLine: 0, lastLine: 0)
+        }
         let line = LineStyle(range: NSRange(location: 0, length: units.count), contentEnd: units.count)
         var cellAnalysis = MarkdownAnalysis(length: units.count, spans: spans, markers: markers, lines: [line], links: links, images: [],
                                             taskBoxes: [], mermaid: [], tables: [], headings: [], imageBlocks: [], htmlBlocks: [],
-                                            codeBlocks: [], callouts: [], foldRegions: [])   // a cell has no footnote definitions: `[^1]` in it stays text
+                                            codeBlocks: [], callouts: [], foldRegions: [], math: math)   // a cell has no footnote definitions: `[^1]` in it stays text
         cellAnalysis.emoji = whole.emoji.filter { inside($0.range) }.map { EmojiSpan(range: moved($0.range), emoji: $0.emoji) }
         return cellAnalysis
     }
@@ -83,6 +94,8 @@ private struct Builder {
     var htmlBlocks: [RawHTMLBlock] = []
     var codeBlocks: [CodeBlockInfo] = []
     var callouts: [CalloutInfo] = []
+    /// Every formula `MathSyntax` found, in document order.
+    var math: [MathInfo] = []
     var tocBlocks: [TOCBlock] = []
     var emoji: [EmojiSpan] = []
     var definitionLists: [DefinitionListInfo] = []
@@ -95,6 +108,8 @@ private struct Builder {
     var cellMode = false
     /// Tests only: never walk the first parse when the document has definitions (see `blocksOutsideDefinitions`).
     var alwaysReparse = false
+    /// How many times the text was parsed (`MathSyntax`'s passes plus the parse with the definitions blank), for tests.
+    private(set) var parses = 0
     /// Analysing the body of a footnote definition (see `analyzeDefinitions`): no front matter, no definitions of its own, nothing that
     /// only a top-level block of the document can be (callouts, grids, HTML cards, folds, contents entries).
     let subMode: Bool
@@ -147,7 +162,21 @@ private struct Builder {
             for c in candidates { units[c.bracket] = mask }
             hasMasks = !candidates.isEmpty
         }
-        var parsed = parse(units)
+        // Math first: `MathSyntax` parses the footnote-masked text and masks each formula's content (R6 of the math spec), so the tree,
+        // the definitions decided from it and the references read from `maskedUnits` never see inside a formula: `$a[^1]b$` is math,
+        // and a `$$` block's content line that reads `[^1]: x` is no definition. A document without `$` takes one parse here.
+        // Smart punctuation off, as in `parse(_:)` and the export: the tree this parse ends on is the one walked (`adopt`).
+        let found = MathSyntax.parse(String(decoding: units, as: UTF16.self), options: [.disableSmartOpts])
+        parses = found.passes
+        math = found.formulas
+        let maskable = math.filter { $0.kind != MathInfo.Kind.block(fenced: true) }
+        if !maskable.isEmpty { units = Array(MathSyntax.masked(SourceText(String(decoding: units, as: UTF16.self)), maskable).utf16) }
+        if hasMasks {
+            // A formula's source was read from the masked text: put back the `[` of a candidate inside it.
+            for i in math.indices { math[i].source = Footnotes.unmask(math[i].source, mask) }
+            candidates.removeAll { !formulas(overlapping: NSRange(location: $0.bracket, length: 1)).isEmpty }
+        }
+        var parsed = adopt(found.tails, units: units, differs: hasMasks || found.isMasked)
         var walked: [Markup] = Array(parsed.document.children)
         // Footnote definitions are decided from the top-level blocks of the masked parse; their lines are then blanked and the text parsed
         // again, so the walk reads the document exactly as the export does (which leaves those lines blank). A definition that interrupts
@@ -158,21 +187,67 @@ private struct Builder {
             if !definitions.isEmpty {
                 isDefinitionLine = [Bool](repeating: false, count: src.lineCount)
                 for d in definitions { for l in d.firstLine...d.lastLine { isDefinitionLine[l] = true } }
-                if !alwaysReparse, let kept = blocksOutsideDefinitions(walked) {
-                    walked = kept
+                // A note's formulas are its own (`analyzeDefinitions` finds them in its body); one that ran into a definition from the
+                // text above it is no formula once the definition cuts that text off, and its units are put back.
+                let (kept, dropped) = partitionFormulasOutsideDefinitions()
+                math = kept
+                if !alwaysReparse, let outside = blocksOutsideDefinitions(walked) {
+                    walked = outside
                 } else {
+                    for f in dropped { for p in f.range.location..<NSMaxRange(f.range) { units[p] = src.units[p] } }
+                    for c in candidates { units[c.bracket] = mask }
                     for d in definitions {
                         for l in d.firstLine...d.lastLine { for p in src.lineStarts[l]..<src.lineContentEnds[l] { units[p] = 32 } }
                     }
                     parsed = parse(units)
+                    parses += 1
                     walked = Array(parsed.document.children)
                 }
             }
         }
-        for child in walked { walk(child, Context()) }
+        // A `$$` block's lines were parsed as pseudo-headings around an inert paragraph: never walked, so they are no heading, fold
+        // region, contents row or heading id.
+        var blockLine: [Bool] = []
+        for f in math where f.kind == MathInfo.Kind.block(fenced: false) {
+            if blockLine.isEmpty { blockLine = [Bool](repeating: false, count: src.lineCount) }
+            for l in f.firstLine...f.lastLine { blockLine[l] = true }
+        }
+        for child in walked {
+            if !blockLine.isEmpty, let r = range(of: child), blockLine[src.lineIndex(containing: r.location)] { continue }
+            walk(child, Context())
+        }
+        for f in math where f.kind != MathInfo.Kind.block(fenced: true) { addSpan(f.range, .math) }
+        addMathMarkers()
         guard !definitions.isEmpty else { return }
         analyzeDefinitions()
         resolveFootnotes()
+    }
+
+    /// The formulas outside every definition, and those that touch one (the main parse found them before the definitions were known).
+    private func partitionFormulasOutsideDefinitions() -> (kept: [MathInfo], dropped: [MathInfo]) {
+        var kept: [MathInfo] = [], dropped: [MathInfo] = []
+        for f in math {
+            let a = src.lineIndex(containing: f.range.location)
+            let b = max(a, src.lineIndex(containing: max(f.range.location, NSMaxRange(f.range) - 1)))
+            if (a...b).contains(where: { isDefinitionLine[$0] }) {
+                // Entirely inside a definition: found again in its body. Running into one from outside: dropped for good.
+                let inside = (a...b).allSatisfy { isDefinitionLine[$0] }
+                if !inside { dropped.append(f) }
+            } else {
+                kept.append(f)
+            }
+        }
+        return (kept, dropped)
+    }
+
+    /// The parse `MathSyntax` ended on, adopted as the walk's: `range(of:)` reads its positions, `maskedUnits` (the text in the
+    /// document's coordinates, footnote candidates and formula content masked) its inline text.
+    private mutating func adopt(_ parsed: TableTails.Parsed, units: [UInt16], differs: Bool) -> TableTails.Parsed {
+        maskedUnits = units
+        tails = parsed.inserted.isEmpty ? nil : parsed
+        parsedSrc = parsed.inserted.isEmpty && !differs ? src : SourceText(parsed.text)
+        positions = InlinePositions(parsedSrc)
+        return parsed
     }
 
     /// Parses `units` (the document with masks, the same UTF-16 length) through `TableTails` and points `range(of:)` at the result.
@@ -182,7 +257,7 @@ private struct Builder {
         let parsed = TableTails.parse(String(decoding: units, as: UTF16.self), options: [.disableSmartOpts])
         tails = parsed.inserted.isEmpty ? nil : parsed
         // cmark's columns count UTF-8 bytes of what it parsed: a mask (three bytes for one `[`) or a blanked line changes them.
-        parsedSrc = parsed.inserted.isEmpty && !hasMasks && definitions.isEmpty ? src : SourceText(parsed.text)
+        parsedSrc = parsed.inserted.isEmpty && !hasMasks && definitions.isEmpty && math.isEmpty ? src : SourceText(parsed.text)
         positions = InlinePositions(parsedSrc)
         return parsed
     }
@@ -236,11 +311,21 @@ private struct Builder {
     }
 
     /// The document's top-level blocks, as `Footnotes.definitions` needs them.
+    /// A `$$` block (parsed as two pseudo-headings around an inert paragraph) is one block of its own lines.
     private func topLevelBlocks(_ document: Document) -> [Footnotes.TopLevelBlock] {
         var out: [Footnotes.TopLevelBlock] = []
+        let mathBlocks = math.filter { $0.kind == MathInfo.Kind.block(fenced: false) }
+        var m = 0
         for child in document.children {
             guard let r = range(of: child) else { continue }
             var ls = lineSpan(r)
+            while m < mathBlocks.count, mathBlocks[m].lastLine < ls.lowerBound { m += 1 }
+            if m < mathBlocks.count, mathBlocks[m].firstLine <= ls.lowerBound {
+                if out.last?.lines != mathBlocks[m].firstLine...mathBlocks[m].lastLine {
+                    out.append(Footnotes.TopLevelBlock(kind: .other, lines: mathBlocks[m].firstLine...mathBlocks[m].lastLine))
+                }
+                continue
+            }
             var kind = Footnotes.TopLevelBlock.Kind.other
             switch child {
             case is Paragraph:
@@ -309,6 +394,10 @@ private struct Builder {
                                    markers: $0.markers.map(map))
             }
             foundReferences += sub.foundReferences.map { Footnotes.FoundReference(range: map($0.range), labelRange: map($0.labelRange), key: $0.key) }
+            math += sub.math.map {
+                MathInfo(kind: $0.kind, range: map($0.range), sourceRange: map($0.sourceRange), source: $0.source,
+                         firstLine: $0.firstLine + d.firstLine, lastLine: $0.lastLine + d.firstLine)
+            }
         }
         images.sort { $0.range.location < $1.range.location }
         taskBoxes.sort { $0.range.location < $1.range.location }
@@ -316,6 +405,7 @@ private struct Builder {
         tables.sort { $0.range.location < $1.range.location }
         definitionLists.sort { ($0.terms.first?.lowerBound ?? 0) < ($1.terms.first?.lowerBound ?? 0) }
         links.sort { $0.range.location < $1.range.location }
+        math.sort { $0.range.location < $1.range.location }
     }
 
     /// Numbers the notes and records what the editor styles: a resolved reference is a marker that hides unless the selection touches it,
@@ -341,6 +431,20 @@ private struct Builder {
         hasMasks ? Footnotes.unmask(s, mask) : s
     }
 
+    /// An inline formula (`$…$`, `$$…$$` on a line) is one marker over its whole range that reveals while the selection touches any of
+    /// it (D2), so the app hides the source and draws the formula in its place. On a table line it stays revealed, like every marker
+    /// in a table's source; a cell analysed on its own (the grid) shows the source, so it gets none.
+    private mutating func addMathMarkers() {
+        guard !cellMode else { return }
+        let always = NSRange(location: 0, length: src.length)
+        for f in math where !f.isBlock {
+            switch lines[f.firstLine].kind {
+            case .tableHeader, .tableRow, .tableDelimiter: addMarker(f.range, reveal: always, flags: .math)
+            default: addMarker(f.range, reveal: f.range, flags: .math)
+            }
+        }
+    }
+
     func finish() -> MarkdownAnalysis {
         // An image that is the whole content of its line gets a preview.
         var blocks: [ImageBlock] = []
@@ -359,7 +463,7 @@ private struct Builder {
             length: src.length, spans: spans, markers: markers, lines: lines, links: links, images: images,
             taskBoxes: taskBoxes, mermaid: mermaid, tables: tables, headings: withPlainTitles(headings, emoji: sortedEmoji), imageBlocks: blocks,
             htmlBlocks: htmlBlocks, codeBlocks: codeBlocks, callouts: callouts, foldRegions: cellMode || subMode ? [] : foldRegions(),
-            footnotes: footnotes, tocBlocks: tocBlocks
+            math: math, footnotes: footnotes, tocBlocks: tocBlocks
         )
         analysis.emoji = sortedEmoji
         analysis.definitionLists = definitionLists
@@ -437,6 +541,7 @@ private struct Builder {
             var sawHeadingMarker = false
             while i < sorted.count, sorted[i].range.location < end {
                 let m = sorted[i].range
+                if sorted[i].flags.contains(.math) { i += 1; continue }      // a formula's source stays in the title (as specified)
                 if sorted[i].flags.contains(.headingMarker) { sawHeadingMarker = true }
                 if m.location > p { visible += src.units[p..<m.location] }
                 if m.location >= p, let e = emojiAt(m) { visible += Array(e.emoji.utf16) }
@@ -486,11 +591,7 @@ private struct Builder {
     /// An offset in the text cmark parsed as an offset in the document. A position on an inserted line is the start of the line that
     /// follows it, which is where cmark ends a node that a blank line follows.
     private func original(_ parsedOffset: Int) -> Int {
-        guard let tails else { return parsedOffset }
-        let line = parsedSrc.lineIndex(containing: parsedOffset)
-        let target = min(tails.originalLine(ofParsed: line), src.lineCount - 1)
-        if tails.isInserted(line) { return src.lineStarts[target] }
-        return min(src.lineStarts[target] + parsedOffset - parsedSrc.lineStarts[line], src.length)
+        tails?.original(parsedOffset, parsed: parsedSrc, source: src) ?? parsedOffset
     }
 
     /// A range in the text cmark parsed as a range in the document.
@@ -1162,7 +1263,20 @@ private struct Builder {
         linkDepth -= 1
     }
 
-    // MARK: Extensions (highlight, bare URLs, math)
+    // MARK: Extensions (highlight, bare URLs)
+
+
+    /// The formulas that overlap `r` (math is found by `MathSyntax`, before the walk).
+    private func formulas(overlapping r: NSRange) -> ArraySlice<MathInfo> {
+        var lo = 0, hi = math.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if NSMaxRange(math[mid].range) <= r.location { lo = mid + 1 } else { hi = mid }
+        }
+        var end = lo
+        while end < math.count, math[end].range.location < NSMaxRange(r) { end += 1 }
+        return math[lo..<end]
+    }
 
     /// True when a link's source is a CommonMark autolink: `<scheme:…>` or `<name@host>`, with no whitespace inside. An `<a href="…">`
     /// pair (which also starts with `<`) has a space and is not one.
@@ -1174,7 +1288,10 @@ private struct Builder {
     }
 
     /// `firstLink`: the first entry of `links` recorded for this container (its autolinks are among the ones after it).
-    private mutating func extensions(in container: NSRange, protected: [NSRange], firstLink: Int) {
+    private mutating func extensions(in container: NSRange, protected given: [NSRange], firstLink: Int) {
+        // Nothing inside a formula is highlight, a footnote, a bare URL or an emoji, and a bare URL that runs into one is not linked.
+        let formulaRanges = formulas(overlapping: container).map(\.range)
+        let protected = given + formulaRanges
         var units = Array(src.units[container.location..<NSMaxRange(container)])
         for p in protected {
             let a = max(container.location, p.location), b = min(NSMaxRange(container), NSMaxRange(p))
@@ -1201,12 +1318,8 @@ private struct Builder {
             addSpan(r, .link)
             links.append(LinkSpan(range: r, textRange: r, destination: InlineExtensions.destination(forBareURL: text)))
         }
-        var math: [NSRange] = []
-        for m in InlineExtensions.mathBlock.matches(in: s, range: whole) { math.append(shift(m.range)); addSpan(shift(m.range), .math) }
-        for m in InlineExtensions.mathInline.matches(in: s, range: whole) { math.append(shift(m.range)); addSpan(shift(m.range), .math) }
-
         // `:shortcode:` emoji (E1, E2), on the same buffer (code, link destinations and inline HTML are already masked), but never in a
-        // bare URL, an autolink (`<https://…>` is a `Link` whose text is the URL) or math (`$a :x: b$`, `$$…$$`: TeX, not prose). A link
+        // bare URL, an autolink (`<https://…>` is a `Link` whose text is the URL) or a formula (`$a :x: b$`, `$$…$$`: TeX, not prose; `MathSyntax`'s, masked above, and refused again here). A link
         // written as `<a href>…</a>` is not one: its text counts as text (E1).
         let hits = Emoji.shortcodes(in: units)
         guard !hits.isEmpty else { return }
@@ -1215,7 +1328,7 @@ private struct Builder {
             let r = shift(hit.range)
             guard !bareURLs.contains(where: { NSIntersectionRange($0, r).length > 0 }),
                   !autolinks.contains(where: { NSIntersectionRange($0, r).length > 0 }),
-                  !math.contains(where: { NSIntersectionRange($0, r).length > 0 }) else { continue }
+                  !formulaRanges.contains(where: { NSIntersectionRange($0, r).length > 0 }) else { continue }
             emoji.append(EmojiSpan(range: r, emoji: hit.emoji))
             addMarker(r, reveal: r)
         }

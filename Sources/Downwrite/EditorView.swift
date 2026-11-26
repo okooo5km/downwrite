@@ -73,6 +73,8 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     private(set) var styler: MarkdownStyler!
     private(set) var overlay: DiagramOverlay!
     private(set) var tableOverlay: TableOverlay!
+    /// Display formulas' cards (`MathOverlay.swift`, `EditorMath.swift`).
+    private(set) var mathOverlay: MathOverlay!
     private(set) var tocOverlay: TOCCardOverlay!
     /// First line of the grid table that is currently shown as Markdown source (chosen with "Edit as Markdown").
     /// Ends as soon as the caret leaves the table.
@@ -163,6 +165,8 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     private var lastHidden = Set<Int>()
     var isStyling = false
     private var repositionScheduled = false
+    /// A width change's math restyle is waiting for the next turn of the run loop (`scheduleMathColumnCheck`, EditorMath.swift).
+    var mathColumnCheckScheduled = false
     private var tocPublishScheduled = false
     private var tableOfContents = TableOfContents(headings: [])
     private var debounce: DispatchWorkItem?
@@ -204,6 +208,8 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         overlay.onReservedHeightsChanged = { [weak self] in self?.reservedHeightsChanged() }
         tableOverlay = TableOverlay(coordinator: self, textView: tv)
         tableOverlay.onReservedHeightsChanged = { [weak self] in self?.reservedHeightsChanged() }
+        mathOverlay = MathOverlay(textView: tv, palette: styler.palette)
+        mathOverlay.onReservedHeightsChanged = { [weak self] in self?.reservedHeightsChanged() }
         tocOverlay = TOCCardOverlay(coordinator: self, textView: tv)
         tv.string = initialText
         applyChrome()
@@ -349,6 +355,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         guard palette != styler.palette else { return false }
         styler.palette = palette
         overlay.setPalette(palette)
+        mathOverlay.setPalette(palette)
         tableOverlay.setPalette()
         refreshCopyControlStyle()
         applyChrome()
@@ -382,6 +389,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         tocOverlay.setHiddenLines(preview.folded)
         overlay.baseURL = fileURL?.deletingLastPathComponent()
         overlay.sync(blocks: sourceMode ? [] : analysis.previewBlocks, style: htmlStyle, tableStyle: tableCardStyle)
+        syncMath()                                // (display formulas' cards: EditorMath.swift)
         tableOverlay.sync()                       // (no grids in the source view: `gridBlocks` is empty then)
         tocOverlay.sync(blocks: sourceMode ? [] : analysis.tocBlocks, rows: tableOfContents.rows)
         preview.heights = sourceMode ? [:] : combinedHeights()
@@ -394,13 +402,17 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
 
     func combinedHeights() -> [Int: CGFloat] {
         overlay.reservedHeights.merging(tableOverlay.reservedHeights()) { a, _ in a }
+            .merging(mathOverlay.reservedHeights) { a, _ in a }
             .merging(tocOverlay.reservedHeights()) { a, _ in a }
     }
 
     /// Blocks whose source is hidden behind a card or grid: Mermaid/image previews while the caret is outside, and
     /// every grid table except the one being edited as Markdown. Keyed by first line.
     func collapsedBlocks(selection: NSRange) -> Set<Int> {
-        var set = Set(analysis.previewBlocks.filter { !MarkdownAnalysis.isRevealed($0.reveal, by: selection) }.map(\.firstLine))
+        var set = Set(analysis.previewBlocks.filter { block in
+            if mathBlockStaysOpen(block) { return false }     // a formula that cannot be typeset keeps its source (EditorMath.swift)
+            return !MarkdownAnalysis.isRevealed(block.reveal, by: selection)
+        }.map(\.firstLine))
         for t in analysis.tables where t.isGrid && t.firstLine != sourceTableFirstLine { set.insert(t.firstLine) }
         for t in analysis.tocBlocks where !MarkdownAnalysis.isRevealed(t.range, by: selection) { set.insert(t.line) }
         return set
@@ -442,6 +454,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
             scheduleReposition()
             return
         }
+        syncMathColumn()                          // (formulas are scaled to the column: EditorMath.swift)
         styler.styleAll(storage: storage, analysis: analysis, selection: sel, preview: preview)
         lastHidden = analysis.hiddenMarkerIndices(selection: sel)
         tv.typingAttributes = styler.baseAttributes()
@@ -484,6 +497,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
             guard let self else { return }
             self.repositionScheduled = false
             self.overlay.reposition(analysis: self.analysis)
+            self.mathOverlay.reposition(analysis: self.analysis)
             self.tableOverlay.reposition()
             self.tocOverlay.reposition()
         }

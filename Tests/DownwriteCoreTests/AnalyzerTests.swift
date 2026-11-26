@@ -57,11 +57,15 @@ final class AnalyzerTests: XCTestCase {
         XCTAssertTrue(a.markers.contains { $0.flags.contains(.footnote) && ns(s, $0.range) == "[^1]" && $0.reveal == $0.range })
         XCTAssertTrue(a.markers.contains { $0.flags.contains(.footnote) && ns(s, $0.range) == "[^1]:" && ns(s, $0.reveal) == "[^1]: A note." })
         XCTAssertFalse(a.spans.contains { $0.flags.contains(.footnote) })
-        XCTAssertTrue(a.spans.contains { $0.flags.contains(.math) && ns(s, $0.range) == "$x^2$" })
+        XCTAssertEqual(a.spans.filter { $0.flags.contains(.math) }.map { ns(s, $0.range) }, ["$x^2$"])
         // Without a definition `[^1]` is plain text: no colour, no marker (footnotes spec R11).
         let plain = MarkdownAnalyzer.analyze("This text[^1] and $x^2$ here.\n")
         XCTAssertFalse(plain.spans.contains { $0.flags.contains(.footnote) })
         XCTAssertFalse(plain.markers.contains { $0.flags.contains(.footnote) })
+        // R1 (R30 rewrite): `$5` is a price, `$x^2$` a formula, and the record is the formula's.
+        XCTAssertEqual(a.math.map(\.source), ["x^2"])
+        XCTAssertEqual(a.math.first?.kind, .inline)
+        XCTAssertEqual(a.math.first.map { ns(s, $0.range) }, "$x^2$")
     }
 
     func testLinkMarkersAndDestination() {
@@ -648,6 +652,9 @@ final class AnalyzerTests: XCTestCase {
             "> [!NOTE]", "> [!NOTE]\n> x", ">\n> [!TIP] t\n> x", "> [!NOTE]\r\n> x", "   > [!WARNING] \u{1F600}\n> x", "> [!NOTE]\nlazy",
             "> [!NOTE]\n> ```\n> x", "> [!NOTE]\n> - a\n>   - b", "[!NOTE]\n> [!NOTE]", "> [!", "> [!NOTE", "> [!NOTE]  ", "> > [!NOTE]\n> > x",
             "> [!NOTE]: x\n> y", "> [!NOTE] **", "> [!NOTE] `", String(repeating: "> [!NOTE] t\n\n", count: 20),
+            "$x$", "$$\nx\n$$", "$$ x $$", "$$\n```\n$$", "```math\nx", "$$x$$ $y$ $$z$$", "| $a\\|b$ |\n| - |\n| $c$ |",
+            "# $x$\n$$\ny\n$$\n---", String(repeating: "$x$ ", count: 300), String(repeating: "$$\nx\n$$\n", count: 50),
+            "- $$\n  x\n  $$", "> $$\n> x\n> $$", "$$\n\u{1F600}\n$$", "$\u{1F600}$\r\n$$\r\nx\r\n$$",
             ":", "::", ":tada:", ":tada", "\\:tada:", ":tada::", "|:tada:|\n|-|", "# :tada:", "[:tada:]", "`:tada`:", "\u{1F600}:+1:\r\n",
             "```csv", "```csv\n", "```csv\n\"", "```csv\na,b\n\"x", "> ```tsv\n> a\tb", "- ```csv\n  a\n\n  b\n  ```", "```csv\r\na\r\n```",
         ]
@@ -716,6 +723,18 @@ final class AnalyzerTests: XCTestCase {
                 XCTAssertEqual(a.calloutIndex(containingLine: c.markerLine), i, s)
                 XCTAssertEqual(a.calloutIndex(touching: NSRange(location: c.range.location, length: 0)), i, s)
                 previousCalloutEnd = NSMaxRange(c.range)
+            }
+            var previousMathEnd = 0
+            for (i, f) in a.math.enumerated() {
+                XCTAssertGreaterThanOrEqual(f.range.location, previousMathEnd, "formulas are in order and do not overlap: \(s)")
+                XCTAssertLessThanOrEqual(NSMaxRange(f.range), s.utf16.count, s)
+                XCTAssertTrue(f.range.location <= f.sourceRange.location && NSMaxRange(f.sourceRange) <= NSMaxRange(f.range), s)
+                XCTAssertTrue(a.lines.indices.contains(f.firstLine) && a.lines.indices.contains(f.lastLine) && f.firstLine <= f.lastLine, s)
+                XCTAssertEqual(a.lineIndex(at: f.range.location), f.firstLine, s)
+                XCTAssertEqual(a.mathIndex(touching: NSRange(location: f.range.location, length: 0)), i, s)
+                XCTAssertTrue(a.math(onLine: f.firstLine).contains(f), s)
+                XCTAssertFalse(f.source.isEmpty, s)
+                previousMathEnd = NSMaxRange(f.range)
             }
             for m in a.markers {
                 XCTAssertGreaterThanOrEqual(m.range.location, 0, s)

@@ -5,7 +5,7 @@ import Markdown
 /// never on the window).
 ///
 /// It works in two pure steps with the app's file and diagram work between them: ``prepare(_:options:)`` turns the text into a sanitised
-/// body and lists the images and diagrams the app must resolve; ``assemble(_:images:diagrams:)`` swaps those in and wraps the result in
+/// body and lists the images and diagrams the app must resolve; ``assemble(_:images:diagrams:math:)`` swaps those in and wraps the result in
 /// the print page.
 public enum DocumentHTML {
     /// Where the page is going. `print` is the paginated path (Print… and Export as PDF…): every `<details>` is open and the style has no
@@ -32,6 +32,8 @@ public enum DocumentHTML {
         public var imageSources: [String]
         /// The source of each Mermaid diagram, in document order.
         public var diagrams: [String]
+        /// Every formula, in document order: the analyzer's records, as the app must typeset them (R7, R25).
+        public var math: [MathSlot] = []
         var body: String
         var target: Target
     }
@@ -49,26 +51,33 @@ public enum DocumentHTML {
             DocumentRenderer.ExportHeadingAttributes(classes: h.classes.filter { !PrintStyle.isReservedClass($0) }, strip: h.attributeLength)
         }
 
-        // The analyzer's footnotes, applied to the text: front matter cut, definitions blank, other `[^x]:` lines protected from cmark's
-        // link reference rule, references replaced by sentinels the renderer turns into links (see `Footnotes.exportText`). Every
-        // shortcode the editor shows as an emoji becomes that emoji in the same pass (E5, plan D3): the export takes the editor's
-        // decision instead of making its own, and the escaping is the ordinary text escaping.
-        let markdown = Footnotes.exportText(text, table: footnotes, emoji: analysis.emoji)
+        // The analyzer's footnotes and formulas, applied to the text in one pass: front matter cut, definitions blank, other `[^x]:` lines
+        // protected from cmark's link reference rule, references replaced by sentinels the renderer turns into links (see
+        // `Footnotes.exportText`), and each formula outside a note replaced by its slot. A formula in a numbered note is a slot in that
+        // note's Markdown. Slotting the formulas in the same rewrite keeps their U+E003/U+E004 (the document's own become U+FFFD), and
+        // the analyzer never takes a formula's content for a reference or a definition, so neither does the export.
+        let math = MathExport.exported(text, math: analysis.math, table: footnotes)
+        // Every shortcode the editor shows as an emoji becomes that emoji in the same pass (E5, plan D3): the export takes the editor's
+        // decision instead of making its own (none is inside a formula: the analyzer protects formulas from the inline extensions).
+        let markdown = Footnotes.exportText(text, table: footnotes, emoji: analysis.emoji, replacements: math.body)
 
         // Smart punctuation off: the text is shown as typed (the editor's own parse turns it on because only ranges are used there).
         // Through `TableTails`, as the editor's analysis is: a table ends at its last row, and the renderer reads the text that was parsed.
         let parsed = TableTails.parse(markdown, options: [.disableSmartOpts])
         let renderer = DocumentRenderer(headingIDs: ids, headingAttributes: attributes, tocRows: TableOfContents(headings: analysis.headings).rows,
-                                        source: SourceText(parsed.text), ledger: FootnoteLedger(footnotes))
+                                        source: SourceText(parsed.text), ledger: FootnoteLedger(footnotes), math: math.slots)
         renderer.render(parsed.document)
-        renderer.renderNotes(footnotes, emoji: analysis.emoji)
+        renderer.renderNotes(footnotes, emoji: analysis.emoji) {
+            Footnotes.exportMarkdown(of: $0, table: footnotes, emoji: analysis.emoji, replacements: math.notes[$0.number] ?? [])
+        }
 
         let scanned = HTMLSanitizer.scan(renderer.html, openDetails: options.target == .print, allowImageSource: LinkPolicy.isCandidateImageSource)
         let body = scanned.html.replacingOccurrences(of: DocumentRenderer.boundary, with: "")
 
         var title = analysis.headings.first?.plainTitle ?? ""
         if title.isEmpty { title = OutputNaming.baseName(of: options.documentName) }
-        return Prepared(title: title, imageSources: scanned.imageSources, diagrams: renderer.diagrams, body: body, target: options.target)
+        return Prepared(title: title, imageSources: scanned.imageSources, diagrams: renderer.diagrams, math: math.slots, body: body,
+                        target: options.target)
     }
 }
 

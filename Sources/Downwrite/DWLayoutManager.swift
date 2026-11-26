@@ -468,6 +468,7 @@ final class DWLayoutManager: NSLayoutManager {
             guard value is CalloutMark else { return }
             self.drawCalloutLabel(forCharacterAt: range.location, origin: origin)
         }
+        drawMath(in: charRange, origin: origin)              // inline formulas, over their hidden source (DWLayoutManager+Math.swift)
 
         // Footnote numbers (they stand in for hidden `[^label]` references and `[^label]:` label tokens).
         storage.enumerateAttribute(.dwFootnote, in: charRange, options: []) { value, range, _ in

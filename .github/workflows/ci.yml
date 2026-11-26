@@ -60,7 +60,7 @@ jobs:
         run: |
           scripts/build-app.sh > artifacts/package.log 2>&1 || { tail -30 artifacts/package.log; exit 1; }
           tail -12 artifacts/package.log
-          for f in LICENSE THIRD-PARTY-NOTICES.md swift-markdown-LICENSE.txt cmark-gfm-COPYING.txt beautiful-mermaid-swift-LICENSE.txt dagre-swift-LICENSE.txt Inter-OFL.txt gemoji-LICENSE.txt; do
+          for f in LICENSE THIRD-PARTY-NOTICES.md swift-markdown-LICENSE.txt cmark-gfm-COPYING.txt beautiful-mermaid-swift-LICENSE.txt dagre-swift-LICENSE.txt Inter-OFL.txt SwiftMath-LICENSE.txt iosMath-LICENSE.txt LatinModernMath-GUST-FONT-LICENSE.txt LPPL-1.3c.txt gemoji-LICENSE.txt; do
             if [ ! -s "dist/Downwrite.app/Contents/Resources/Legal/$f" ]; then echo "MISSING legal file: $f"; exit 1; fi
           done
           echo "legal files bundled: $(ls dist/Downwrite.app/Contents/Resources/Legal | tr '\n' ' ')" | tee -a artifacts/package.log
@@ -75,7 +75,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          dist/Downwrite.app/Contents/MacOS/Downwrite -ApplePersistenceIgnoreState YES --selftest-out="$PWD/artifacts/e2e" --selftest-input="$PWD/Sources/Downwrite/Resources/Welcome.md" --selftest-extra="$PWD/README.md" --selftest-fold="$PWD/Tests/Fixtures/fold-demo.md" --selftest-export="$PWD/Tests/Fixtures/export-demo.md" --selftest-callouts="$PWD/Tests/Fixtures/callouts.md" --selftest-extensions="$PWD/Tests/Fixtures" > artifacts/e2e/stdout.txt 2>&1 &
+          dist/Downwrite.app/Contents/MacOS/Downwrite -ApplePersistenceIgnoreState YES --selftest-out="$PWD/artifacts/e2e" --selftest-input="$PWD/Sources/Downwrite/Resources/Welcome.md" --selftest-extra="$PWD/README.md" --selftest-fold="$PWD/Tests/Fixtures/fold-demo.md" --selftest-export="$PWD/Tests/Fixtures/export-demo.md" --selftest-callouts="$PWD/Tests/Fixtures/callouts.md" --selftest-math="$PWD/Tests/Fixtures/math.md" --selftest-extensions="$PWD/Tests/Fixtures" > artifacts/e2e/stdout.txt 2>&1 &
           APP=$!
           for i in $(seq 1 240); do kill -0 $APP 2>/dev/null || break; sleep 1; done
           kill $APP 2>/dev/null

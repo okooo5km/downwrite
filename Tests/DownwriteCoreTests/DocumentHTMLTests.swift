@@ -824,9 +824,18 @@ final class DocumentHTMLTests: XCTestCase {
         XCTAssertTrue(named.contains(ref(1)) && !named.contains("onload"), named)
     }
 
-    func testMathIsShownAsTyped() {
-        XCTAssertEqual(body("Inline $x^2$ here.\n"), "<p>Inline $x^2$ here.</p>\n")
-        XCTAssertEqual(body("$$\nx^2\n$$\n"), "<p>$$\nx^2\n$$</p>\n")
+    /// R25, R30: the export typesets exactly the sources the editor's analysis recorded; the body holds one slot per formula, with the
+    /// text as typed inside it until `assemble` puts the drawing (or that text, in the code style) in its place.
+    func testMathIsTypesetFromTheAnalyzersSources() {
+        let md = "Inline $x^2$ here, $a_i b_i$ too.\n\n$$\nx^2\n$$\n\n```math\n\\frac{1}{2}\n```\n"
+        let p = prepared(md)
+        XCTAssertEqual(p.math.map(\.source), MarkdownAnalyzer.analyze(md).math.map(\.source))
+        XCTAssertEqual(p.math.map(\.source), ["x^2", "a_i b_i", "x^2", "\\frac{1}{2}"])
+        XCTAssertEqual(p.math.map(\.typed), ["$x^2$", "$a_i b_i$", "$$\nx^2\n$$", "```math\n\\frac{1}{2}\n```"])
+        XCTAssertEqual(p.math.map(\.block), [false, false, true, true])
+        XCTAssertEqual(p.body, "<p>Inline \u{E000}M1\u{E001}$x^2$\u{E000}/\u{E001} here, \u{E000}M2\u{E001}$a_i b_i$\u{E000}/\u{E001} too.</p>\n"
+                       + "\u{E000}M3\u{E001}$$\nx^2\n$$\u{E000}/\u{E001}\n\u{E000}M4\u{E001}```math\n\\frac{1}{2}\n```\u{E000}/\u{E001}\n")
+        XCTAssertFalse(p.body.contains("<em>"), "a formula's content is not Markdown")
     }
 
     // MARK: Title (R23)

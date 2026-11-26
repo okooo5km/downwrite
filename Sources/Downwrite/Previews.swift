@@ -549,7 +549,11 @@ final class DiagramOverlay {
         var tables: [(block: PreviewBlock, table: DataTable)] = []
         var blocks: [PreviewBlock] = []
         for b in allBlocks {
-            if case .dataTable(let t) = b.kind { tables.append((b, t)) } else { blocks.append(b) }
+            switch b.kind {
+            case .dataTable(let t): tables.append((b, t))
+            case .math: continue                                    // drawn by the math overlay
+            default: blocks.append(b)
+            }
         }
         _ = syncTables(tables, style: tableStyle ?? self.tableStyle)
         // Cards are filed under their block's first line, which moves whenever a line is typed above them. Each block takes,
@@ -562,7 +566,7 @@ final class DiagramOverlay {
             switch block.kind {
             case .html: return Want(block: block, theme: nil, style: style)
             case .mermaid: return Want(block: block, theme: theme, style: nil)
-            case .image, .dataTable: return Want(block: block, theme: nil, style: nil)     // (no `.dataTable` gets here: see `syncTables`)
+            case .image, .dataTable, .math: return Want(block: block, theme: nil, style: nil)  // (no `.dataTable` or `.math` gets here)
             }
         }
         func same(_ e: Entry, _ w: Want) -> Bool {
@@ -729,6 +733,8 @@ final class DiagramOverlay {
                 } else {
                     e.view.showError("Image not found — " + source, palette: self.palette)
                 }
+            case .math:
+                return
             case .dataTable:
                 return                                     // (never an entry: see `syncTables`)
             case .html(let source):

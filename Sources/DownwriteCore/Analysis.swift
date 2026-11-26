@@ -166,6 +166,8 @@ public struct PreviewBlock: Equatable, Sendable {
         case mermaid(source: String)
         case image(source: String, alt: String)
         case html(source: String)
+        /// A display block (`$$` lines or a `math` fence): the formula, as `MathInfo.source`.
+        case math(source: String)
         /// A CSV/TSV fence (V4): drawn natively by the app, not by WebKit.
         case dataTable(DataTable)
     }
@@ -309,6 +311,8 @@ public struct MarkdownAnalysis: Sendable {
     public let callouts: [CalloutInfo]
     /// Everything that can fold, in document order (ascending `anchor`, which is unique).
     public let foldRegions: [FoldRegion]
+    /// Every formula (`MathSyntax`), in document order. Their ranges never overlap.
+    public internal(set) var math: [MathInfo] = []
     /// The document's footnotes (spec R6): numbered notes, resolved references, unused and duplicate definitions. Empty for a document
     /// without definitions and for a table cell. The export reads the same table, so a document's footnotes are the same in both.
     public internal(set) var footnotes: FootnoteTable = .empty
@@ -321,7 +325,7 @@ public struct MarkdownAnalysis: Sendable {
     /// CSV/TSV fences that are data tables, in document order.
     public internal(set) var dataTables: [DataTableBlock] = []
 
-    /// Mermaid diagrams, standalone images, HTML blocks and CSV/TSV tables in document order.
+    /// Mermaid diagrams, standalone images, HTML blocks, display math and CSV/TSV tables in document order.
     public var previewBlocks: [PreviewBlock] {
         var out: [PreviewBlock] = mermaid.map {
             PreviewBlock(kind: .mermaid(source: $0.source), firstLine: $0.firstLine, lastLine: $0.lastLine, reveal: $0.range)
@@ -331,6 +335,9 @@ public struct MarkdownAnalysis: Sendable {
         }
         out += htmlBlocks.map {
             PreviewBlock(kind: .html(source: $0.source), firstLine: $0.firstLine, lastLine: $0.lastLine, reveal: $0.range)
+        }
+        out += math.filter(\.isBlock).map {
+            PreviewBlock(kind: .math(source: $0.source), firstLine: $0.firstLine, lastLine: $0.lastLine, reveal: $0.range)
         }
         out += dataTables.map { PreviewBlock(kind: .dataTable($0.table), firstLine: $0.firstLine, lastLine: $0.lastLine, reveal: $0.range) }
         return out.sorted { $0.firstLine < $1.firstLine }
@@ -516,6 +523,9 @@ public struct MarkdownAnalysis: Sendable {
         consider(imageBlocks, \.line, \.line)
         consider(htmlBlocks, \.firstLine, \.lastLine)
         consider(dataTables, \.firstLine, \.lastLine)
+        if !math.isEmpty, let b = math(onLine: line).first(where: \.isBlock), best.map({ b.firstLine < $0.first }) ?? true {
+            best = (b.firstLine, b.lastLine)                    // (display formulas: `math` is in document order, by binary search)
+        }
         if let best { return best }
         if let t = tables.first(where: { $0.isGrid && line >= $0.firstLine && line <= $0.lastLine }) { return (t.firstLine, t.lastLine) }
         if let b = tocBlocks.first(where: { $0.line == line }) { return (b.line, b.line) }
