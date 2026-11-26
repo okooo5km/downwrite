@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 561.42 301.84" width="561.42" height="301.84">
+<path d="M361.29,150.92 C383.29,150.92 383.29,68.46 405.29,68.46" fill="none" stroke="#3b82f6" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M189.29,150.92 C167.29,150.92 167.29,41.45 145.29,41.45" fill="none" stroke="#0d5ba5" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M361.29,150.92 C383.29,150.92 383.29,107.91 405.29,107.91" fill="none" stroke="#5f79f2" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M189.29,150.92 C167.29,150.92 167.29,115.96 145.29,115.96" fill="none" stroke="#0a5076" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M361.29,150.92 C383.29,150.92 383.29,174.37 405.29,174.37" fill="none" stroke="#9592f6" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M189.29,150.92 C163.44,150.92 163.44,196.98 137.6,196.98" fill="none" stroke="#0a5e76" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M361.29,150.92 C383.29,150.92 383.29,240.83 405.29,240.83" fill="none" stroke="#ac97f7" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M189.29,150.92 C167.29,150.92 167.29,260.39 145.29,260.39" fill="none" stroke="#0a6d76" stroke-width="1.5" stroke-linecap="round"/>
+<polygon points="189.29,150.92 203.29,133.47 347.29,133.47 361.29,150.92 347.29,168.37 203.29,168.37" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" stroke-linejoin="round"/>
+<text x="275.29" y="150.92" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="600" fill="#27272a" dy="4.55">Every node form</text>
+<line x1="405.29" y1="68.46" x2="475.46" y2="68.46" stroke="#3b82f6" stroke-width="2" stroke-linecap="round"/>
+<text x="440.38" y="55.01" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">plain text</text>
+<rect x="52.68" y="24" width="92.61" height="34.9" fill="#c3d6e9" stroke="#0d5ba5" stroke-width="1"/>
+<text x="98.98" y="41.45" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">A square</text>
+<rect x="405.29" y="90.46" width="130.39" height="34.9" rx="6" fill="#d7defc" stroke="#5f79f2" stroke-width="1"/>
+<text x="470.49" y="107.91" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">A rounded box</text>
+<circle cx="110.23" cy="115.96" r="35.06" fill="#c2d3dd" stroke="#0a5076" stroke-width="1"/>
+<text x="110.23" y="115.96" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">A circle</text>
+<polygon points="522.41,174.37 509.1,180.49 511.23,190.25 491.82,190.38 481.95,200.06 463.85,194.15 445.76,200.06 435.89,190.38 416.48,190.25 418.6,180.49 405.29,174.37 418.6,168.26 416.48,158.5 435.89,158.37 445.76,148.68 463.85,154.59 481.95,148.68 491.82,158.37 511.23,158.5 509.1,168.26" fill="#e5e4fd" stroke="#9592f6" stroke-width="1" stroke-linejoin="round"/>
+<text x="463.85" y="174.37" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">A bang</text>
+<path d="M137.6,196.98 Q146.97,207.82 123.53,210.43 Q113.34,223.16 89.55,216 Q65.77,223.16 55.58,210.43 Q32.13,207.82 41.5,196.98 Q32.13,186.14 55.58,183.53 Q65.77,170.8 89.55,177.96 Q113.34,170.8 123.53,183.53 Q146.97,186.14 137.6,196.98 Z" fill="#c2d7dd" stroke="#0a5e76" stroke-width="1" stroke-linejoin="round"/>
+<text x="89.55" y="196.98" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">A cloud</text>
+<polygon points="405.29,240.83 419.29,223.38 523.42,223.38 537.42,240.83 523.42,258.28 419.29,258.28" fill="#eae5fd" stroke="#ac97f7" stroke-width="1" stroke-linejoin="round"/>
+<text x="471.36" y="240.83" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">A hexagon</text>
+<rect x="24" y="242.94" width="121.29" height="34.9" fill="#c2dbdd" stroke="#0a6d76" stroke-width="1"/>
+<text x="84.64" y="260.39" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">No id, square</text>
+</svg>

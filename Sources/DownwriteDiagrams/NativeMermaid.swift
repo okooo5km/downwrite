@@ -75,7 +75,7 @@ public enum NativeMermaid {
         "classdiagram": vendored(), "classdiagram-v2": vendored(header: "classDiagram"),
         "erdiagram": vendored(),
         "xychart-beta": vendored(), "xychart": vendored(),
-        "pie": Pie.render, "gantt": Gantt.render, "mindmap": nil, "timeline": nil,  // steps 9–10
+        "pie": Pie.render, "gantt": Gantt.render, "mindmap": MindmapDiagram.render, "timeline": nil,  // step 10
         "journey": nil, "gitgraph": nil, "quadrantchart": nil, "sankey-beta": nil, "sankey": nil,
         "requirementdiagram": nil, "requirement": nil,
         "c4context": nil, "c4container": nil, "c4component": nil, "c4dynamic": nil, "c4deployment": nil,

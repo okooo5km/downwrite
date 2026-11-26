@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 606.27 189.6" width="606.27" height="189.6">
+<path d="M353.66,94.8 C375.66,94.8 375.66,66.35 397.66,66.35" fill="none" stroke="#3b82f6" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M439.02,66.35 C461.02,66.35 461.02,48.9 483.02,48.9" fill="none" stroke="#3b82f6" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M439.02,66.35 C461.02,66.35 461.02,83.8 483.02,83.8" fill="none" stroke="#3b82f6" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M267.5,94.8 C245.5,94.8 245.5,107.25 223.5,107.25" fill="none" stroke="#0d5ba5" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M182.13,107.25 C160.13,107.25 160.13,89.8 138.13,89.8" fill="none" stroke="#0d5ba5" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M182.13,107.25 C160.13,107.25 160.13,124.7 138.13,124.7" fill="none" stroke="#0d5ba5" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M353.66,94.8 C375.66,94.8 375.66,148.15 397.66,148.15" fill="none" stroke="#5f79f2" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M439.02,148.15 C461.02,148.15 461.02,130.7 483.02,130.7" fill="none" stroke="#5f79f2" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M439.02,148.15 C461.02,148.15 461.02,165.6 483.02,165.6" fill="none" stroke="#5f79f2" stroke-width="1.5" stroke-linecap="round"/>
+<circle cx="310.58" cy="94.8" r="43.08" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1"/>
+<text x="310.58" y="94.8" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="600" fill="#27272a" dy="4.55">学习计划</text>
+<line x1="397.66" y1="66.35" x2="439.02" y2="66.35" stroke="#3b82f6" stroke-width="2" stroke-linecap="round"/>
+<text x="418.34" y="52.9" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">语言</text>
+<line x1="483.02" y1="48.9" x2="552.5" y2="48.9" stroke="#3b82f6" stroke-width="2" stroke-linecap="round"/>
+<text x="517.76" y="35.45" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="400" fill="#27272a" dy="4.55">英语口语</text>
+<line x1="483.02" y1="83.8" x2="582.27" y2="83.8" stroke="#3b82f6" stroke-width="2" stroke-linecap="round"/>
+<text x="532.65" y="70.35" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="400" fill="#27272a" dy="4.55">日本語の文法</text>
+<line x1="182.13" y1="107.25" x2="223.5" y2="107.25" stroke="#0d5ba5" stroke-width="2" stroke-linecap="round"/>
+<text x="202.81" y="93.8" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">编程</text>
+<line x1="61.94" y1="89.8" x2="138.13" y2="89.8" stroke="#0d5ba5" stroke-width="2" stroke-linecap="round"/>
+<text x="100.04" y="76.35" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="400" fill="#27272a" dy="4.55">Swift 并发</text>
+<line x1="24" y1="124.7" x2="138.13" y2="124.7" stroke="#0d5ba5" stroke-width="2" stroke-linecap="round"/>
+<text x="81.06" y="111.25" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="400" fill="#27272a" dy="4.55">算法与数据结构</text>
+<line x1="397.66" y1="148.15" x2="439.02" y2="148.15" stroke="#5f79f2" stroke-width="2" stroke-linecap="round"/>
+<text x="418.34" y="134.7" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">阅读</text>
+<line x1="483.02" y1="130.7" x2="552.5" y2="130.7" stroke="#5f79f2" stroke-width="2" stroke-linecap="round"/>
+<text x="517.76" y="117.25" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="400" fill="#27272a" dy="4.55">《三体》</text>
+<line x1="483.02" y1="165.6" x2="571.26" y2="165.6" stroke="#5f79f2" stroke-width="2" stroke-linecap="round"/>
+<text x="527.14" y="152.15" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="400" fill="#27272a" dy="4.55">한국어 소설</text>
+</svg>

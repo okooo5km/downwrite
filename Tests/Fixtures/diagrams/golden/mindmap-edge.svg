@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940.09 107.8" width="940.09" height="107.8">
+<path d="M287.47,53.9 C309.47,53.9 309.47,66.35 331.47,66.35" fill="none" stroke="#3b82f6" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M401.5,66.35 C423.5,66.35 423.5,66.35 445.5,66.35" fill="none" stroke="#3b82f6" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M524.54,66.35 C546.54,66.35 546.54,48.9 568.54,48.9" fill="none" stroke="#3b82f6" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M685.28,48.9 C707.28,48.9 707.28,48.9 729.28,48.9" fill="none" stroke="#3b82f6" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M524.54,66.35 C546.54,66.35 546.54,83.8 568.54,83.8" fill="none" stroke="#3b82f6" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M174.27,53.9 C152.27,53.9 152.27,53.9 130.27,53.9" fill="none" stroke="#0d5ba5" stroke-width="1.5" stroke-linecap="round"/>
+<rect x="174.27" y="36.45" width="113.19" height="34.9" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1"/>
+<text x="230.87" y="53.9" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="600" fill="#27272a" dy="4.55">Quoted root</text>
+<line x1="331.47" y1="66.35" x2="401.5" y2="66.35" stroke="#3b82f6" stroke-width="2" stroke-linecap="round"/>
+<text x="366.48" y="52.9" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">child one</text>
+<line x1="445.5" y1="66.35" x2="524.54" y2="66.35" stroke="#3b82f6" stroke-width="2" stroke-linecap="round"/>
+<text x="485.02" y="52.9" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="400" fill="#27272a" dy="4.55">grandchild</text>
+<line x1="568.54" y1="48.9" x2="685.28" y2="48.9" stroke="#3b82f6" stroke-width="2" stroke-linecap="round"/>
+<text x="626.91" y="35.45" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="400" fill="#27272a" dy="4.55">great grandchild</text>
+<line x1="729.28" y1="48.9" x2="916.09" y2="48.9" stroke="#3b82f6" stroke-width="2" stroke-linecap="round"/>
+<text x="822.69" y="35.45" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="400" fill="#27272a" dy="4.55">deepest level reached here</text>
+<line x1="568.54" y1="83.8" x2="708.25" y2="83.8" stroke="#3b82f6" stroke-width="2" stroke-linecap="round"/>
+<text x="638.4" y="70.35" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="400" fill="#27272a" dy="4.55">mixed indent sibling</text>
+<rect x="24" y="36.45" width="106.27" height="34.9" rx="6" fill="#c3d6e9" stroke="#0d5ba5" stroke-width="1"/>
+<text x="77.14" y="53.9" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">with a note</text>
+</svg>
