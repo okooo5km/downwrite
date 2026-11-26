@@ -65,7 +65,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     private func refreshPreviewBase() {
         guard let overlay, styler != nil, textView != nil else { return }
         overlay.baseURL = fileURL?.deletingLastPathComponent()
-        overlay.sync(blocks: sourceMode ? [] : analysis.previewBlocks, dark: isDark, style: htmlStyle, tableStyle: tableCardStyle)
+        overlay.sync(blocks: sourceMode ? [] : analysis.previewBlocks, style: htmlStyle, tableStyle: tableCardStyle)
     }
     private(set) weak var textView: EditorTextView?
     private weak var scroll: NSScrollView?
@@ -323,8 +323,6 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
 
     // MARK: Pipeline
 
-    private var isDark: Bool { styler.palette.isDark }
-
     /// How HTML blocks are drawn in their cards: the editor's font and the current palette. (TextKit's line-height multiple
     /// scales the font's own line height, about 1.2 × the size, which is what CSS's `line-height` multiplies.)
     private var htmlStyle: HTMLPageStyle {
@@ -383,7 +381,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         tableOverlay.setHiddenLines(preview.folded)
         tocOverlay.setHiddenLines(preview.folded)
         overlay.baseURL = fileURL?.deletingLastPathComponent()
-        overlay.sync(blocks: sourceMode ? [] : analysis.previewBlocks, dark: isDark, style: htmlStyle, tableStyle: tableCardStyle)
+        overlay.sync(blocks: sourceMode ? [] : analysis.previewBlocks, style: htmlStyle, tableStyle: tableCardStyle)
         tableOverlay.sync()                       // (no grids in the source view: `gridBlocks` is empty then)
         tocOverlay.sync(blocks: sourceMode ? [] : analysis.tocBlocks, rows: tableOfContents.rows)
         preview.heights = sourceMode ? [:] : combinedHeights()

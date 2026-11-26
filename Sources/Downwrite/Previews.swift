@@ -2,28 +2,37 @@ import AppKit
 import WebKit
 import UniformTypeIdentifiers
 import DownwriteCore
+import DownwriteDiagrams
 
 // MARK: - Card view
 
-/// A card showing one rendered preview: a Mermaid diagram (WebKit), an image, or a block of the document's own HTML (WebKit,
-/// locked down: see `HTMLSupport`). It never takes mouse events, so clicks and scrolling fall through to the text view
-/// underneath.
+/// A card showing one rendered preview: a Mermaid diagram (drawn natively by a `DiagramCanvas`), an image, or a block of
+/// the document's own HTML (WebKit, locked down: see `HTMLSupport`). It never takes mouse events, so clicks and scrolling
+/// fall through to the text view underneath.
 final class DiagramView: NSView, WKNavigationDelegate {
-    enum Mode { case svg, image, html }
+    enum Mode { case diagram, image, html }
 
-    /// Display-only web view: the SVG is already rendered, so scripting is switched off entirely.
-    private let web: WKWebView = {
-        let config = WKWebViewConfiguration()
-        config.defaultWebpagePreferences.allowsContentJavaScript = false
-        return WKWebView(frame: .zero, configuration: config)
-    }()
+    /// Created only when HTML is shown: a diagram, image or label card has no web view (spec R14).
+    private var web: WKWebView?
+    private let canvas = DiagramCanvas()
     private let imageView = NSImageView()
     private let label = NSTextField(labelWithString: "")
     private(set) var naturalSize: MermaidSupport.Size?
-    private var lastSVG: String?
-    private(set) var mode = Mode.svg
+    private(set) var mode = Mode.diagram
     var isImage: Bool { mode == .image }
     var isHTML: Bool { mode == .html }
+    /// Whether this card has a web view at all (tests).
+    var hasWebView: Bool { web != nil }
+    /// The picture the card draws, if it shows one (tests).
+    var drawing: DiagramDrawing? { canvas.isHidden ? nil : canvas.drawing }
+    var diagramCanvas: DiagramCanvas { canvas }
+
+    /// How the label reads: an error, the calm unsupported-type note (spec R18) or "Rendering…".
+    enum LabelStyle { case error, note, loading }
+    private(set) var labelStyle = LabelStyle.error
+    var labelText: String? { label.isHidden ? nil : label.stringValue }
+    var labelColor: NSColor? { label.isHidden ? nil : label.textColor }
+    private var palette: Palette?
 
     /// The navigation of the HTML page being loaded and who is waiting for it (see `showHTML`).
     private var htmlNavigation: WKNavigation?
@@ -35,10 +44,8 @@ final class DiagramView: NSView, WKNavigationDelegate {
         wantsLayer = true
         layer?.cornerRadius = 12
         layer?.masksToBounds = true
-        web.setValue(false, forKey: "drawsBackground")
-        web.setAccessibilityLabel("Mermaid diagram")
-        web.navigationDelegate = self
-        addSubview(web)
+        canvas.isHidden = true
+        addSubview(canvas)
         imageView.imageScaling = .scaleProportionallyUpOrDown
         imageView.imageAlignment = .alignCenter
         imageView.isHidden = true
@@ -56,43 +63,68 @@ final class DiagramView: NSView, WKNavigationDelegate {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     /// Diagrams sit on a padded card; images and HTML are drawn straight onto the page.
-    var padding: CGFloat { mode == .svg ? 16 : 0 }
+    var padding: CGFloat { mode == .diagram ? 16 : 0 }
 
     override func layout() {
         super.layout()
-        web.frame = bounds.insetBy(dx: padding, dy: padding)
+        web?.frame = bounds.insetBy(dx: padding, dy: padding)
+        canvas.frame = bounds.insetBy(dx: padding, dy: padding)
         imageView.frame = bounds
         label.frame = bounds.insetBy(dx: 16, dy: 10)
     }
 
+    /// Display-only web view: scripting is switched off entirely, and the delegate refuses every navigation but our own load.
+    private func makeWeb() -> WKWebView {
+        if let web { return web }
+        let config = WKWebViewConfiguration()
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
+        let w = WKWebView(frame: bounds, configuration: config)
+        w.setValue(false, forKey: "drawsBackground")
+        w.setAccessibilityLabel("Rendered HTML")
+        w.navigationDelegate = self
+        addSubview(w, positioned: .below, relativeTo: imageView)
+        web = w
+        return w
+    }
+
     func applyPalette(_ palette: Palette) {
-        layer?.backgroundColor = mode == .svg ? palette.codeBackground.nsColor.cgColor : NSColor.clear.cgColor
-        label.textColor = NSColor.systemRed
+        self.palette = palette
+        layer?.backgroundColor = mode == .diagram ? palette.codeBackground.nsColor.cgColor : NSColor.clear.cgColor
+        applyLabelColor()
+    }
+
+    private func applyLabelColor() {
+        switch labelStyle {
+        case .error: label.textColor = .systemRed
+        case .note: label.textColor = palette?.secondaryText.nsColor ?? .secondaryLabelColor
+        case .loading: label.textColor = .secondaryLabelColor
+        }
     }
 
     private func setMode(_ mode: Mode, palette: Palette? = nil) {
         self.mode = mode
-        layer?.cornerRadius = mode == .svg ? 12 : 0
-        layer?.backgroundColor = mode == .svg ? palette?.codeBackground.nsColor.cgColor : NSColor.clear.cgColor
+        if let palette { self.palette = palette }
+        layer?.cornerRadius = mode == .diagram ? 12 : 0
+        layer?.backgroundColor = mode == .diagram ? palette?.codeBackground.nsColor.cgColor : NSColor.clear.cgColor
         needsLayout = true
     }
 
-    func show(svg: String, palette: Palette) {
-        setMode(.svg, palette: palette)
-        web.setAccessibilityLabel("Mermaid diagram")
-        label.isHidden = true; imageView.isHidden = true; web.isHidden = false
-        naturalSize = MermaidSupport.intrinsicSize(ofSVG: svg)
-        if lastSVG != svg {
-            lastSVG = svg
-            web.loadHTMLString(MermaidSupport.page(wrapping: svg), baseURL: nil)
-        }
+    /// Shows a diagram's picture, drawn natively.
+    func show(drawing: DiagramDrawing, kind: String, title: String?, palette: Palette) {
+        setMode(.diagram, palette: palette)
+        web?.isHidden = true; label.isHidden = true; imageView.isHidden = true
+        canvas.drawing = drawing
+        canvas.setDescription(kind: kind, title: title)
+        canvas.isHidden = false
+        naturalSize = MermaidSupport.Size(width: drawing.size.width, height: drawing.size.height)
     }
 
     func show(image: NSImage, palette: Palette) {
         setMode(.image, palette: palette)
-        web.isHidden = true; label.isHidden = true; imageView.isHidden = false
+        web?.isHidden = true; label.isHidden = true; canvas.isHidden = true
+        canvas.drawing = nil
+        imageView.isHidden = false
         imageView.image = image
-        lastSVG = nil
         naturalSize = MermaidSupport.Size(width: image.size.width, height: image.size.height)
     }
 
@@ -102,9 +134,9 @@ final class DiagramView: NSView, WKNavigationDelegate {
     /// if it did not load. The page cannot run scripts, and the delegate below refuses every navigation but this load.
     func showHTML(page: String, width: CGFloat, palette: Palette) async -> CGFloat? {
         setMode(.html, palette: palette)
-        web.setAccessibilityLabel("Rendered HTML")
-        label.isHidden = true; imageView.isHidden = true; web.isHidden = false
-        lastSVG = nil
+        let web = makeWeb()
+        label.isHidden = true; imageView.isHidden = true; canvas.isHidden = true; web.isHidden = false
+        canvas.drawing = nil
         naturalSize = nil
         web.frame = NSRect(x: 0, y: 0, width: max(1, width), height: max(1, bounds.height))
         // Whoever was waiting for an earlier load is released; the navigation id keeps its late callbacks away from this one.
@@ -167,35 +199,42 @@ final class DiagramView: NSView, WKNavigationDelegate {
 
     /// Runs `script` in the page (for tests: the page itself cannot run scripts, the app can).
     func evaluate(_ script: String) async -> Any? {
-        guard let value = try? await web.evaluateJavaScript(script) else { return nil }
+        guard let web, let value = try? await web.evaluateJavaScript(script) else { return nil }
         return value
     }
 
-    /// Bitmap of the web content (WebKit renders out of process, so view caching cannot see it).
+    /// Bitmap of the web content (WebKit renders out of process, so view caching cannot see it). `nil` for a card without
+    /// a web view showing: a diagram is drawn by the card itself.
     func webSnapshot() async -> NSImage? {
-        guard !web.isHidden else { return nil }
+        guard let web, !web.isHidden else { return nil }
         return await withCheckedContinuation { cont in
             web.takeSnapshot(with: nil) { image, _ in cont.resume(returning: image) }
         }
     }
 
-    func showError(_ message: String, palette: Palette) {
-        setMode(.svg, palette: palette)
-        web.isHidden = true; imageView.isHidden = true
-        lastSVG = nil
+    private func showLabel(_ text: String, style: LabelStyle, palette: Palette) {
+        setMode(.diagram, palette: palette)
+        web?.isHidden = true; imageView.isHidden = true; canvas.isHidden = true
+        canvas.drawing = nil
         naturalSize = nil
-        label.textColor = .systemRed
-        label.stringValue = message
+        labelStyle = style
+        applyLabelColor()
+        label.stringValue = text
         label.isHidden = false
     }
 
+    /// "Diagram error — …", "Image not found — …": in the error colour.
+    func showError(_ message: String, palette: Palette) {
+        showLabel(message, style: .error, palette: palette)
+    }
+
+    /// A diagram type Downwrite does not draw (spec R18): a calm note in the secondary text colour, not an error.
+    func showNote(_ message: String, palette: Palette) {
+        showLabel(message, style: .note, palette: palette)
+    }
+
     func showLoading(palette: Palette) {
-        setMode(.svg, palette: palette)
-        web.isHidden = true; imageView.isHidden = true
-        label.textColor = .secondaryLabelColor
-        label.stringValue = "Rendering…"
-        label.isHidden = false
-        naturalSize = nil
+        showLabel("Rendering…", style: .loading, palette: palette)
     }
 }
 
@@ -267,12 +306,15 @@ enum ImageLoader {
 final class DiagramOverlay {
     private struct Entry {
         var kind: PreviewBlock.Kind
-        var dark: Bool
+        /// The colours a diagram is drawn in (spec R12); `nil` for the other kinds.
+        var theme: DiagramTheme?
         /// How an HTML card looks (palette, font); `nil` for the other kinds.
         var style: HTMLPageStyle?
         /// The width an HTML card was last rendered at: HTML reflows, so a different column width means a new height.
         var renderedWidth: CGFloat = 0
         var hasRendered = false
+        /// A diagram card has shown a picture: it keeps the last one while the next is rendered, and never says "Rendering…".
+        var shownPicture = false
         /// A render is under way (its result is filed under the entry's current key, so a changed key restarts it).
         var rendering = false
         var view: DiagramView
@@ -281,6 +323,12 @@ final class DiagramOverlay {
         /// The folder relative image paths were resolved against when this card was last rendered. A card of an image or HTML block
         /// is rendered again when the document's folder changes (it was moved, saved elsewhere, or its URL arrived after the view).
         var base: URL?
+        /// The card's place in the renderer's queue: one render in flight, the latest waiting.
+        let slot = DiagramRenderer.Slot()
+
+        init(kind: PreviewBlock.Kind, theme: DiagramTheme?, style: HTMLPageStyle?, view: DiagramView, reserved: CGFloat, base: URL?) {
+            self.kind = kind; self.theme = theme; self.style = style; self.view = view; self.reserved = reserved; self.base = base
+        }
     }
 
     private weak var textView: EditorTextView?
@@ -293,6 +341,7 @@ final class DiagramOverlay {
     /// Source lines hidden by folds. A card whose block is in them is hidden: it reserves no room, takes no input and is left
     /// where it is, but is kept (and still renders), so it is there at once when the fold opens.
     private(set) var hiddenLines = FoldedLines()
+    let renderer = DiagramRenderer.shared
 
     init(textView: EditorTextView, palette: Palette) {
         self.textView = textView
@@ -488,10 +537,11 @@ final class DiagramOverlay {
         return true
     }
 
-    /// Shows a card for each block and drops the cards of blocks that are gone. `style` is how HTML blocks are drawn: a
-    /// different one (theme, font) renders them again.
-    func sync(blocks allBlocks: [PreviewBlock], dark: Bool, style: HTMLPageStyle, tableStyle: DataTableCardStyle? = nil) {
+    /// Shows a card for each block and drops the cards of blocks that are gone. Diagrams are drawn in the theme of the
+    /// current palette; `style` is how HTML blocks are drawn. A different theme or style renders them again.
+    func sync(blocks allBlocks: [PreviewBlock], style: HTMLPageStyle, tableStyle: DataTableCardStyle? = nil) {
         guard let tv = textView else { return }
+        let theme = palette.diagramTheme()
         // CSV/TSV cards are measured here and drawn natively; their room is ready before this returns, so the caller's restyle
         // reserves it (no callback). Everything else is a rendered card below.
         var tables: [(block: PreviewBlock, table: DataTable)] = []
@@ -508,28 +558,37 @@ final class DiagramOverlay {
         var changed = false
         for block in blocks {
             var blockStyle: HTMLPageStyle?
-            if case .html = block.kind { blockStyle = style }
+            var blockTheme: DiagramTheme?
+            switch block.kind {
+            case .html: blockStyle = style
+            case .mermaid: blockTheme = theme
+            case .image, .dataTable: break                  // (no `.dataTable` gets here: see `syncTables`)
+            }
             if var e = entries[block.firstLine] {
                 e.view.isHidden = hiddenLines.contains(block.firstLine)
-                if e.kind == block.kind && e.dark == dark && e.style == blockStyle && (!dependsOnBase(block.kind) || e.base == baseURL) { continue }
+                if e.kind == block.kind && e.theme == blockTheme && e.style == blockStyle && (!dependsOnBase(block.kind) || e.base == baseURL) { continue }
                 e.task?.cancel()
-                e.kind = block.kind; e.dark = dark; e.style = blockStyle; e.base = baseURL
+                // Typing in a diagram's source waits for a pause; a new theme draws at once (from the cache if it can).
+                let edited = e.kind != block.kind && e.hasRendered
+                e.kind = block.kind; e.theme = blockTheme; e.style = blockStyle; e.base = baseURL
                 entries[block.firstLine] = e
-                start(block.firstLine)
-            } else if let moved = orphans.filter({ $0.value.kind == block.kind && $0.value.dark == dark && $0.value.style == blockStyle && (!dependsOnBase(block.kind) || $0.value.base == baseURL) })
+                if start(block.firstLine, debounce: edited) { changed = true }
+            } else if let moved = orphans.filter({ $0.value.kind == block.kind && $0.value.theme == blockTheme && $0.value.style == blockStyle && (!dependsOnBase(block.kind) || $0.value.base == baseURL) })
                         .min(by: { abs($0.key - block.firstLine) < abs($1.key - block.firstLine) }) {
                 orphans[moved.key] = nil
                 moved.value.view.isHidden = hiddenLines.contains(block.firstLine)
                 entries[block.firstLine] = moved.value
-                if moved.value.rendering { start(block.firstLine) }          // (its result would be filed under the old line)
+                if moved.value.rendering, start(block.firstLine) { changed = true }       // (its result would be filed under the old line)
             } else {
                 let v = DiagramView(frame: NSRect(x: 0, y: 0, width: availableWidth, height: 100))
                 v.isHidden = hiddenLines.contains(block.firstLine)
                 v.applyPalette(palette)
-                // (An HTML card shows nothing, and keeps no room, until it knows how tall it is.)
-                if blockStyle == nil { v.showLoading(palette: palette) }
+                // (An HTML card shows nothing, and keeps no room, until it knows how tall it is; a diagram says "Rendering…" only
+                // if its picture takes a while.)
+                if case .image = block.kind { v.showLoading(palette: palette) }
                 tv.addSubview(v)
-                entries[block.firstLine] = Entry(kind: block.kind, dark: dark, style: blockStyle, view: v, reserved: blockStyle == nil ? 72 : 0, base: baseURL)
+                entries[block.firstLine] = Entry(kind: block.kind, theme: blockTheme, style: blockStyle, view: v,
+                                                 reserved: blockStyle == nil ? 72 : 0, base: baseURL)
                 changed = true
                 start(block.firstLine)
             }
@@ -557,15 +616,54 @@ final class DiagramOverlay {
         return HTMLSupport.replacingImageSources(in: html, with: map)
     }
 
-    /// How long typing in an HTML block waits before the card is rendered again.
+    /// How long typing in an HTML block or a diagram's source waits before the card is rendered again.
     private static let htmlDebounce: UInt64 = 150_000_000
+    /// How long a diagram card that has never shown a picture waits before it says "Rendering…".
+    private static let loadingDelay: UInt64 = 100_000_000
 
-    private func start(_ key: Int) {
-        guard let entry = entries[key] else { return }
+    /// Shows a diagram's result on its card. Returns whether the room the card reserves changed (the caller tells the
+    /// editor, which restyles the block's last line only then).
+    private func apply(_ rendered: RenderedDiagram, key: Int) -> Bool {
+        guard var e = entries[key] else { return false }
+        var reserved: CGFloat = 56
+        switch rendered.result {
+        case let .svg(_, kind, title):
+            if let drawing = rendered.drawing {
+                e.view.show(drawing: drawing, kind: kind, title: title, palette: palette)
+                let natural = e.view.naturalSize ?? .init(width: 400, height: 240)
+                let fit = MermaidSupport.fittedSize(natural, maxWidth: Double(availableWidth - 2 * e.view.padding))
+                reserved = CGFloat(fit.height) + 2 * e.view.padding + 14
+                e.shownPicture = true
+            } else {
+                e.view.showError("Diagram error — the picture could not be drawn", palette: palette)
+            }
+        case .unsupported(let kind):
+            e.view.showNote(MermaidSupport.unsupportedNote(kind: kind), palette: palette)
+        case .syntaxError(let message):
+            e.view.showError("Diagram error — " + message, palette: palette)
+        }
+        let old = e.reserved
+        e.reserved = reserved
+        e.hasRendered = true
+        e.rendering = false
+        entries[key] = e
+        return old != reserved
+    }
+
+    /// Renders the card at `key` again. A diagram whose picture is cached is shown at once, and the return value says
+    /// whether its reserved room changed; everything else finishes later and reports its own change.
+    @discardableResult
+    private func start(_ key: Int, debounce: Bool = false) -> Bool {
+        guard let entry = entries[key] else { return false }
         entry.task?.cancel()
-        let kind = entry.kind, dark = entry.dark, style = entry.style
+        let kind = entry.kind, style = entry.style
         let firstRender = !entry.hasRendered
         let width = availableWidth
+        if case .mermaid(let source) = kind, let theme = entry.theme, !debounce,
+           let hit = renderer.cached(source: source, theme: theme) {
+            entries[key]?.task = nil
+            return apply(hit, key: key)
+        }
         if case .html = kind { entries[key]?.renderedWidth = width }
         entries[key]?.rendering = true
         let base = baseURL ?? textView?.window?.representedURL?.deletingLastPathComponent()
@@ -574,21 +672,23 @@ final class DiagramOverlay {
             var card: DiagramView?
             switch kind {
             case .mermaid(let source):
-                let result = await MermaidService.shared.render(source, dark: dark)
-                guard !Task.isCancelled, let self, let e = self.entries[key], e.kind == kind, e.dark == dark else { return }
-                card = e.view
-                switch result {
-                case .success(let svg):
-                    e.view.show(svg: svg, palette: self.palette)
-                    let natural = e.view.naturalSize ?? .init(width: 400, height: 240)
-                    let fit = MermaidSupport.fittedSize(natural, maxWidth: Double(self.availableWidth - 2 * e.view.padding))
-                    reserved = CGFloat(fit.height) + 2 * e.view.padding + 14
-                case .failure(let error):
-                    switch error {
-                    case .failed(let msg): e.view.showError("Diagram error — " + msg, palette: self.palette)
-                    case .unavailable: e.view.showError("Mermaid renderer unavailable", palette: self.palette)
+                if debounce { try? await Task.sleep(nanoseconds: Self.htmlDebounce) }      // typing in the source
+                guard !Task.isCancelled, let self, let e = self.entries[key], e.kind == kind, let theme = e.theme else { return }
+                // The old picture stays while the new one is drawn; a card that has none says so if it takes a while.
+                var loading: Task<Void, Never>?
+                if !e.shownPicture {
+                    loading = Task { [weak self] in
+                        try? await Task.sleep(nanoseconds: Self.loadingDelay)
+                        guard !Task.isCancelled, let self, let e = self.entries[key], e.kind == kind, !e.shownPicture else { return }
+                        e.view.showLoading(palette: self.palette)
                     }
                 }
+                let rendered = await self.renderer.render(source: source, theme: theme, slot: e.slot)
+                loading?.cancel()
+                guard let rendered, !Task.isCancelled, let now = self.entries[key], now.kind == kind, now.theme == theme else { return }
+                if self.apply(rendered, key: key) { self.onReservedHeightsChanged?() }
+                self.reposition(analysis: self.lastAnalysis)
+                return
             case .image(let source, _):
                 let image = await ImageLoader.load(source: source, base: base)
                 guard !Task.isCancelled, let self, let e = self.entries[key], e.kind == kind else { return }
@@ -626,6 +726,7 @@ final class DiagramOverlay {
             if old != reserved { self.onReservedHeightsChanged?() }
             self.reposition(analysis: self.lastAnalysis)
         }
+        return false
     }
 
     private var lastAnalysis: MarkdownAnalysis?
