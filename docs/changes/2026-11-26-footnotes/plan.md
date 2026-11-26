@@ -3,7 +3,7 @@ type: plan
 id: 2026-11-26-footnotes
 intent: ./intent.md
 spec: ./spec.md
-status: in-progress     # draft | approved | in-progress | done
+status: done            # draft | approved | in-progress | done
 approved: 2026-11-26
 branch: claude/footnotes-c26f97
 ---
@@ -74,7 +74,7 @@ Docs: `CLAUDE.md` architecture paragraph for footnotes; `docs/changes/2026-10-10
 - [x] 4. Export: `HeadingAnchor.reserved`, definition removal, renderer references and notes, `PrintStyle`; `DocumentHTMLTests` replaced and green.
 - [x] 5. App styling and drawing (`FootnoteMark`, layout manager), `FootnoteEditorTests` attribute and drawing cases.
 - [x] 6. App interaction: ⌘-click, menu, accessibility, popover; remaining app tests.
-- [ ] 7. Docs (`CLAUDE.md`, export spec pointer); `swift test` and `scripts/ci-local.sh --no-e2e` green; review.
+- [x] 7. Docs (`CLAUDE.md`, export spec pointer); `swift test` and `scripts/ci-local.sh --no-e2e` green; review.
 
 ## Risks
 
