@@ -4,6 +4,7 @@ id: 2026-11-26-mermaid-native
 intent: ./intent.md
 status: approved
 approved: 2026-11-26
+amended: 2026-11-26   # R10 to R10c: keep beautiful-mermaid's visual design (product owner's instruction after approval)
 ---
 
 # Spec: Native Mermaid rendering
@@ -28,7 +29,10 @@ Rendering (platform-free, tested on Linux)
 
 Colours
 
-- **R10** — A diagram theme is derived from a `Palette` by one pure function in `DownwriteCore`, adding no stored field to `Palette`, `ThemeDefinition` or `StoredTheme`. The mapping: page = `background` (the SVG itself has no background rectangle), label text = `text`, edge and arrow = `secondaryText`, edge label text = `secondaryText`, node fill = `codeBackground`, node border = `rule` pushed to at least 3.0 contrast against the node fill, emphasis (actors' lifelines' activations, state start/end, the active gantt task, the mindmap root) = `accent`, group/subgraph fill = `inlineCodeBackground`, note fill = `highlightBackground`. Multi-series colours (pie slices, xychart series, gantt sections, mindmap branches, timeline sections) are a fixed sequence of eight hues, each mixed toward `text` and nudged until it has at least 3.0 contrast against the page, the way `Palette.calloutColor` does it.
+- **R10** — The look is `beautiful-mermaid`'s own (product owner, 2026-11-26: that design is why the library was chosen). A diagram theme is that library's theme, unchanged in meaning: the inputs `bg`, `fg` and the optional `line`, `accent`, `muted`, `surface`, `border`, with every derived colour computed by the library's own mixing ratios, and its fonts, weights, stroke widths, corner radii, arrowheads, edge-label style and group headers kept as upstream draws them. The only difference is where the mixing happens: in Swift, to concrete colours (R5), instead of in CSS. A test renders the upstream sample diagrams with an upstream built-in theme and compares every colour in our SVG with the value the upstream CSS formulas give (computed independently in the test), within 1/255 per channel.
+- **R10a** — One pure function in `DownwriteCore` maps a `Palette` onto those inputs, adding no stored field to `Palette`, `ThemeDefinition` or `StoredTheme`: `bg` = `background`, `fg` = `text`, `accent` = `accent`, `muted` = `secondaryText`, `surface` = `codeBackground`, `border` = `rule`, `line` left to the library's derivation unless R11 needs it raised. Where a derived colour misses an R11 floor in some theme, it is nudged toward the better of black and white until it meets it, and not otherwise touched; for the upstream built-in themes the nudge changes nothing that already meets the floor.
+- **R10b** — Pie, gantt, mindmap and timeline are drawn in the same visual language: the same derived colours, font, weights, stroke width, corner radius and label treatment as the inherited types, so a document with a flowchart and a gantt chart reads as one design. Pie follows the styling of the upstream pie proposal (pull request 4 of `beautiful-mermaid-swift`) where it has one. Series colours (slices, sections, branches, xychart series) are the library's own series scheme if it has one (xychart); otherwise tints derived from `accent` and `fg` by the library's mixing approach, each at least 3.0 against the page. A by-eye check against the upstream gallery is part of verification.
+- **R10c** — Edge routing is part of the look. Flowchart, state, class and ER edges are drawn in upstream's style (orthogonal segments with its corner treatment, its arrowheads and label pills) even though the routes come from dagre: the adapter turns dagre's points into routes of that style. If the build's first step shows this cannot be done to an acceptable standard, the build stops and the product owner sees the pictures (see Flags).
 - **R11** — For the six built-in themes and the 300 random imported themes `VSCodeThemeTests` generates: label text on node fill, on group fill and on note fill is at least 4.5; edges against the page at least 3.0; each series colour at least 3.0 against the page; text drawn on a series colour is whichever of black or white has the higher contrast with it and reaches at least 4.5.
 - **R12** — In the editor a diagram uses the theme of the window's current palette, and is drawn again when the palette changes (built-in or imported theme, light/dark switch, `ThemeStore` reload). The card's identity includes the diagram theme, replacing the `dark` flag.
 - **R13** — The export uses the theme of the Downwrite light palette whatever the window shows. The same document exported from a dark window, a light window and an imported theme gives byte-identical HTML.
@@ -58,7 +62,7 @@ Removal and licences
 ## Out of scope
 
 - journey, gitGraph, quadrant, sankey and the other types in R4. Each is a later change.
-- Pixel or layout parity with mermaid.js. Diagrams will look different; edge routing is dagre's polylines (drawn as smoothed paths), not orthogonal routes.
+- Pixel or layout parity with mermaid.js, and node-for-node layout parity with upstream `beautiful-mermaid` (the layout engine differs). The *style* is upstream's (R10 to R10c); positions may differ.
 - Honouring `%%{init}%%` theme variables, `classDef`/`style`/`linkStyle` colours beyond what the vendored library already honours, `click` handlers, links and tooltips (never emitted: R5).
 - Icons (`fa:fa-…`, mindmap `::icon()`), images in nodes, Markdown-in-label formatting, KaTeX in labels: shown as plain text or dropped as listed in *Behaviour details*.
 - The ASCII renderers and the AppKit image renderer of the vendored library: not vendored.
@@ -73,10 +77,10 @@ The shapes are the contract; names may differ in the plan if the tests say the s
 
 ```swift
 // New target `DownwriteDiagrams`: Foundation only, builds and tests on Linux, depends on nothing.
-public struct DiagramTheme: Hashable, Sendable {          // every field a concrete sRGB colour
-    public var text, edge, edgeLabel, nodeFill, nodeBorder, emphasis, groupFill, noteFill: DiagramColor
-    public var series: [DiagramColor]                      // eight
-    public var fontFamily: String; public var fontSize: Double
+public struct DiagramTheme: Hashable, Sendable {          // beautiful-mermaid's theme inputs, concrete sRGB
+    public var bg, fg: DiagramColor
+    public var line, accent, muted, surface, border: DiagramColor?
+    public var fontFamily: String
 }
 public enum DiagramResult: Sendable, Equatable {
     case svg(String, kind: String, title: String?)
@@ -89,7 +93,7 @@ public enum NativeMermaid {
 }
 
 // DownwriteCore (depends on DownwriteDiagrams)
-extension Palette { public func diagramTheme(fontFamily: String, fontSize: Double) -> DiagramTheme }   // R10
+extension Palette { public func diagramTheme(fontFamily: String) -> DiagramTheme }   // R10a
 extension MermaidSupport { public static func unsupportedNote(kind: String) -> String }                  // one wording, editor and export
 ```
 
@@ -116,12 +120,13 @@ extension MermaidSupport { public static func unsupportedNote(kind: String) -> S
 - `mindmap`: indentation tree (spaces or tabs, deeper means child, as Mermaid resolves mixed levels); node forms `id`, `id[square]`, `id(rounded)`, `id((circle))`, `id))bang((`, `id)cloud(`, `id{{hexagon}}`; `::icon(…)` and `:::class` lines are dropped. Layout is a horizontal tree: root centred, top-level branches split left and right in source order, each branch in one series colour. Exactly one root, else a syntax error.
 - `timeline`: `title`, `section`, rows `period : event [: event…]` and continuation rows `: event`. Periods left to right on one axis, events stacked under their period, sections as coloured bands over their periods (without sections, each period takes the next series colour).
 
-**Vendored library, known edits.** Remove `import ElkSwift` (51 files) and the ELK instance file; replace `elkLayoutSync`; drop the Google Fonts `@import` and the `<style>` block in favour of presentation attributes with concrete colours; replace the Darwin/Glibc-only bits; fix what Swift 6.3 (language mode 5) and swift-corelibs-foundation reject. Each edit is listed in `VENDORED.md`. Where dagre gives no orthogonal route, edges are drawn through dagre's points with the library's existing curve smoothing.
+**Vendored library, known edits.** Remove `import ElkSwift` (51 files) and the ELK instance file; replace `elkLayoutSync`; drop the Google Fonts `@import` and the `<style>` block in favour of presentation attributes with concrete colours; replace the Darwin/Glibc-only bits; fix what Swift 6.3 (language mode 5) and swift-corelibs-foundation reject. Each edit is listed in `VENDORED.md`. Edge routes follow R10c.
 
-**Font.** The SVG names `-apple-system, "SF Pro Text", "Helvetica Neue", Arial, sans-serif` at 14 px; the card draws with the system font at the same size. The width table is built for that font with a 6 % margin, which is what makes R7 hold for fallbacks on other machines that open an exported HTML file.
+**Font.** Sizes and weights are upstream's. The family is the one deliberate difference from upstream's look: upstream loads Inter from Google Fonts, which R5 forbids (no remote resource, and a document must export the same offline), so the SVG names `-apple-system, "SF Pro Text", "Helvetica Neue", Arial, sans-serif` and the card draws with the system font. The width table is built for that font with a 6 % margin, which is what makes R7 hold for fallbacks on other machines that open an exported HTML file.
 
 ## Flags
 
+- **The font is not upstream's.** Inter cannot be fetched (R5) and bundling a font file is a new asset and licence (SIL OFL, compatible) for a small gain; the system font is used. Say if you want Inter bundled instead: it changes the width table and adds about 300 KB.
 - **Quality risk taken knowingly.** Route A was chosen without a spike. The first step of the build is therefore the proof: the vendored pipeline compiling in the new target and the six inherited types rendering every fixture through the dagre adapter, on macOS and in the Linux image. If that step shows the adapter cannot produce acceptable flowchart, class and ER layouts (overlapping nodes, edges through nodes, subgraphs that do not contain their members), the build stops there and comes back to you with pictures, before any of the four new types or the editor work is started.
 - **Regression for some documents.** A document with a journey, gitGraph, quadrant, sankey or C4 diagram draws today and will show a note after this change. `MermaidTests.testRendersEveryCommonDiagramType` covers ten types today; the plan lists which of them stop being drawn.
 - **`%%{init}%%` and per-diagram styling are dropped** where the vendored library does not already honour them. Today mermaid.js honours them.
@@ -133,8 +138,8 @@ extension MermaidSupport { public static func unsupportedNote(kind: String) -> S
 
 On a Mac with the display awake:
 
-1. `scripts/linux-test.sh` green (one test per process under a timeout if run from macOS, per CLAUDE.md), including `DownwriteDiagramsTests`: every fixture's outcome, R5's concreteness scan, R6's hostile labels through `unsafeSVG`, R8's bounds and cost ratio, R9's 2,000 mutations, the subset scan, R10/R11 over six built-in and 300 random themes, and byte-identical SVG against golden files generated on macOS (R2).
+1. `scripts/linux-test.sh` green (one test per process under a timeout if run from macOS, per CLAUDE.md), including `DownwriteDiagramsTests`: every fixture's outcome, R5's concreteness scan, R6's hostile labels through `unsafeSVG`, R8's bounds and cost ratio, R9's 2,000 mutations, the subset scan, R10 (colour parity with the upstream formulas), R10a/R11 over six built-in and 300 random themes, and byte-identical SVG against golden files generated on macOS (R2).
 2. `swift test` green: no web view for Mermaid (R14), geometry parity between card and SVG (R15), label fit by CoreText including Chinese (R7), theme switch redraws (R12), stillness while typing in a source (R17, through `recordGeometry`/`recordEdits`), error and unsupported cards (R18), export byte-identity across window themes (R13), the PDF checks (R22), and the licence guards (R24, R25).
 3. `scripts/ci-local.sh --no-e2e` green; then with e2e, step 5 and the export step pass with the native renderer, and the bundle contains the two new licence files and no `mermaid.min.js`.
-4. By eye, `dist/Downwrite.app` with a fixture document holding one diagram of each drawn type and two unsupported ones, in Downwrite light and dark, Catppuccin Latte and Mocha, Radix light and dark, and one imported VS Code theme: labels inside their boxes, no edge through a node, colours that belong to the theme; then Export as HTML and as PDF from a dark window and compare with the light one.
+4. By eye, `dist/Downwrite.app` with a fixture document holding one diagram of each drawn type and two unsupported ones, in Downwrite light and dark, Catppuccin Latte and Mocha, Radix light and dark, and one imported VS Code theme: labels inside their boxes, no edge through a node, colours that belong to the theme, and side by side with the upstream gallery pictures of the same sources the same design (R10 to R10c); then Export as HTML and as PDF from a dark window and compare with the light one.
 5. `du -sh dist/Downwrite.app` before and after, recorded in `review.md`.
