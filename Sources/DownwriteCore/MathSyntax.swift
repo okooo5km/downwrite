@@ -114,6 +114,41 @@ enum MathSyntax {
     }
 }
 
+// MARK: - Lookups
+
+extension MarkdownAnalysis {
+    /// Index into `math` of the first formula the selection touches, ends included (the rule every marker follows). The formulas are
+    /// in order and do not overlap, so this is a binary search.
+    public func mathIndex(touching selection: NSRange) -> Int? {
+        var lo = 0, hi = math.count
+        while lo < hi {                                   // the first formula that ends at or after the selection starts
+            let mid = (lo + hi) / 2
+            if NSMaxRange(math[mid].range) < selection.location { lo = mid + 1 } else { hi = mid }
+        }
+        guard lo < math.count, math[lo].range.location <= NSMaxRange(selection) else { return nil }
+        return lo
+    }
+
+    /// Index into `math` of the first formula that occupies source line `line`.
+    public func mathIndex(containingLine line: Int) -> Int? {
+        var lo = 0, hi = math.count
+        while lo < hi {                                   // the first formula that ends on or after the line
+            let mid = (lo + hi) / 2
+            if math[mid].lastLine < line { lo = mid + 1 } else { hi = mid }
+        }
+        guard lo < math.count, math[lo].firstLine <= line else { return nil }
+        return lo
+    }
+
+    /// Every formula that occupies source line `line`, in order.
+    public func math(onLine line: Int) -> ArraySlice<MathInfo> {
+        guard let first = mathIndex(containingLine: line) else { return [] }
+        var end = first + 1
+        while end < math.count, math[end].firstLine <= line { end += 1 }
+        return math[first..<end]
+    }
+}
+
 // MARK: - Finding formulas in one parse
 
 private struct Finder {
@@ -361,8 +396,8 @@ private struct Finder {
         }
     }
 
-    /// The first qualifying closer at or after a position on its line. Whether a `$` (or `$$`) closes does not depend on the opener,
-    /// so the answer only moves forward as the openers do: one cached answer keeps a line of many `$` linear.
+    /// The first `$` not preceded by a backslash (or the first such `$$`) at or after a position on its line. It does not depend on
+    /// the opener, so the answer only moves forward as the openers do: one cached answer keeps a line of many `$` linear.
     private struct Closers {
         var single = Cache()
         var double = Cache()
@@ -381,8 +416,9 @@ private struct Finder {
 
     private func isLineBreak(_ c: UInt16) -> Bool { c == 10 || c == 13 }
 
+    /// Whether the unescaped `$` at `q` may close `$…$`.
     private func closesSingle(_ q: Int) -> Bool {
-        if let before = scalar(before: q), before == "\\" || before.properties.isWhitespace { return false }
+        if let before = scalar(before: q), before.properties.isWhitespace { return false }
         if let after = scalar(at: q + 1), after == "$" || Self.isLetterOrDigit(after) { return false }
         return true
     }
@@ -395,7 +431,7 @@ private struct Finder {
         if let known = cache.answer(p) { return known }
         var q = p
         while q < end, !isLineBreak(src.units[q]) {
-            if src.units[q] == 36, double ? closesDouble(q, end: end) : closesSingle(q) {
+            if src.units[q] == 36, double ? closesDouble(q, end: end) : src.units[q - 1] != 92 {
                 cache = Closers.Cache(from: p, at: q, stop: q)
                 return q
             }
@@ -407,8 +443,9 @@ private struct Finder {
 
     /// The formula opening at the `$` at `p`, if any. `$$` is tried first (R2: non-blank content, no line break, closed by the first
     /// `$$` not preceded by a backslash); otherwise R1 on scalars: the opener is not preceded by `\`, `$`, a letter or a digit and
-    /// not followed by whitespace or `$`; the first closer not preceded by whitespace or `\` and not followed by `$`, a letter or a
-    /// digit ends it.
+    /// not followed by whitespace or `$`; it ends at the next `$` not preceded by `\`, which must not be preceded by whitespace
+    /// nor followed by `$`, a letter or a digit. A formula holds no unescaped `$`, so `$5 or $x$` is a price and a formula, as before.
+    /// (R1 says "the first closing `$` that qualifies"; read that way `$5 or $x$` would be one formula, `5 or $x`.)
     private func formula(at p: Int, end: Int, closers: inout Closers) -> MathInfo? {
         let u = src.units
         let before = scalar(before: p)
@@ -419,7 +456,7 @@ private struct Finder {
         }
         if let before, before == "$" || Self.isLetterOrDigit(before) { return nil }
         guard p + 1 < end, let after = scalar(at: p + 1), !after.properties.isWhitespace, after != "$" else { return nil }
-        guard let q = firstCloser(from: p + 1, end: end, cache: &closers.single, double: false), q > p + 1 else { return nil }
+        guard let q = firstCloser(from: p + 1, end: end, cache: &closers.single, double: false), q > p + 1, closesSingle(q) else { return nil }
         return inline(.inline, range: NSRange(location: p, length: q + 1 - p), content: NSRange(location: p + 1, length: q - p - 1))
     }
 

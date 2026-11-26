@@ -328,6 +328,7 @@ final class DiagramOverlay {
     /// different one (theme, font) renders them again.
     func sync(blocks: [PreviewBlock], dark: Bool, style: HTMLPageStyle) {
         guard let tv = textView else { return }
+        let blocks = blocks.filter { if case .math = $0.kind { return false } else { return true } }   // drawn by the math overlay
         // Cards are filed under their block's first line, which moves whenever a line is typed above them. A card whose block
         // has the same content at another line moves with it instead of being thrown away and rendered again.
         let keep = Set(blocks.map(\.firstLine))
@@ -429,6 +430,8 @@ final class DiagramOverlay {
                 } else {
                     e.view.showError("Image not found — " + source, palette: self.palette)
                 }
+            case .math:
+                return
             case .html(let source):
                 if !firstRender { try? await Task.sleep(nanoseconds: Self.htmlDebounce) }      // typing in the block
                 guard !Task.isCancelled, let self, let style, self.entries[key]?.kind == kind, self.entries[key]?.style == style else { return }

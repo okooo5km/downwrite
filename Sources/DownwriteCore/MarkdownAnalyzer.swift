@@ -4,8 +4,8 @@ import Markdown
 /// Turns Markdown text into a `MarkdownAnalysis`.
 ///
 /// CommonMark + GFM structure (tables, strikethrough, task lists, autolinks) comes from swift-markdown (cmark-gfm).
-/// Extensions cmark does not know — `==highlight==`, `[^footnotes]`, `$math$`, YAML front matter and
-/// Mermaid fences — are handled here.
+/// Extensions cmark does not know — `==highlight==`, `[^footnotes]`, YAML front matter and Mermaid fences — are handled
+/// here; what is math (`$…$`, `$$…$$`, ```` ```math ````) is decided by `MathSyntax` before the walk.
 public enum MarkdownAnalyzer {
     public static func analyze(_ text: String) -> MarkdownAnalysis {
         var b = Builder(text)
@@ -43,10 +43,13 @@ public enum MarkdownAnalyzer {
             .map { Marker(range: moved($0.range), reveal: moved($0.reveal), flags: $0.flags) }
         let links = whole.links.filter { inside($0.range) }
             .map { LinkSpan(range: moved($0.range), textRange: moved($0.textRange), destination: $0.destination) }
+        let math = whole.math.filter { inside($0.range) }.map {
+            MathInfo(kind: $0.kind, range: moved($0.range), sourceRange: moved($0.sourceRange), source: $0.source, firstLine: 0, lastLine: 0)
+        }
         let line = LineStyle(range: NSRange(location: 0, length: units.count), contentEnd: units.count)
         return MarkdownAnalysis(length: units.count, spans: spans, markers: markers, lines: [line], links: links, images: [],
                                 taskBoxes: [], mermaid: [], tables: [], headings: [], imageBlocks: [], htmlBlocks: [], codeBlocks: [],
-                                callouts: [], foldRegions: [])
+                                callouts: [], foldRegions: [], math: math)
     }
 }
 
@@ -72,6 +75,8 @@ private struct Builder {
     var htmlBlocks: [RawHTMLBlock] = []
     var codeBlocks: [CodeBlockInfo] = []
     var callouts: [CalloutInfo] = []
+    /// Every formula `MathSyntax` found, in document order.
+    var math: [MathInfo] = []
     /// Top-level headings in document order, with every line each one occupies (`finish` turns them into fold regions).
     var foldHeadings: [(level: Int, lines: ClosedRange<Int>)] = []
     /// List items with content after their first paragraph: the header lines (the paragraph) and the item's last line.
@@ -97,12 +102,26 @@ private struct Builder {
 
     mutating func run() {
         let masked = maskFrontMatter()
-        let parsed = TableTails.parse(masked)
-        if !parsed.inserted.isEmpty {
-            tails = parsed
-            parsedSrc = SourceText(parsed.text)
+        // The formulas' content is masked in what cmark parsed (R6), and U+E005 is three UTF-8 bytes for one UTF-16 unit, so cmark's
+        // columns are read against the parsed text whenever anything was masked or inserted.
+        let parsed = MathSyntax.parse(masked)
+        if parsed.isMasked {
+            tails = parsed.tails
+            parsedSrc = SourceText(parsed.tails.text)
         }
-        for child in parsed.document.children { walk(child, Context()) }
+        math = parsed.formulas
+        // A `$$` block's lines were parsed as pseudo-headings around an inert paragraph: never walked, so they are no heading, fold
+        // region, contents row or heading id.
+        var blockLine: [Bool] = []
+        for f in math where f.kind == MathInfo.Kind.block(fenced: false) {
+            if blockLine.isEmpty { blockLine = [Bool](repeating: false, count: src.lineCount) }
+            for l in f.firstLine...f.lastLine { blockLine[l] = true }
+        }
+        for child in parsed.tails.document.children {
+            if !blockLine.isEmpty, let r = range(of: child), blockLine[src.lineIndex(containing: r.location)] { continue }
+            walk(child, Context())
+        }
+        for f in math where f.kind != MathInfo.Kind.block(fenced: true) { addSpan(f.range, .math) }
     }
 
     func finish() -> MarkdownAnalysis {
@@ -121,7 +140,7 @@ private struct Builder {
         return MarkdownAnalysis(
             length: src.length, spans: spans, markers: markers, lines: lines, links: links, images: images,
             taskBoxes: taskBoxes, mermaid: mermaid, tables: tables, headings: withPlainTitles(headings), imageBlocks: blocks,
-            htmlBlocks: htmlBlocks, codeBlocks: codeBlocks, callouts: callouts, foldRegions: cellMode ? [] : foldRegions()
+            htmlBlocks: htmlBlocks, codeBlocks: codeBlocks, callouts: callouts, foldRegions: cellMode ? [] : foldRegions(), math: math
         )
     }
 
@@ -185,6 +204,7 @@ private struct Builder {
             var sawHeadingMarker = false
             while i < sorted.count, sorted[i].range.location < end {
                 let m = sorted[i].range
+                if sorted[i].flags.contains(.math) { i += 1; continue }      // a formula's source stays in the title (as specified)
                 if sorted[i].flags.contains(.headingMarker) { sawHeadingMarker = true }
                 if m.location > p { visible += src.units[p..<m.location] }
                 p = max(p, min(NSMaxRange(m), end))
@@ -745,13 +765,25 @@ private struct Builder {
         inline(l, &protected, parent: nil)
     }
 
-    // MARK: Extensions (highlight, footnotes, math)
+    // MARK: Extensions (highlight, footnotes)
 
     private static let footnoteRE = try! NSRegularExpression(pattern: "\\[\\^[^\\]\\s]+\\]:?")
-    private static let mathInlineRE = try! NSRegularExpression(pattern: "(?<![\\\\$])\\$(?![\\s$])([^$\\n]+?)(?<![\\s\\\\])\\$(?![\\d$])")
-    private static let mathBlockRE = try! NSRegularExpression(pattern: "\\$\\$(.+?)\\$\\$", options: [.dotMatchesLineSeparators])
 
-    private mutating func extensions(in container: NSRange, protected: [NSRange]) {
+    /// The formulas that overlap `r` (math is found by `MathSyntax`, before the walk).
+    private func formulas(overlapping r: NSRange) -> ArraySlice<MathInfo> {
+        var lo = 0, hi = math.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if NSMaxRange(math[mid].range) <= r.location { lo = mid + 1 } else { hi = mid }
+        }
+        var end = lo
+        while end < math.count, math[end].range.location < NSMaxRange(r) { end += 1 }
+        return math[lo..<end]
+    }
+
+    private mutating func extensions(in container: NSRange, protected given: [NSRange]) {
+        // Nothing inside a formula is highlight, a footnote or a bare URL, and a bare URL that runs into one is not linked.
+        let protected = given + formulas(overlapping: container).map(\.range)
         var units = Array(src.units[container.location..<NSMaxRange(container)])
         for p in protected {
             let a = max(container.location, p.location), b = min(NSMaxRange(container), NSMaxRange(p))
@@ -777,7 +809,5 @@ private struct Builder {
             links.append(LinkSpan(range: r, textRange: r, destination: InlineExtensions.destination(forBareURL: text)))
         }
         for m in Self.footnoteRE.matches(in: s, range: whole) { addSpan(shift(m.range), .footnote) }
-        for m in Self.mathBlockRE.matches(in: s, range: whole) { addSpan(shift(m.range), .math) }
-        for m in Self.mathInlineRE.matches(in: s, range: whole) { addSpan(shift(m.range), .math) }
     }
 }

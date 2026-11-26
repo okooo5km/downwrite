@@ -149,6 +149,8 @@ public struct PreviewBlock: Equatable, Sendable {
         case mermaid(source: String)
         case image(source: String, alt: String)
         case html(source: String)
+        /// A display block (`$$` lines or a `math` fence): the formula, as `MathInfo.source`.
+        case math(source: String)
     }
     public var kind: Kind
     public var firstLine: Int
@@ -280,8 +282,10 @@ public struct MarkdownAnalysis: Sendable {
     public let callouts: [CalloutInfo]
     /// Everything that can fold, in document order (ascending `anchor`, which is unique).
     public let foldRegions: [FoldRegion]
+    /// Every formula (`MathSyntax`), in document order. Their ranges never overlap.
+    public internal(set) var math: [MathInfo] = []
 
-    /// Mermaid diagrams, standalone images and HTML blocks in document order.
+    /// Mermaid diagrams, standalone images, HTML blocks and display math in document order.
     public var previewBlocks: [PreviewBlock] {
         var out: [PreviewBlock] = mermaid.map {
             PreviewBlock(kind: .mermaid(source: $0.source), firstLine: $0.firstLine, lastLine: $0.lastLine, reveal: $0.range)
@@ -291,6 +295,9 @@ public struct MarkdownAnalysis: Sendable {
         }
         out += htmlBlocks.map {
             PreviewBlock(kind: .html(source: $0.source), firstLine: $0.firstLine, lastLine: $0.lastLine, reveal: $0.range)
+        }
+        out += math.filter(\.isBlock).map {
+            PreviewBlock(kind: .math(source: $0.source), firstLine: $0.firstLine, lastLine: $0.lastLine, reveal: $0.range)
         }
         return out.sorted { $0.firstLine < $1.firstLine }
     }

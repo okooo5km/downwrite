@@ -440,15 +440,13 @@ final class MathSyntaxTests: XCTestCase {
                 } else if let b = scalar(u, p - 1).map({ $0 == "$" || letterOrDigit($0) }), b {
                     // not an opener
                 } else if let a = scalar(u, p + 1), !a.properties.isWhitespace, a != "$" {
+                    // The formula ends at the next `$` not preceded by `\`, if that one may close it.
                     var q = p + 1
-                    while q < u.count, !breaks(u[q]) {
-                        if u[q] == 36, let b = scalar(u, q - 1), !b.properties.isWhitespace, b != "\\" {
-                            let after = scalar(u, q + 1)
-                            if !(after == "$" || letterOrDigit(after)) { break }
-                        }
-                        q += 1
+                    while q < u.count, !breaks(u[q]), !(u[q] == 36 && u[q - 1] != 92) { q += 1 }
+                    if q < u.count, u[q] == 36, let b = scalar(u, q - 1), !b.properties.isWhitespace,
+                       !(scalar(u, q + 1) == "$" || letterOrDigit(scalar(u, q + 1))) {
+                        found = (q + 1, Formula(.inline, String(decoding: u[(p + 1)..<q], as: UTF16.self)))
                     }
-                    if q < u.count, u[q] == 36 { found = (q + 1, Formula(.inline, String(decoding: u[(p + 1)..<q], as: UTF16.self))) }
                 }
                 if let f = found, !(p..<f.end).contains(where: { code[$0] }) {
                     out.append((p, f.formula))
@@ -521,5 +519,136 @@ final class MathSyntaxTests: XCTestCase {
         XCTAssertNil(MathLimits.check(String(repeating: "\\{", count: 100)), "escaped braces are delimiters")
         XCTAssertNil(MathLimits.check(String(repeating: "{x}", count: 1_000)))
         XCTAssertNil(MathLimits.check("\\leftarrow \\rightarrow \\beginning"), "only the whole command word counts")
+    }
+
+    // MARK: The analyzer (step 3)
+
+    func testTheAnalysisRecordsTheFormulasWithLookupsAndPreviewBlocks() {
+        let s = "Inline $a$ and $b$ here.\n\n$$\nx^2\n$$\n\n```math\ny\n```\n\ntext $$z$$ end\n"
+        let a = MarkdownAnalyzer.analyze(s)
+        XCTAssertEqual(a.math, MathSyntax.parse(s).formulas)
+        XCTAssertEqual(a.math.map(Formula.init), [
+            Formula(.inline, "a"), Formula(.inline, "b"), Formula(.block(fenced: false), "x^2"),
+            Formula(.block(fenced: true), "y"), Formula(.inlineDisplay, "z"),
+        ])
+        let ns = NSString(string: s)
+        // `.math` spans: every formula but the fence, which stays a code block (with its copy record).
+        XCTAssertEqual(a.spans.filter { $0.flags.contains(.math) }.map { ns.substring(with: $0.range) },
+                       ["$a$", "$b$", "$$\nx^2\n$$", "$$z$$"])
+        XCTAssertEqual(a.codeBlocks.map(\.text), ["y"])
+        // Display blocks are preview blocks revealed by their whole range.
+        let math = a.previewBlocks.filter { if case .math = $0.kind { return true } else { return false } }
+        XCTAssertEqual(math.map(\.kind), [.math(source: "x^2"), .math(source: "y")])
+        XCTAssertEqual(math.map(\.reveal), [a.math[2].range, a.math[3].range])
+        XCTAssertEqual(math.map(\.firstLine), [2, 6])
+        XCTAssertEqual(math.map(\.lastLine), [4, 8])
+        // `$$` block lines stay body lines.
+        XCTAssertEqual((2...4).map { a.lines[$0].kind }, [.body, .body, .body])
+
+        // Lookups: inclusive of both ends, by line, all on one line.
+        let first = a.math[0].range
+        XCTAssertEqual(a.mathIndex(touching: NSRange(location: first.location, length: 0)), 0)
+        XCTAssertEqual(a.mathIndex(touching: NSRange(location: NSMaxRange(first), length: 0)), 0)
+        XCTAssertNil(a.mathIndex(touching: NSRange(location: NSMaxRange(first) + 1, length: 0)))
+        XCTAssertEqual(a.mathIndex(touching: NSRange(location: 0, length: s.utf16.count)), 0)
+        XCTAssertEqual(a.mathIndex(containingLine: 0), 0)
+        XCTAssertEqual(a.math(onLine: 0).map(\.source), ["a", "b"])
+        XCTAssertNil(a.mathIndex(containingLine: 1))
+        XCTAssertEqual(a.mathIndex(containingLine: 3), 2)
+        XCTAssertEqual(a.mathIndex(containingLine: 7), 3)
+        XCTAssertEqual(a.math(onLine: 10).map(\.source), ["z"])
+        XCTAssertTrue(a.math(onLine: 11).isEmpty)
+    }
+
+    /// R6 in the analysis: no emphasis inside a formula, emphasis around one.
+    func testSubscriptsInAFormulaAreNotItalic() {
+        let s = "$a_i b_i$ and $c*d*e$\n"
+        let a = MarkdownAnalyzer.analyze(s)
+        XCTAssertFalse(a.spans.contains { $0.flags.contains(.italic) || $0.flags.contains(.bold) })
+        XCTAssertTrue(a.markers.isEmpty, "\(a.markers)")
+        let around = "*a $x*y$ b*\n"
+        let b = MarkdownAnalyzer.analyze(around)
+        XCTAssertEqual(b.spans.filter { $0.flags.contains(.italic) }.map(\.range), [NSRange(location: 0, length: 11)])
+        XCTAssertEqual(b.math.map(\.source), ["x*y"])
+    }
+
+    /// The pseudo-headings a `$$` block is parsed as are never headings, fold regions, contents rows or heading ids; a heading
+    /// with a formula keeps its source in the contents.
+    func testBlocksAreNoHeadingsAndTitlesKeepTheSource() {
+        let s = "# Title\n\nText.\n$$\nx\n$$\n---\n\n## Euler $e^{i\\pi}$\n\nmore\n"
+        let a = MarkdownAnalyzer.analyze(s)
+        XCTAssertEqual(a.headings.map(\.title), ["Title", "Euler $e^{i\\pi}$"])
+        XCTAssertEqual(a.headings.map(\.plainTitle), ["Title", "Euler $e^{i\\pi}$"])
+        XCTAssertEqual(TableOfContents(headings: a.headings).rows.map(\.title), ["Title", "Euler $e^{i\\pi}$"])
+        XCTAssertEqual(a.foldRegions.map(\.anchor), [0, NSString(string: s).range(of: "## Euler").location])
+        XCTAssertEqual(a.lines[6].kind, .hr, "a `---` under a block is a rule")
+        XCTAssertEqual(a.math.map(Formula.init), [Formula(.block(fenced: false), "x"), Formula(.inline, "e^{i\\pi}")])
+    }
+
+    /// Formulas in table cells are recorded (the grid shows their source) with the cell's `\|` read as `|`; a cell analysed on its own
+    /// finds them in its own coordinates.
+    func testFormulasInTables() {
+        let s = "| h |\n| - |\n| $a\\|b$ |\n"
+        let a = MarkdownAnalyzer.analyze(s)
+        XCTAssertEqual(a.math.map(Formula.init), [Formula(.inline, "a|b")])
+        XCTAssertEqual(a.math.first?.range, NSString(string: s).range(of: "$a\\|b$"))
+        XCTAssertEqual(a.lines[2].kind, .tableRow)
+        XCTAssertTrue(a.spans.contains { $0.flags.contains(.math) && $0.range == a.math[0].range })
+
+        let cell = MarkdownAnalyzer.analyzeTableCell("x $y_1$ and $$z$$")
+        XCTAssertEqual(cell.math.map(Formula.init), [Formula(.inline, "y_1"), Formula(.inlineDisplay, "z")])
+        XCTAssertEqual(cell.math.map(\.range), [NSRange(location: 2, length: 5), NSRange(location: 12, length: 5)])
+        XCTAssertFalse(cell.spans.contains { $0.flags.contains(.italic) })
+    }
+
+    /// Highlight, footnotes and bare URLs do not reach into a formula; a URL that runs into one is not linked.
+    func testExtensionsDoNotReachIntoFormulas() {
+        let s = "==a $x$ b== and $==y==$ and $[^1]$ and see https://e.com/$x$ here\n"
+        let a = MarkdownAnalyzer.analyze(s)
+        let ns = NSString(string: s)
+        XCTAssertEqual(a.spans.filter { $0.flags.contains(.highlight) }.map { ns.substring(with: $0.range) }, ["==a $x$ b=="])
+        XCTAssertFalse(a.spans.contains { $0.flags.contains(.footnote) })
+        XCTAssertTrue(a.links.isEmpty, "\(a.links)")
+        XCTAssertEqual(a.math.map(\.source), ["x", "==y==", "[^1]", "x"])
+    }
+
+    func testTheWholeFixtureThroughTheAnalyzer() throws {
+        let text = try Self.fixture()
+        let a = MarkdownAnalyzer.analyze(text)
+        XCTAssertEqual(a.math.map(Formula.init), try Self.rows().flatMap(\.formulas))
+        XCTAssertEqual(a.headings.filter { $0.level == 2 }.count, try Self.rows().count, "no block became a heading")
+        XCTAssertEqual(a.headings.filter { $0.level != 2 }.map(\.title), ["Math corpus", "Heading $x^2$"])
+    }
+
+    // MARK: Cost (R20)
+
+    private func cpuSeconds<T>(_ body: () throws -> T) rethrows -> (value: T, seconds: Double) {
+        func now() -> Double {
+            var ts = timespec()
+            clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts)
+            return Double(ts.tv_sec) + Double(ts.tv_nsec) / 1_000_000_000
+        }
+        let start = now()
+        let value = try body()
+        return (value, now() - start)
+    }
+
+    /// A document with 1,000 formulas costs a bounded multiple of the same text with each `$` replaced by `¤` (no math): two parses
+    /// plus the scans. Measured on an M-series Mac in a debug build: 2.2 to 2.3× (M14, always `maxPasses`: 4.15×, which fails).
+    func testAnalysingADocumentFullOfMathCostsABoundedMultipleOfPlainText() {
+        var math = ""
+        for i in 0..<200 {
+            math += "Paragraph \(i) with $x_{\(i)}^2$, **bold**, $\\frac{a}{b}$ and *it* $y$ and `code` $z_i$.\n\n"
+            math += "$$\n\\sum_{k=1}^{\(i)} k\n$$\n\n"
+        }
+        let plain = String(math.map { $0 == "$" ? "¤" : $0 })
+        XCTAssertEqual(MarkdownAnalyzer.analyze(math).math.count, 1_000)
+        XCTAssertTrue(MarkdownAnalyzer.analyze(plain).math.isEmpty)
+        let base = min(cpuSeconds { MarkdownAnalyzer.analyze(plain) }.seconds, cpuSeconds { MarkdownAnalyzer.analyze(plain) }.seconds)
+        let cost = min(cpuSeconds { MarkdownAnalyzer.analyze(math) }.seconds, cpuSeconds { MarkdownAnalyzer.analyze(math) }.seconds)
+        let ratio = cost / max(base, 0.0005)
+        let timing = String(format: "analyze math=%.3fs plain=%.3fs ratio=%.2f", cost, base, ratio)
+        print("TIMING: \(timing)")
+        XCTAssertLessThanOrEqual(ratio, 3, timing)
     }
 }

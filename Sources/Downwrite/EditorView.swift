@@ -364,7 +364,10 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     /// Blocks whose source is hidden behind a card or grid: Mermaid/image previews while the caret is outside, and
     /// every grid table except the one being edited as Markdown. Keyed by first line.
     func collapsedBlocks(selection: NSRange) -> Set<Int> {
-        var set = Set(analysis.previewBlocks.filter { !MarkdownAnalysis.isRevealed($0.reveal, by: selection) }.map(\.firstLine))
+        var set = Set(analysis.previewBlocks.filter { block in
+            if case .math = block.kind { return false }       // no math card is drawn yet: the source stays shown
+            return !MarkdownAnalysis.isRevealed(block.reveal, by: selection)
+        }.map(\.firstLine))
         for t in analysis.tables where t.isGrid && t.firstLine != sourceTableFirstLine { set.insert(t.firstLine) }
         return set
     }

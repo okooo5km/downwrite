@@ -239,9 +239,17 @@ $\frac{1}{$
 
 $\foo$
 
-## dollars-touching inline "x$$y"
+## dollars-touching text
 
 $x$$y$
+
+## price-before-formula inline "x^2"
+
+costs $5 or $x^2$ here
+
+## escaped-dollar-inside inline "a\$b"
+
+$a\$b$
 
 ## escaped-backslash text
 
