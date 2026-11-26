@@ -135,9 +135,26 @@ local change is marked with a `// DW:` comment in the file; `grep -rn "// DW:" .
     `_brTagsToNewlines` now give line breaks for `<br>` variants and `\n` in every label, and a multi-line message
     label grows upward from where a one-line label sits.
 
-## Pending (later steps of the plan)
-
-- Parser quirks pinned by fixtures later (D10): statements are split on `;` as well as newlines, the whole source is
-  XML-entity-decoded before parsing, and a node's label is taken from its first mention.
-- ER parser: `_parseCardinality` compares the sorted marker characters and accepts `o{`/`{o` but not `}o`, so a
-  relationship written `}o--…` is dropped silently (found in step 3; `er-three.mmd` uses `}|..o|` meanwhile).
+13. **Entry point, bounds and parser fixes (plan D10, step 5).**
+    - `src_index.swift`: `renderMermaidSVG(_:theme:_:checkSize:)` hands a `DWModelSize` (nodes and subgraphs or
+      classes, entities, actors, data points; edges, relationships, messages) to `checkSize` after parsing and before
+      layout, which `NativeMermaid` (Sources/DownwriteDiagrams/NativeMermaid.swift) uses for spec R8's bounds.
+    - `src_parser.swift`: a flowchart node's bracketed definition sets its label and shape wherever it appears (the
+      last one wins, as in Mermaid; the node keeps its first position). Upstream kept the first mention's, so
+      `A --> B` before `B[Label]` drew "B" (`_registerNode(…, isDefinition:)`).
+    - `src_er_parser.swift`: `_parseCardinality` accepts `}o` (sorted `o}`), which upstream dropped with its whole
+      relationship.
+    - `src_sequence_parser.swift` / `src_sequence_layout.swift`: `activate X` / `deactivate X` lines
+      (`SequenceDiagram.activationEvents`) work like the `+` / `-` suffixes at the message they follow.
+    - `src_xychart_parser.swift`: the category list's `]` is searched after its `[` (a `]` before it trapped: the one
+      trap the step-5 mutation run found, `Tests/Fixtures/diagrams/regressions/mutation-1897-xychart.mmd`); data values
+      and axis bounds must be finite (`nan`, `inf`, `1e400` are dropped).
+    - `src_xychart_renderer.swift`: no dot grid when a gap is not a usable step (two ticks at one place made it 0 and
+      the loop never ended) or the grid would have more than 4,000 dots.
+    - Kept as upstream behaves, each pinned by a fixture: statements are split on `;` as well as line breaks
+      (`flowchart-semicolons.mmd`), and the whole source is XML-entity-decoded before parsing, the decoded text then
+      drawn as literal text (`flowchart-entities.mmd`).
+    - Reviewed for traps from malformed input: the three force unwraps left in `src_parser.swift` (each after a
+      `?.isEmpty == false` test), every `Int(…)` of a computed `Double` (the xychart grid gap above; the colour and tick
+      conversions are bounded) and the index lookups the mutation run reaches (no further trap in 2,000 fixed-seed and
+      12,000 exploratory sources).

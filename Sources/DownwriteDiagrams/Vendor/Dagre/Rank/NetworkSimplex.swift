@@ -54,29 +54,29 @@ enum NetworkSimplex {
         var visited = Set<String>()
         var counter = 1
 
-        func dfs(_ v: String, parent: String?) -> Int {
-            guard let label = t.node(v) else { return counter }
-
-            let low = counter
+        // DW: an explicit stack instead of recursion (plan D11; upstream recursed once per node of the longest path,
+        // a stack overflow on a 512 KB thread for R8's 500-node chain in a debug build). Nodes are entered and left in
+        // upstream's order, with each neighbour list read and each condition tested when upstream's did.
+        var frames: [(label: FeasibleTree.TreeNodeLabel, v: String, parent: String?, low: Int, neighbors: [String], next: Int)] = []
+        func enter(_ v: String, parent: String?) {
+            guard let label = t.node(v) else { return }
             visited.insert(v)
-
-            if let neighbors = t.neighbors(v) {
-                for w in neighbors {
-                    if !visited.contains(w) {
-                        counter = dfs(w, parent: v)
-                    }
-                }
-            }
-
-            label.low = low
-            label.lim = counter
-            counter += 1
-            label.parent = parent
-
-            return counter
+            frames.append((label, v, parent, counter, t.neighbors(v) ?? [], 0))
         }
-
-        _ = dfs(start, parent: nil)
+        enter(start, parent: nil)
+        while let top = frames.indices.last {
+            if frames[top].next < frames[top].neighbors.count {
+                let w = frames[top].neighbors[frames[top].next]
+                frames[top].next += 1
+                if !visited.contains(w) { enter(w, parent: frames[top].v) }
+            } else {
+                let done = frames.removeLast()
+                done.label.low = done.low
+                done.label.lim = counter
+                counter += 1
+                done.label.parent = done.parent
+            }
+        }
     }
 
     // MARK: - Cut Values
@@ -299,19 +299,24 @@ enum NetworkSimplex {
 
         guard let start = t.nodes().first else { return result }
 
-        func dfs(_ v: String) {
+        // DW: an explicit stack instead of recursion (plan D11; upstream recursed once per node of the longest path,
+        // a stack overflow on a 512 KB thread for R8's 500-node chain in a debug build). Nodes are entered and left in
+        // upstream's order, with each neighbour list read and each condition tested when upstream's did.
+        var frames: [(v: String, neighbors: [String], next: Int)] = []
+        func enter(_ v: String) {
             visited.insert(v)
-
-            if let neighbors = t.neighbors(v) {
-                for w in neighbors where !visited.contains(w) {
-                    dfs(w)
-                }
-            }
-
-            result.append(v)
+            frames.append((v, t.neighbors(v) ?? [], 0))
         }
-
-        dfs(start)
+        enter(start)
+        while let top = frames.indices.last {
+            if frames[top].next < frames[top].neighbors.count {
+                let w = frames[top].neighbors[frames[top].next]
+                frames[top].next += 1
+                if !visited.contains(w) { enter(w) }
+            } else {
+                result.append(frames.removeLast().v)
+            }
+        }
         return result
     }
 
@@ -320,18 +325,25 @@ enum NetworkSimplex {
         var result: [String] = []
         var visited = Set<String>()
 
-        func dfs(_ v: String) {
+        // DW: an explicit stack instead of recursion (plan D11; upstream recursed once per node of the longest path,
+        // a stack overflow on a 512 KB thread for R8's 500-node chain in a debug build). Nodes are entered and left in
+        // upstream's order, with each neighbour list read and each condition tested when upstream's did.
+        var frames: [(neighbors: [String], next: Int)] = []
+        func enter(_ v: String) {
             visited.insert(v)
             result.append(v)
-
-            if let neighbors = t.neighbors(v) {
-                for w in neighbors where !visited.contains(w) {
-                    dfs(w)
-                }
+            frames.append((t.neighbors(v) ?? [], 0))
+        }
+        enter(root)
+        while let top = frames.indices.last {
+            if frames[top].next < frames[top].neighbors.count {
+                let w = frames[top].neighbors[frames[top].next]
+                frames[top].next += 1
+                if !visited.contains(w) { enter(w) }
+            } else {
+                frames.removeLast()
             }
         }
-
-        dfs(root)
         return result
     }
 }

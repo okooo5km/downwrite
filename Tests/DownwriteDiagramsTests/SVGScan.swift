@@ -26,9 +26,13 @@ enum DiagramFixtures {
         return f
     }
 
-    /// The SVG of a source, as the module's writers produce it.
+    /// The SVG of a source through the module's entry point; anything but a picture throws.
     static func svg(_ source: String, _ theme: DiagramTheme = .zincLight) throws -> String {
-        try renderMermaidSVG(source, theme: theme)
+        switch NativeMermaid.render(source, theme: theme) {
+        case .svg(let svg, _, _): return svg
+        case let other:
+            throw NSError(domain: "DiagramFixtures", code: 2, userInfo: [NSLocalizedDescriptionKey: "not a picture: \(other)"])
+        }
     }
 }
 

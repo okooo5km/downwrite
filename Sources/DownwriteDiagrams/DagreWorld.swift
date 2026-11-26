@@ -640,22 +640,39 @@ private final class DLWorld {
     // MARK: Rules shared by the jog search and the final check
 
     /// Cost of a segment of draft `d`: ≥ 10_000 when it breaks a rule.
-    func segmentCost(_ a: DLPoint, _ b: DLPoint, draft d: Int, isFirst: Bool, isLast: Bool) -> Double {
+    /// The leaves, labels, extra obstacles and containers that can touch any segment inside `region` (step 5): a
+    /// segment's cost only counts things whose box meets the segment's own box, which lies inside the region, so
+    /// leaving out the rest gives the same cost, in the same order of additions.
+    struct CostScope { var leaves: [Int]; var labels: [Int]; var obstacles: [Int]; var clusters: [Int] }
+
+    func costScope(_ region: DLRect) -> CostScope {
+        CostScope(
+            leaves: leafBox.indices.filter { leafBox[$0].intersects(region) },
+            labels: edges.indices.filter { labelRect($0)?.intersects(region) ?? false },
+            obstacles: extraObstacles.indices.filter { extraObstacles[$0].0.intersects(region) },
+            clusters: clIDs.indices.filter { clBox[$0].w > 0 && clBox[$0].inset(-4).intersects(region) })
+    }
+
+    func segmentCost(_ a: DLPoint, _ b: DLPoint, draft d: Int, isFirst: Bool, isLast: Bool, scope: CostScope? = nil) -> Double {
         let draft = drafts[d]
         let e = draft.edge
         var cost = 0.0
         let lo = DLRect(x: min(a.x, b.x) - 4, y: min(a.y, b.y) - 4, w: abs(a.x - b.x) + 8, h: abs(a.y - b.y) + 8)
-        for (i, box) in leafBox.enumerated() where box.intersects(lo) {
+        for i in scope?.leaves ?? Array(leafBox.indices) where leafBox[i].intersects(lo) {
+            let box = leafBox[i]
             if isFirst, draft.upper == .leaf(i) { continue }
             if isLast, draft.lower == .leaf(i) { continue }
             if box.inset(-3).crossedBy(a, b) { cost += 10_000 }
         }
-        for o in edges.indices where o != e {
+        for o in scope?.labels ?? Array(edges.indices) where o != e {
             if let r = labelRect(o), r.intersects(lo), r.inset(-3).crossedBy(a, b) { cost += 10_000 }
         }
-        for (rect, owner) in extraObstacles where owner != e && rect.intersects(lo) && rect.crossedBy(a, b) { cost += 10_000 }
+        for k in scope?.obstacles ?? Array(extraObstacles.indices) {
+            let (rect, owner) = extraObstacles[k]
+            if owner != e && rect.intersects(lo) && rect.crossedBy(a, b) { cost += 10_000 }
+        }
         let horizontal = abs(a.y - b.y) < 0.01
-        for c in clIDs.indices where clBox[c].w > 0 && clBox[c].inset(-4).intersects(lo) {
+        for c in scope?.clusters ?? Array(clIDs.indices) where clBox[c].w > 0 && clBox[c].inset(-4).intersects(lo) {
             let related = edgeRelated(e, c)
             let enters = edgeEntersCluster(e, c)
             if !related {
@@ -748,32 +765,44 @@ private final class DLWorld {
         let x1 = min(xa, xb), x2 = max(xa, xb)
         let nearH = placedH.filter { $0.owner != d && min(max($0.x1, $0.x2), x2) - max(min($0.x1, $0.x2), x1) > -6 }
         let nearV = placedV.filter { $0.owner != d }
+        // Only the verticals the two tests below can count (step 5: filtering per height made a graph at R8's bound
+        // spend most of its time here); the tests themselves are unchanged.
+        let crossingV = nearV.filter { $0.x > x1 + 0.5 && $0.x < x2 - 0.5 }
+        let besideV = nearV.filter { abs($0.x - xa) < 3 || abs($0.x - xb) < 3 }
         let isFirst = first == 0, isLast = last == n - 1
         var best = JogChoice(gap: k, y: 0, cost: .infinity, lo: 0, hi: 0, first: first, last: last)
         let m = 6.0
+        // Every segment tried below lies between the two columns and between the run's ends and the gaps' heights.
+        var yLo = min(a.y, b.y), yHi = max(a.y, b.y)
+        for g in first..<last { let (l, h) = jogRange(d, g); yLo = min(yLo, l, h); yHi = max(yHi, l, h) }
+        let scope = costScope(DLRect(x: x1 - 4, y: yLo - 4, w: x2 - x1 + 8, h: yHi - yLo + 8))
         for g in first..<last {
             let (lo, hi) = jogRange(d, g)
             var candidates: [Double] = []
             if hi - lo >= 2 * m {
+                // Every point of the gap, or 160 evenly spaced heights in a tall one (step 5: inserted room made gaps
+                // grow with the number of edges through them, and each height costs a scan of every placed segment,
+                // so 40 parallel edges took 10 s).
+                let step = max(1, (hi - lo - 2 * m) / 160)
                 var y = lo + m
-                while y <= hi - m + 0.001 { candidates.append(y); y += 1 }
+                while y <= hi - m + 0.001 { candidates.append(y); y += step }
             }
             candidates.append((lo + hi) / 2)
             let pref = (lo + hi) / 2
             for y in candidates {
                 let p1 = DLPoint(x: xa, y: y), p2 = DLPoint(x: xb, y: y)
                 var cost = abs(y - pref) * 0.2 + (g == k ? 0 : 6)
-                cost += segmentCost(DLPoint(x: xa, y: a.y), p1, draft: d, isFirst: isFirst, isLast: false)
-                cost += segmentCost(p1, p2, draft: d, isFirst: false, isLast: false)
-                cost += segmentCost(p2, DLPoint(x: xb, y: b.y), draft: d, isFirst: false, isLast: isLast)
+                cost += segmentCost(DLPoint(x: xa, y: a.y), p1, draft: d, isFirst: isFirst, isLast: false, scope: scope)
+                cost += segmentCost(p1, p2, draft: d, isFirst: false, isLast: false, scope: scope)
+                cost += segmentCost(p2, DLPoint(x: xb, y: b.y), draft: d, isFirst: false, isLast: isLast, scope: scope)
                 for h in nearH {
                     if abs(h.y - y) < 8 { cost += 10_000 }
                     let hx1 = min(h.x1, h.x2), hx2 = max(h.x1, h.x2)
                     if xa > hx1 + 0.5, xa < hx2 - 0.5, h.y > min(a.y, y), h.y < max(a.y, y) { cost += 30 }
                     if xb > hx1 + 0.5, xb < hx2 - 0.5, h.y > min(b.y, y), h.y < max(b.y, y) { cost += 30 }
                 }
-                for v in nearV where v.x > x1 + 0.5 && v.x < x2 - 0.5 && y > min(v.y1, v.y2) && y < max(v.y1, v.y2) { cost += 30 }
-                for v in nearV {
+                for v in crossingV where v.x > x1 + 0.5 && v.x < x2 - 0.5 && y > min(v.y1, v.y2) && y < max(v.y1, v.y2) { cost += 30 }
+                for v in besideV {
                     if abs(v.x - xa) < 3, min(max(v.y1, v.y2), max(a.y, y)) - max(min(v.y1, v.y2), min(a.y, y)) > 1 { cost += 10_000 }
                     if abs(v.x - xb) < 3, min(max(v.y1, v.y2), max(b.y, y)) - max(min(v.y1, v.y2), min(b.y, y)) > 1 { cost += 10_000 }
                 }
@@ -1052,7 +1081,26 @@ private final class DLWorld {
                     let outside = headerTop + (headerTop < headerBottom ? -8 : 8)
                     let inside = headerBottom + (headerBottom > headerTop ? 7 : -7)
                     let (ya, yb) = (flow == .down) == down ? (outside, inside) : (inside, outside)
-                    guard (ya - a.y) * (b.y - ya) > 0, (yb - a.y) * (b.y - yb) > 0 else { continue }
+                    guard (ya - a.y) * (b.y - ya) > 0, (yb - a.y) * (b.y - yb) > 0 else {
+                        // The vertical turns inside the band (an inner segment between two horizontals): move the
+                        // whole segment sideways past the title instead (step 5: the label fix made
+                        // `flowchart-side-by-side-subgraphs` route one this way).
+                        guard k >= 2, k + 1 < pts.count else { continue }
+                        for x in [x1, title.minX - 8] where x > box.minX + 6 && x < box.maxX - 6 {
+                            var moved = pts
+                            moved[k - 1].x = x
+                            moved[k].x = x
+                            let candidate = dlSimplify(moved)
+                            if candidate.count >= 2, routeIsClean(candidate, d),
+                               !zip(candidate, candidate.dropFirst()).contains(where: { title.crossedBy($0, $1) }) {
+                                pts = candidate
+                                changed = true
+                                break
+                            }
+                        }
+                        if changed { break }
+                        continue
+                    }
                     let replacement = [a, DLPoint(x: a.x, y: ya), DLPoint(x: x1, y: ya), DLPoint(x: x1, y: yb), DLPoint(x: a.x, y: yb), b]
                     let candidate = dlSimplify(Array(pts[..<(k - 1)]) + replacement + Array(pts[(k + 1)...]))
                     if candidate.count >= 2, routeIsClean(candidate, d) {

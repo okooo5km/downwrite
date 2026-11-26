@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant C as Client
+    participant S as Server
+    participant D as Database
+    C->>S: request
+    activate S
+    S->>D: query
+    activate D
+    D-->>S: rows
+    deactivate D
+    S-->>C: response
+    deactivate S
+    C->>+S: second request
+    S-->>-C: second response

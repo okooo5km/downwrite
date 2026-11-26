@@ -549,7 +549,9 @@ private func _consumeNode(_ text: String, graph: inout _WorkingGraph, subgraphSt
         }
 
         let label = original_src_multiline_utils.normalizeBrTags(rawLabel)
-        _registerNode(&graph, &subgraphStack, ParsedNode(id: matchedId, label: label, shape: pattern.shape))
+        // DW: a bracketed definition sets the node's label and shape wherever it appears (the last one wins, as in
+        // Mermaid); upstream kept whatever the first mention gave, so `A --> B` before `B[Label]` showed "B" (plan D10).
+        _registerNode(&graph, &subgraphStack, ParsedNode(id: matchedId, label: label, shape: pattern.shape), isDefinition: true)
         id = matchedId
         remaining = String(text.dropFirst(full.count))
         break
@@ -582,9 +584,9 @@ private func _consumeNode(_ text: String, graph: inout _WorkingGraph, subgraphSt
     return _ConsumedNode(id: nodeId, remaining: remaining)
 }
 
-private func _registerNode(_ graph: inout _WorkingGraph, _ subgraphStack: inout [ParsedSubgraph], _ node: ParsedNode) {
+private func _registerNode(_ graph: inout _WorkingGraph, _ subgraphStack: inout [ParsedSubgraph], _ node: ParsedNode, isDefinition: Bool = false) {
     let isNew = graph.nodesById[node.id] == nil
-    if isNew {
+    if isNew || isDefinition {  // DW: a definition replaces the label and shape; `upsertNode` keeps the first position
         graph.upsertNode(node)
     }
     _trackInSubgraph(&subgraphStack, node.id)

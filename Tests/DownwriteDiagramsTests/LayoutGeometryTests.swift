@@ -372,8 +372,10 @@ struct LayoutScene {
         let names = try FileManager.default.contentsOfDirectory(atPath: fixtureFolder().path)
             .filter { $0.hasSuffix(".mmd") }.sorted()
         return try names.map { name in
-            Fixture(name: String(name.dropLast(4)),
-                    source: try String(contentsOf: fixtureFolder().appendingPathComponent(name), encoding: .utf8))
+            let raw = try String(contentsOf: fixtureFolder().appendingPathComponent(name), encoding: .utf8)
+            // Front matter, comments and directives as `NativeMermaid` drops them before the vendored parsers.
+            guard case .body(let body) = Preamble.read(raw) else { return Fixture(name: String(name.dropLast(4)), source: raw) }
+            return Fixture(name: String(name.dropLast(4)), source: body.text)
         }
     }
 

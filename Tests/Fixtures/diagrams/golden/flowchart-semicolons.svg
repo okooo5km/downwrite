@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 514.51 146.9" width="514.51" height="146.9">
+<defs>
+  <marker id="arrowhead" markerWidth="8" markerHeight="5" refX="7" refY="2.5" orient="auto">
+    <polygon points="0 0, 8 2.5, 0 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+  <marker id="arrowhead-start" markerWidth="8" markerHeight="5" refX="1" refY="2.5" orient="auto-start-reverse">
+    <polygon points="8 0, 0 2.5, 8 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+</defs>
+<polyline points="108.9,71.53 120.9,71.53 120.9,58.45 156.9,58.45" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="226.5,58.45 274.5,58.45" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="354.99,58.45 390.99,58.45 390.99,71.53 402.99,71.53" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="402.99,83.83 390.99,83.83 390.99,96.9 120.9,96.9 120.9,83.83 108.9,83.83" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<g>
+  <rect x="40" y="59.23" width="68.9" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="74.45" y="77.68" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">One</text>
+</g>
+<g>
+  <rect x="156.9" y="40" width="69.6" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="191.7" y="58.45" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Two</text>
+</g>
+<g>
+  <rect x="274.5" y="40" width="80.49" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="314.75" y="58.45" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Three</text>
+</g>
+<g>
+  <rect x="402.99" y="59.23" width="71.52" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="438.75" y="77.68" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Four</text>
+</g>
+</svg>

@@ -101,7 +101,8 @@ func parseXYChart(_ lines: [String]) -> XYChart {
 // MARK: - Private helpers
 
 private func _parseNumericArray(_ str: String) -> [Double] {
-    str.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+    // DW: only finite values (`Double` reads `nan`, `inf` and `1e400` too, which the layout cannot place).
+    str.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }.filter(\.isFinite)
 }
 
 private struct _XAxisCatResult {
@@ -112,7 +113,9 @@ private struct _XAxisCatResult {
 private func _matchXAxisCategories(_ line: String) throws -> _XAxisCatResult? {
     // x-axis "Title" [a, b, c] or x-axis [a, b, c]
     guard line.hasPrefix("x-axis") else { return nil }
-    guard let bracketStart = line.firstIndex(of: "["), let bracketEnd = line.firstIndex(of: "]") else { return nil }
+    // DW: the `]` is searched after the `[` (upstream took the first `]` anywhere, and one before the `[` trapped).
+    guard let bracketStart = line.firstIndex(of: "["),
+          let bracketEnd = line[line.index(after: bracketStart)...].firstIndex(of: "]") else { return nil }
 
     let beforeBracket = String(line[line.index(line.startIndex, offsetBy: 6)..<bracketStart]).trimmingCharacters(in: .whitespaces)
     var title: String?
@@ -149,7 +152,8 @@ private func _matchAxisRange(_ line: String, prefix: String) throws -> _AxisRang
     let parts = numPart.components(separatedBy: "-->")
     guard parts.count == 2,
           let minVal = Double(parts[0].trimmingCharacters(in: .whitespaces)),
-          let maxVal = Double(parts[1].trimmingCharacters(in: .whitespaces))
+          let maxVal = Double(parts[1].trimmingCharacters(in: .whitespaces)),
+          minVal.isFinite, maxVal.isFinite  // DW: as `_parseNumericArray`
     else { return nil }
 
     return _AxisRangeResult(title: title, min: minVal, max: maxVal)

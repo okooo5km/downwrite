@@ -61,3 +61,19 @@ ER diagrams. After vendoring, the code is ours: no sync script. Every local chan
 
 Step 3 (the adapter's routing, plan D2) changed nothing here: dagre places nodes and reserves label room; the
 routing, container spacing and direction overrides are in `DagreRouting.swift` and `DagreWorld.swift` beside it.
+
+7. **No recursion along the longest path (plan D11, step 5).** Seven depth-first searches became loops over an
+   explicit stack, each entering and leaving nodes, reading neighbour lists and testing conditions when upstream's
+   recursion did (the goldens are byte-identical): `InitOrder.run`, `Acyclic.dfsFAS`, `LongestPath.run`,
+   `FeasibleTree.tightTree`, and `NetworkSimplex.initLowLimValues`, `postorder`, `preorder`. R8's 500-node chain needed
+   about 704 KB of stack in a debug build before and about 64 KB after (release: about 48 KB). Still recursive, not
+   reached by a chain: `AddBorderSegments.dfs`, `NestingGraph.dfs`, `ParentDummyChains` (deeply nested subgraphs:
+   490 levels need about 3 MB in a debug build, which is why `NativeMermaid.renderThreadStackSize` is 8 MB).
+8. **Removal without a scan (step 5).** `Graph.removeEdgeById` and `removeNode` took the id out of `_edgeOrder` /
+   `_nodeOrder` with a scan of every edge or node, per removal (the dummy chains' undo removes thousands). Removed ids
+   are now tombstones, compacted before the node list is next read, when an id is added again, or (edges) when half
+   the list is removed; `edges()` and `nodes()` return what upstream's lists held, in the same order.
+9. **Reviewed, unchanged:** the force unwraps in `SortSubgraph` (after nil tests), `Graph.children` (after
+   `v == nil`), `GraphUtil` (dictionary entries set just before), `BrandesKopf` (after `w != nil`), `ParentDummyChains`
+   (postorder numbers exist for every node) and `Normalize` (the dummy node just added) hold by construction, not by
+   the input; the median indices in `BrandesKopf` come from counts.

@@ -8,6 +8,16 @@ struct SequenceDiagram: Sendable {
     var messages: [SequenceMessage]
     var blocks: [SequenceBlock]
     var notes: [SequenceNote]
+    /// DW: `activate X` / `deactivate X` lines, each after the message it follows (-1: before the first), in source
+    /// order. Upstream read only the `+`/`-` suffixes and ignored these lines.
+    var activationEvents: [SequenceActivationEvent] = []
+}
+
+/// DW: an `activate X` or `deactivate X` line.
+struct SequenceActivationEvent: Sendable {
+    var actorId: String
+    var activate: Bool
+    var afterIndex: Int
 }
 
 struct SequenceActor: Sendable {
@@ -190,6 +200,15 @@ private func _parseSequenceDiagramEntry(_ lines: [String]) throws -> SequenceDia
                     position: pos,
                     afterIndex: diagram.messages.count - 1
                 )
+            )
+            continue
+        }
+
+        // DW: `activate X` / `deactivate X` work like the `+` / `-` suffixes, at the message they follow.
+        if let m = _match(#"^(activate|deactivate)\s+(\S+)$"#, line), m.count > 2 {
+            _ensureActor(&diagram, &actorIds, m[2])
+            diagram.activationEvents.append(
+                SequenceActivationEvent(actorId: m[2], activate: m[1] == "activate", afterIndex: diagram.messages.count - 1)
             )
             continue
         }

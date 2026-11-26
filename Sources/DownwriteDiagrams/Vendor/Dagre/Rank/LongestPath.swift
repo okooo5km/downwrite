@@ -17,37 +17,44 @@ enum LongestPath {
     static func run(_ g: DagreGraph) {
         var visited = Set<String>()
 
-        func dfs(_ v: String) -> Int {
+        // DW: the same depth-first search with an explicit stack instead of recursion (plan D11): upstream recursed
+        // once per node of the longest path, a stack overflow on a 512 KB thread for R8's 500-node chain in a debug
+        // build. `enter` is upstream's `dfs` up to its loop (a missing node gives 0, a visited one its rank so far);
+        // a frame's minimum is updated with each successor's rank as upstream's loop did, and a node's rank is set
+        // when its last successor is done, so the ranks are the same.
+        var frames: [(label: DagreNodeLabel, edges: [Edge], next: Int, minSuccRank: Int)] = []
+        func enter(_ v: String) -> Int? {
             guard let label = g.node(v) else { return 0 }
-
-            if visited.contains(v) {
-                return label.rank
-            }
-
+            if visited.contains(v) { return label.rank }
             visited.insert(v)
-
-            // Get minimum rank based on successors
-            var minSuccRank = Int.max
-            if let outEdges = g.outEdges(v) {
-                for edge in outEdges {
-                    let succRank = dfs(edge.w)
-                    let minlen = g.edge(edge.id)?.minlen ?? 1
-                    minSuccRank = min(minSuccRank, succRank - minlen)
-                }
-            }
-
-            // If no successors, this is a sink - use rank 0
-            // Otherwise, use minimum successor rank - minlen
-            let rank = minSuccRank == Int.max ? 0 : minSuccRank
-            label.rank = rank
-
-            return rank
+            frames.append((label, g.outEdges(v) ?? [], 0, Int.max))
+            return nil
+        }
+        func take(_ succRank: Int, via edge: Edge, into f: Int) {
+            let minlen = g.edge(edge.id)?.minlen ?? 1
+            frames[f].minSuccRank = min(frames[f].minSuccRank, succRank - minlen)
         }
 
         // Process only from source nodes (TypeScript line 58: g.sources().forEach(dfs))
         // Sources are nodes with no incoming edges
         for v in g.sources() {
-            _ = dfs(v)
+            guard enter(v) == nil else { continue }
+            while let top = frames.indices.last {
+                if frames[top].next < frames[top].edges.count {
+                    let edge = frames[top].edges[frames[top].next]
+                    frames[top].next += 1
+                    if let rank = enter(edge.w) { take(rank, via: edge, into: top) }
+                } else {
+                    // If no successors, this is a sink - use rank 0
+                    // Otherwise, use minimum successor rank - minlen
+                    let done = frames.removeLast()
+                    let rank = done.minSuccRank == Int.max ? 0 : done.minSuccRank
+                    done.label.rank = rank
+                    if let parent = frames.indices.last {
+                        take(rank, via: frames[parent].edges[frames[parent].next - 1], into: parent)
+                    }
+                }
+            }
         }
 
         // NOTE: TypeScript's longestPath does NOT normalize ranks

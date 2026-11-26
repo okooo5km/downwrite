@@ -75,6 +75,12 @@ final class Graph<NodeLabel, EdgeLabel> {
     /// Edge insertion order for deterministic iteration
     private var _edgeOrder: [EdgeId] = []
 
+    /// DW: removed edges still listed in `_edgeOrder` (`edges()` skips them, as it skips any id without an object).
+    /// Upstream removed each one from `_edgeOrder` at once, a scan of every edge per removal, which made the dummy
+    /// chains' undo quadratic (a quarter of a 500-node, 1,000-edge layout). The order seen by `edges()` is unchanged:
+    /// an edge added again is first taken out of its old place, as upstream's removal had done.
+    private var _edgeTombstones: Set<EdgeId> = []
+
     // MARK: - Compound graph storage (only used when compound = true)
 
     /// Parent of each node
@@ -128,21 +134,35 @@ final class Graph<NodeLabel, EdgeLabel> {
         _nodeSet.count
     }
 
+    /// DW: nodes removed since `_nodeOrder` was last compacted. Upstream took each removed node out of `_nodeOrder`
+    /// at once, a scan of every node per removal (the dummy chains' undo removes thousands); now the list is compacted
+    /// once, before it is next read or a removed id is added again, so every reader sees upstream's order.
+    private var _nodeTombstones: Set<String> = []
+
+    private func dwCompactNodeOrder() {
+        guard !_nodeTombstones.isEmpty else { return }
+        _nodeOrder.removeAll { _nodeTombstones.contains($0) }
+        _nodeTombstones.removeAll()
+    }
+
     /// Returns all node IDs in the graph (in insertion order for determinism)
     func nodes() -> [String] {
-        _nodeOrder
+        dwCompactNodeOrder()  // DW: see `_nodeTombstones`
+        return _nodeOrder
     }
 
     /// Returns source nodes (nodes with no in-edges) in insertion order
     func sources() -> [String] {
-        _nodeOrder.filter { node in
+        dwCompactNodeOrder()  // DW: see `_nodeTombstones`
+        return _nodeOrder.filter { node in
             (_in[node] ?? []).isEmpty
         }
     }
 
     /// Returns sink nodes (nodes with no out-edges) in insertion order
     func sinks() -> [String] {
-        _nodeOrder.filter { node in
+        dwCompactNodeOrder()  // DW: see `_nodeTombstones`
+        return _nodeOrder.filter { node in
             (_out[node] ?? []).isEmpty
         }
     }
@@ -160,6 +180,7 @@ final class Graph<NodeLabel, EdgeLabel> {
 
         // New node
         _nodeSet.insert(v)
+        if _nodeTombstones.contains(v) { dwCompactNodeOrder() }  // DW: see `_nodeTombstones`
         _nodeOrder.append(v)
         if let label = label {
             _nodes[v] = label
@@ -226,7 +247,7 @@ final class Graph<NodeLabel, EdgeLabel> {
         }
 
         _nodeSet.remove(v)
-        _nodeOrder.removeAll { $0 == v }
+        _nodeTombstones.insert(v)  // DW: was `_nodeOrder.removeAll { $0 == v }`; see `_nodeTombstones`
         _nodes.removeValue(forKey: v)
         _in.removeValue(forKey: v)
         _out.removeValue(forKey: v)
@@ -281,6 +302,7 @@ final class Graph<NodeLabel, EdgeLabel> {
         _out[v, default: []].append(edgeId)
         _in[w, default: []].append(edgeId)
         _edgeCount += 1
+        if _edgeTombstones.remove(edgeId) != nil { _edgeOrder.removeAll { $0 == edgeId } }  // DW: see `_edgeTombstones`
         _edgeOrder.append(edgeId)
 
         return self
@@ -337,7 +359,12 @@ final class Graph<NodeLabel, EdgeLabel> {
         _edgeObjs.removeValue(forKey: edgeId)
         _out[edgeId.v]?.removeAll { $0 == edgeId }
         _in[edgeId.w]?.removeAll { $0 == edgeId }
-        _edgeOrder.removeAll { $0 == edgeId }
+        // DW: was `_edgeOrder.removeAll { $0 == edgeId }`; compacted when half the list is removed edges.
+        _edgeTombstones.insert(edgeId)
+        if _edgeTombstones.count > 64, _edgeTombstones.count * 2 > _edgeOrder.count {
+            _edgeOrder.removeAll { _edgeTombstones.contains($0) }
+            _edgeTombstones.removeAll()
+        }
         _edgeCount -= 1
     }
 
@@ -513,6 +540,7 @@ final class Graph<NodeLabel, EdgeLabel> {
         }
 
         // Return children in node insertion order for determinism
+        dwCompactNodeOrder()  // DW: see `_nodeTombstones`
         return _nodeOrder.filter { childSet.contains($0) }
     }
 

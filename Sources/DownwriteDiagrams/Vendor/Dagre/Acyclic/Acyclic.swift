@@ -70,30 +70,36 @@ enum Acyclic {
         var visited = Set<String>()
         var stack = Set<String>()
 
-        func dfs(_ v: String) {
-            if visited.contains(v) { return }
-
+        // DW: the same depth-first search with an explicit stack instead of recursion (plan D11): upstream recursed
+        // once per node of the longest path, a stack overflow on a 512 KB thread for R8's 500-node chain in a debug
+        // build. A node is entered (marked, put on the path, its out-edges read) and left exactly when upstream's
+        // `dfs` entered and left it, so the feedback arc set and its order are the same.
+        var frames: [(v: String, edges: [Edge], next: Int)] = []
+        func enter(_ v: String) {
             visited.insert(v)
             stack.insert(v)
-
-            if let outEdges = g.outEdges(v) {
-                for edge in outEdges {
-                    if stack.contains(edge.w) {
-                        // Found a back edge - add to feedback arc set
-                        fas.append(edge)
-                    } else {
-                        dfs(edge.w)
-                    }
-                }
-            }
-
-            stack.remove(v)
+            frames.append((v, g.outEdges(v) ?? [], 0))
         }
 
         // TypeScript (acyclic.js line 51): g.nodes().forEach(dfs)
         // Simply iterate nodes in their stored order
-        for v in g.nodes() {
-            dfs(v)
+        for v in g.nodes() where !visited.contains(v) {
+            enter(v)
+            while let top = frames.indices.last {
+                if frames[top].next < frames[top].edges.count {
+                    let edge = frames[top].edges[frames[top].next]
+                    frames[top].next += 1
+                    if stack.contains(edge.w) {
+                        // Found a back edge - add to feedback arc set
+                        fas.append(edge)
+                    } else if !visited.contains(edge.w) {
+                        enter(edge.w)
+                    }
+                } else {
+                    stack.remove(frames[top].v)
+                    frames.removeLast()
+                }
+            }
         }
 
         return fas

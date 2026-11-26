@@ -211,7 +211,7 @@ private func _parseCardinality(_ raw: String) -> Cardinality? {
     if sorted == "||" { return "one" }
     if sorted == "o|" { return "zero-one" }
     if sorted == "|}" || sorted == "{|" { return "many" }
-    if sorted == "{o" || sorted == "o{" { return "zero-many" }
+    if sorted == "{o" || sorted == "o{" || sorted == "o}" { return "zero-many" }  // DW: `}o` sorts to `o}`, which upstream missed, so `}o--…` relationships were dropped
     return nil
 }
 

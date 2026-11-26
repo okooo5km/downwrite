@@ -100,6 +100,31 @@ private func _layoutSequenceDiagramEntry(
     var activations: [SequenceActivation] = []
     let nestingOffset = 4.0
 
+    // DW: `activate X` / `deactivate X` lines (`SequenceDiagram.activationEvents`): an activation starts, or the
+    // actor's innermost one ends, at the y of the message the line follows (before any message: the first row).
+    func dwApplyActivationEvents(after index: Int, at y: Double) {
+        for event in diagram.activationEvents where event.afterIndex == index {
+            if event.activate {
+                var stack = activationStacks[event.actorId] ?? []
+                stack.append((startY: y, depth: stack.count))
+                activationStacks[event.actorId] = stack
+            } else if var stack = activationStacks[event.actorId], let top = stack.popLast() {
+                activationStacks[event.actorId] = stack
+                guard let idx = actorIndex[event.actorId], actorCenterX.indices.contains(idx) else { continue }
+                activations.append(
+                    SequenceActivation(
+                        actorId: event.actorId,
+                        x: actorCenterX[idx] - _SEQ.activationWidth / 2 + Double(top.depth) * nestingOffset,
+                        topY: top.startY,
+                        bottomY: y,
+                        width: _SEQ.activationWidth
+                    )
+                )
+            }
+        }
+    }
+    dwApplyActivationEvents(after: -1, at: messageY)
+
     for msgIdx in 0..<diagram.messages.count {
         let msg = diagram.messages[msgIdx]
         let fromIdx = actorIndex[msg.from] ?? 0
@@ -167,6 +192,8 @@ private func _layoutSequenceDiagramEntry(
                 )
             }
         }
+
+        dwApplyActivationEvents(after: msgIdx, at: messageY)  // DW: see above
 
         messageY += isSelfMsg ? (_SEQ.selfMessageHeight + _SEQ.messageRowHeight) : _SEQ.messageRowHeight
     }

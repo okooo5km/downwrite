@@ -408,6 +408,23 @@ enum DLMaze {
         guard nx * ny <= 250_000 else { return nil }
         func blocked(_ q: DLPoint) -> Bool { obstacles.contains { $0.strictlyContains(q) } }
         func segBlocked(_ a: DLPoint, _ b: DLPoint) -> Bool { obstacles.contains { $0.crossedBy(a, b) } }
+        // Each cell and each step between neighbours is tested against the obstacles once (step 5: the search asks
+        // for the same ones from five direction states and both ways, which made big fallbacks slow); same answers.
+        var cellState = [Int8](repeating: -1, count: nx * ny)   // -1 unknown, 0 free, 1 blocked
+        var stepState = [Int8](repeating: -1, count: nx * ny * 2)  // [cell * 2]: to the right, [cell * 2 + 1]: down
+        func cellBlocked(_ i: Int, _ j: Int) -> Bool {
+            let c = j * nx + i
+            if cellState[c] < 0 { cellState[c] = blocked(DLPoint(x: gx[i], y: gy[j])) ? 1 : 0 }
+            return cellState[c] == 1
+        }
+        func stepBlocked(_ i: Int, _ j: Int, _ ni: Int, _ nj: Int) -> Bool {
+            let (ci, cj) = (min(i, ni), min(j, nj))
+            let slot = (cj * nx + ci) * 2 + (nj != j ? 1 : 0)
+            if stepState[slot] < 0 {
+                stepState[slot] = segBlocked(DLPoint(x: gx[i], y: gy[j]), DLPoint(x: gx[ni], y: gy[nj])) ? 1 : 0
+            }
+            return stepState[slot] == 1
+        }
         func index(_ v: Double, _ g: [Double]) -> Int? {
             var lo = 0, hi = g.count - 1
             while lo <= hi {
@@ -444,7 +461,7 @@ enum DLMaze {
                 let ni = i + dx, nj = j + dy
                 guard ni >= 0, ni < nx, nj >= 0, nj < ny else { continue }
                 let a = DLPoint(x: gx[i], y: gy[j]), b = DLPoint(x: gx[ni], y: gy[nj])
-                if blocked(b) || segBlocked(a, b) { continue }
+                if cellBlocked(ni, nj) || stepBlocked(i, j, ni, nj) { continue }
                 let cost = d + abs(b.x - a.x) + abs(b.y - a.y) + (dir < 4 && dir != k ? bendCost : 0)
                 let ns = (nj * nx + ni) * 5 + k
                 if cost < dist[ns] - 1e-9 {

@@ -127,10 +127,21 @@ func renderMermaidSVG(
     return try renderMermaidSVG(text, theme: theme, options)
 }
 
+/// DW: what a parsed model holds, handed to `checkSize` after parsing and before layout (spec R8's bounds, applied by
+/// `NativeMermaid`). `nodes`: flowchart/state nodes plus subgraphs, classes, entities, sequence actors, xychart data
+/// points; `edges`: edges, relationships, sequence messages.
+struct DWModelSize: Sendable, Equatable {
+    enum Family: Sendable { case graph, sequence, xychart }
+    var family: Family
+    var nodes: Int
+    var edges: Int
+}
+
 func renderMermaidSVG(
     _ text: String,
     theme diagramTheme: DiagramTheme,
-    _ options: RenderOptions = RenderOptions()
+    _ options: RenderOptions = RenderOptions(),
+    checkSize: (DWModelSize) throws -> Void = { _ in }  // DW: see `DWModelSize`
 ) throws -> String {
     // DW: `_ = ElkSwift.version` removed (ELK is not vendored).
 
@@ -146,22 +157,30 @@ func renderMermaidSVG(
     switch diagramType {
     case .sequence:
         let diagram = try parseSequenceDiagram(lines)
+        try checkSize(DWModelSize(family: .sequence, nodes: diagram.actors.count, edges: diagram.messages.count))
         let positioned = try layoutSequenceDiagram(diagram, options)
         return try renderSequenceSvg(positioned, theme)
     case .class:
         let diagram = try parseClassDiagram(lines)
+        try checkSize(DWModelSize(family: .graph, nodes: diagram.classes.count, edges: diagram.relationships.count))
         let positioned = try layoutClassDiagramSync(diagram, options: options)
         return try renderClassSvg(positioned, theme)
     case .er:
         let diagram = try parseErDiagram(lines)
+        try checkSize(DWModelSize(family: .graph, nodes: diagram.entities.count, edges: diagram.relationships.count))
         let positioned = try layoutErDiagramSync(diagram, options: options)
         return try renderErSvg(positioned, theme)
     case .xychart:
         let chart = parseXYChart(lines)
+        try checkSize(DWModelSize(family: .xychart, nodes: chart.series.reduce(0) { $0 + $1.data.count }, edges: 0))
         let positioned = layoutXYChart(chart, options)
         return renderXYChartSvg(positioned, theme)
     case .flowchart:
         let graph = try parseMermaid(decodedText)
+        if let model = graph.payload as? original_src_types.MermaidGraph {
+            func count(_ subs: [original_src_types.MermaidSubgraph]) -> Int { subs.reduce(subs.count) { $0 + count($1.children) } }
+            try checkSize(DWModelSize(family: .graph, nodes: model.nodesInOrder.count + count(model.subgraphs), edges: model.edges.count))
+        }
         let positioned = try layoutGraphSync(graph, options)
         return try renderSvg(positioned, theme)
     }

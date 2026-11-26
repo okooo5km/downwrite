@@ -66,7 +66,11 @@ func renderXYChartSvg(
     let yStart = yAnchor - ceil((yAnchor - plotArea.y) / yGap) * yGap
 
     let gridAttrs = "fill=\"\(theme.innerStroke.svg)\" stroke=\"none\" opacity=\"0.65\""
-    var y = yStart
+    // DW: no grid when a gap is not a usable step (two ticks at one place gave 0, which looped for ever; a degenerate
+    // range gives NaN), and never more than 4,000 dots.
+    let gridUsable = xGap.isFinite && yGap.isFinite && xGap >= 2 && yGap >= 2 && xStart.isFinite && yStart.isFinite
+        && ((plotArea.width / xGap) + 2) * ((plotArea.height / yGap) + 2) <= 4_000
+    var y = gridUsable ? yStart : .infinity
     while y <= plotArea.y + plotArea.height + 0.5 {
         var x = xStart
         while x <= plotArea.x + plotArea.width + 0.5 {

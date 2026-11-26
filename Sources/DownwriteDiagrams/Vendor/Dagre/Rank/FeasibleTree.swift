@@ -59,23 +59,26 @@ enum FeasibleTree {
     /// Extends the tree by DFS along tight edges
     /// Returns the number of nodes in the tree
     private static func tightTree(_ t: Tree, _ g: DagreGraph) throws -> Int {
-        func dfs(_ v: String) throws {
-            guard let nodeEdges = g.nodeEdges(v) else { return }
-
-            for edge in nodeEdges {
+        // DW: an explicit stack instead of recursion (plan D11; upstream recursed once per node of the longest path,
+        // a stack overflow on a 512 KB thread for R8's 500-node chain in a debug build). Nodes are entered and left in
+        // upstream's order, with each neighbour list read and each condition tested when upstream's did.
+        var frames: [(v: String, edges: [Edge], next: Int)] = []
+        for v in t.nodes() {
+            if let nodeEdges = g.nodeEdges(v) { frames.append((v, nodeEdges, 0)) }
+            while let top = frames.indices.last {
+                guard frames[top].next < frames[top].edges.count else { frames.removeLast(); continue }
+                let edge = frames[top].edges[frames[top].next]
+                frames[top].next += 1
+                let v = frames[top].v
                 let w = (v == edge.v) ? edge.w : edge.v
 
                 // Only add nodes not already in tree, and only via tight edges
                 if !t.hasNode(w) && RankUtil.slack(g, edge: edge) == 0 {
                     t.setNode(w, label: TreeNodeLabel())
                     try t.setEdge(v, w, label: TreeEdgeLabel())
-                    try dfs(w)
+                    if let wEdges = g.nodeEdges(w) { frames.append((w, wEdges, 0)) }
                 }
             }
-        }
-
-        for v in t.nodes() {
-            try dfs(v)
         }
 
         return t.nodeCount()

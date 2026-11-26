@@ -104,8 +104,8 @@ final class VendoredRenderTests: XCTestCase {
 
     /// The paths whose iteration order was fixed are reached by these sources:
     /// sequence activations left open at the end (two actors' stacks, the
-    /// `activationStacks` loop; the vendored parser reads only the `->>+` / `->>-`
-    /// form, not `activate X` lines) and xychart dots (sparse lines).
+    /// `activationStacks` loop; this source uses the `->>+` / `->>-` suffixes, and
+    /// `NativeMermaidTests` the `activate X` lines) and xychart dots (sparse lines).
     func testTheReorderedPathsAreExercised() throws {
         let lines = LayoutScene.lines(Self.sources[2].source)
         let sequence = try layoutSequenceDiagram(try parseSequenceDiagram(lines), RenderOptions())

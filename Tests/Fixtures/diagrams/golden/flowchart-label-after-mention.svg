@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 316.8 484.53" width="316.8" height="484.53">
+<defs>
+  <marker id="arrowhead" markerWidth="8" markerHeight="5" refX="7" refY="2.5" orient="auto">
+    <polygon points="0 0, 8 2.5, 0 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+  <marker id="arrowhead-start" markerWidth="8" markerHeight="5" refX="1" refY="2.5" orient="auto-start-reverse">
+    <polygon points="8 0, 0 2.5, 8 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+</defs>
+<polyline points="120.52,76.9 120.52,124.9" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="120.52,161.8 120.52,197.8 151.07,197.8 151.07,227.39" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="93.79,76.9 93.79,88.9 40,88.9 40,381.63 116.03,381.63 116.03,395.09" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="168.66,315.33 168.66,381.63 140.77,381.63 140.77,395.09" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="186.24,227.39 186.24,197.8 216.8,197.8 216.8,88.9 147.24,88.9 147.24,76.9" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<g>
+  <rect x="150.19" y="339.33" width="36.93" height="30.3" rx="2" ry="2" fill="#ffffff" stroke="#e5e5e5" stroke-width="1" />
+  <text x="168.66" y="354.48" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="400" fill="#7d7d7f" dy="3.85">yes</text>
+</g>
+<g>
+  <rect x="201.03" y="128.2" width="31.53" height="30.3" rx="2" ry="2" fill="#ffffff" stroke="#e5e5e5" stroke-width="1" />
+  <text x="216.8" y="143.35" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="400" fill="#7d7d7f" dy="3.85">no</text>
+</g>
+<g>
+  <rect x="67.06" y="40" width="106.91" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="120.52" y="58.45" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Start here</text>
+</g>
+<g>
+  <rect x="60" y="124.9" width="121.03" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="120.52" y="143.35" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Check input</text>
+</g>
+<g>
+  <polygon points="168.66,209.8 221.42,262.57 168.66,315.33 115.89,262.57" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="168.66" y="262.57" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Valid?</text>
+</g>
+<g>
+  <rect x="91.29" y="400.63" width="74.21" height="36.9" fill="#f9f9f9" stroke="none" />
+  <line x1="91.29" y1="400.63" x2="91.29" y2="437.53" stroke="#d4d4d4" stroke-width="0.75" />
+  <line x1="165.5" y1="400.63" x2="165.5" y2="437.53" stroke="#d4d4d4" stroke-width="0.75" />
+  <ellipse cx="128.4" cy="437.53" rx="37.11" ry="7" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <ellipse cx="128.4" cy="400.63" rx="37.11" ry="7" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="128.4" y="419.08" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Save</text>
+</g>
+</svg>

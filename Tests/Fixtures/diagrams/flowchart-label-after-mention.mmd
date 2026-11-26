@@ -1,0 +1,7 @@
+flowchart TD
+    A --> B
+    B --> C
+    A[Start here] --> D
+    B[Check input]
+    C{Valid?} -->|yes| D[(Save)]
+    C -->|no| A
