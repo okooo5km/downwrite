@@ -3,8 +3,9 @@ type: intent
 id: 2026-11-26-footnotes
 title: Real footnotes in the editor and the export
 track: feature
-status: draft
+status: accepted
 raised: 2026-11-26
+accepted: 2026-11-26
 backlog: "not filed yet: the Todoist backlog tools were not available to the session that drafted this; a DW-NNN card is owed"
 supersedes: "R11 of docs/changes/2026-10-10-export-and-print/spec.md, for footnotes only"
 ---
@@ -52,4 +53,4 @@ Anyone writing notes, essays, papers or documentation with footnotes. Core: `Mar
 
 ## Decision
 
-Draft, awaiting Boss's review.
+Accepted 2026-11-26 by the product owner. The open questions are settled in the spec.
