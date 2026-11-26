@@ -48,6 +48,30 @@ final class CSVCardTests: XCTestCase {
         XCTAssertNil(worst.map { "cell (\($0.row), \($0.column)) needs \($0.need) pt, its row gives \($0.have)" }, file: file, line: line)
     }
 
+    /// CSV and TSV are not highlighter languages (`CodeLanguage(infoWord:)` is nil for them), so the card owns the block: with the caret
+    /// outside it is the card over the collapsed source, with the caret inside the source is plain code text, never token colours, while
+    /// a Python fence in the same document is coloured.
+    func testCSVAndTSVFencesAreCardsAndTheirSourceIsNeverHighlighted() throws {
+        let text = "intro\n\n```csv\nid,\"name\",n\n# 1,\"if\",42\n```\n\n```tsv\nk\tv\nreturn\t3.5\n```\n\n```py\nx = 42  # c\n```\n\nend\n"
+        XCTAssertNil(CodeLanguage(infoWord: "csv"))
+        XCTAssertNil(CodeLanguage(infoWord: "TSV"))
+        let h = harness(text)
+        let code = h.coordinator.styler.palette.codeText.nsColor
+        XCTAssertNotEqual(h.color(at: h.index(of: "42  #")), code, "precondition: the Python fence is coloured")
+        for (fence, body) in [("```csv", "id,"), ("```tsv", "k\tv")] {
+            let first = h.coordinator.analysis.lines.firstIndex { NSLocationInRange(h.index(of: fence), $0.range) }!
+            XCTAssertNotNil(h.coordinator.overlay.tableCardView(firstLine: first), "\(fence): a card while the caret is outside")
+            XCTAssertTrue(h.isHidden(at: h.index(of: body)), "\(fence): its source collapsed")
+        }
+        for (body, end) in [("id,", "```\n\n```tsv"), ("k\tv", "```\n\n```py")] {
+            let start = h.index(of: body)
+            h.select(start + 1)
+            for i in start..<h.index(of: end) where h.textView.string.utf16[h.textView.string.utf16.index(h.textView.string.utf16.startIndex, offsetBy: i)] != 10 {
+                XCTAssertEqual(h.color(at: i), code, "\(body): character \(i) is plain code text with the caret inside")
+            }
+        }
+    }
+
     func testACSVFenceIsANativeCardAsWideAsTheColumnAndItsSourceCollapses() throws {
         let h = harness(csvDocument)
         let overlay = h.coordinator.overlay!
