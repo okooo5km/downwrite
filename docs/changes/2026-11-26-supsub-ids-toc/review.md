@@ -279,3 +279,87 @@ Read-back over 20,000 random documents (165,370 text, code, emphasis and striket
 - `swift test --filter DownwriteCoreTests` at `23ecd04` (scratch worktree, same tree): 851 tests, 0 failures. `ORACLE: 1000 documents, 50 skipped (inline attributes), 644 skipped (cmark misplaces inline syntax), 306 compared, 213 with sub/sup runs, 0 disagreements`; `R2 ORACLE: 300 plain documents, 269 with runs, 0 wrong`; `TIMING: supsub` ratios 2.07, 2.53, 2.63, 2.34 and 4.0.
 - Probes (temporary, removed): targeted cases for findings 1, 2, 4, 5 and 7 and their variants; the three-commit comparison for new findings 1 and 3; span/marker/link dump at `23ecd04` and `e357ffe~1`; read-back; the oracle's generator re-run over its skipped documents; cmark against `InlinePositions` over the repository's Markdown files; release benchmark at both commits.
 - Not run, by instruction (another agent runs the gate): app tests, full `swift test`, `scripts/ci-local.sh`, the app, the e2e. Linux not run (no Docker here).
+
+## Fifth pass: the caret matcher and the oracle without skips (`45d855b`)
+
+Re-review of `45d855b` alone against the fourth pass's findings 1 to 6. Method: temporary Core probe tests in this tree (deleted afterwards), the same probes in a scratch worktree at `23ecd04` (removed afterwards), the oracle's generator re-run with six seeds and with one extra fragment family at a time, and CPU time of `MarkdownAnalyzer.analyze` on pathological lines at both commits (debug builds, so only the ratios count).
+
+### Verdict
+
+**Request changes: one P2, a regression of this commit with a small fix.** The fourth pass's P1 is fixed for every shape it named and for the variants probed here. But the new matcher confirms each choice by reading the next four characters of the text straight off the source, and a backslash escape inside those four characters refutes it. Two escapes within four characters of each other (`\*\*`, `\_\_`, `\<div\>`, `\_^2^\_`) leave the cursor stuck, and the "running out of source does not refute" rule then matches the character to the last one of the text node. Superscripts that were right at `23ecd04`, `e357ffe` and `e357ffe~1` are lost on both sides, and in one shape the export raises the wrong characters (new finding 1). Both sides lose the run together, so the agreement oracle cannot see it, and the R2 oracle has no escapes. The oracle without skips is sound and its two special cases do not hide disagreements, but it passes only for its own seed (new finding 3). P3-3 is fixed. Nothing else blocks.
+
+### The fourth pass's findings
+
+| # | Status | Evidence |
+|---|---|---|
+| 1 (P1) caret alignment across dropped text | **Fixed** as reported; the fix brought new finding 1. | Same on both sides and right: `E=mc^2^[^1][^2] and a^2^+b^2^=c^2^` (four `2`), `x^2^[^1][^1] y^3^`, `x^2^[^1][^1]^3^ y^4^`, `x^2^[^1][^2][^3] y^3^`, `x^2^[^1][^2][^3][^4] y^3^ z^4^`, `x^2^[a][b]^3^ y`, `x^2^[a][b^3^] y^4^` (`2`, `4`), `x^2^[a][b] x^2^[a][b] x^2^[a][b] z^9^`, `2^10^[^1][^2]⏎= 1024^2^[^3][^4] and 3^5^`, `x^2^\⏎y^3^[^1][^2] z^4^`. Entities next to the dropped pair: `a &lt; x^2^[^1][^2] y^3^ <`, `x^2^[^1][^2]&amp; y^3^`, `x^2^[^1][^2]&lt;^3^`, `x^2^[^1][&amp;] y^3^`, `x^2^[a][&#94;] y^3^`, `x^2^[a][b]&#94;y^3^`, `&amp;^2^[a][b] &amp;^3^`, `&copy;^2^[^1][^2]&copy;^3^&copy;`, `AT&T^2^ and R&D^3^`, `a &amp;amp; b^2^ &amp; c^3^`: all right. Single escapes are right too (`\[x^2^\] and \(y^3^\)`, `100\% x^2^ \& y^3^`, `a\\^2^ b`, `C:\\dir\\x^2^\\`). |
+| 2 (P2) oracle skip | **Fixed.** 951 of 1,000 compared, 0 disagreements; the two special cases judged below; seed fragility is new finding 3. | |
+| 3 (P3) `\|` before a non-ASCII character | **Fixed.** | Rows `sub-table-escaped-pipe-cjk`, `-accents`, `-emoji` and the four `InlinePositionsTests` cases pass; M10 is recorded in the plan. |
+| 4 (P3) mixed-position overlap | Open, as documented (follow-up). | |
+| 5 (P3) cost with runs | Open, acceptable; see new finding 2 for the new worst case. | |
+| 6 (P3) dropped bracket lost from the export | Open, left to the footnotes work. | |
+
+### New findings
+
+**P2**
+
+1. **Two backslash escapes within four characters of each other throw the caret alignment off: later superscripts of that text are lost on both sides, and a run that continues into the next node is raised on the wrong characters in the export. Regression of this commit.** `Sources/DownwriteCore/SupSubSyntax.swift:232-246` (`reads` knows the character itself and an entity, not an escape; `aligns` returns true at `q >= stop`, `:242`) and the skip search at `:272-279`. For the text `**x^2^**` of `\*\*x^2^\*\*` the first `*` is not at the cursor (a backslash is), it does not read on at the next source character (the lookahead meets the second backslash), so the skip search looks for a later `*` after which the text reads on, finds none, and takes the last `*` of the node because nothing is left to refute it. The cursor is then at the end of the node and every caret after it goes unmapped. A caret is searched for even when it is the last character, so `\^\^x^2^` maps the closing delimiter to the first escaped caret. Probed at `23ecd04` and at `45d855b` (editor and export agree in every row but the last three):
+
+   | Document | `23ecd04` | `45d855b` |
+   |---|---|---|
+   | `\*\*x^2^\*\*`, `\_\_x^2^\_\_`, `\~\~x^2^\~\~` | `2` | none |
+   | `Use \*\*kwargs for O(n^2^) and \*args\*` | `2` | none |
+   | `\_\_init\_\_ has x^2^ and \_\_del\_\_` | `2` | none |
+   | `5 \* 3 \* 2^2^ \*`, `\<div\> x^2^ \<`, `\[\[wiki\]\] x^2^ \[` | `2` | none |
+   | `\_^2^\_`, `(\^\_\^) x^2^`, `\^\^x^2^`, `a\^\^b x^2^`, `a\^\*b x^2^` | `2` | none |
+   | `a\_\_b^2^c\_\_d^3^\_` | `2`, `3` | none |
+   | `\_^\_ x^*2*^` | `2` on both sides | editor `2`; export `<sup>_ x^</sup>` and `2` |
+   | `\^\^ x^**2**^ y` | `2` on both sides | editor `2`; export `<sup>^ x^</sup>` and `2` |
+   | `**[a][b]\^\^x^a[bx^a[b^**&#94;ab^` (from the generator) | `a[bx` on both sides | editor none there; export `<sup>^x^a[bx^a[b^</sup>` |
+
+   Still right: `\*\*bold\*\* x^2^`, `\*\*x^2^\*\* and more text`, `a\*b\*c^2^ d`, `snake\_case\_name^2^ and other\_`, `x^2^ \* y^3^ \* z^4^`. So the loss needs a pair of near escapes before the run and the same character (or, for a caret, any caret) at the end of the text node, which a line break, an emphasis or a link ends. That is narrow, but escaped `\*\*`, `\_\_` and `\<…\>` are what a converter (pandoc) and a careful writer produce, the run was drawn at every earlier commit, and nothing in the suite sees it: the corpus has no row with two escapes, the agreement oracle agrees on a loss, and the R2 oracle's alphabet is plain text. Fix, both parts: (a) in `reads`, read `\` followed by an ASCII punctuation character as that character (length 2, and never a delimiter, which `m.length == 1` already ensures), tried before the bare backslash, so an escape is a reading at the cursor like an entity and the lookahead passes through the next one; (b) in the skip search, let "ran out of source" confirm a match only when the text runs out with it (the legitimate case, `x^2^[a][b]^`, ends both), not when four more characters of text are still unread. Corpus rows with expected readings: `sup-between-double-escapes` (`\*\*x^2^\*\*` → `2`), `sup-between-single-escapes` (`\_^2^\_` → `2`), `sup-after-escaped-carets` (`\^\^x^2^` → `2`), `sup-after-double-escape-line-end` (`Use \*\*kwargs for O(n^2^) and \*args\*` → `2`), `sup-emphasis-after-escaped-caret` (`\_^\_ x^*2*^` → `2`). Add `\^`, `\*` and `\_` to the R2 oracle's fragments (its independent reader then treats `\^` as a caret that neither opens nor closes and ends the scan, as `isLiteral` does), since only an expected reading can see a loss on both sides. A mutation for the plan: remove (a) and the new rows fail.
+
+**P3**
+
+2. **A line of consecutive escapes with one caret costs about 70 to 110 times what it did.** Same cause as finding 1: every character that fails at the cursor runs the skip search to its bound (`maxSkip`, `:190`, `:276`). Debug build, CPU time of `analyze`, `23ecd04` → `45d855b`, for 8,000 repeats on one line: `\^` 3.8 → 265 ms, `\*` with a final `^` 2.8 → 274 ms, `\^^\^` 10.0 → 1,115 ms, `^[a][b^]` 14.5 → 276 ms, `a\\^` 8.2 → 191 ms. It is linear, not quadratic: 2,000 → 8,000 repeats is ×3.9 to ×4.5 in every shape tried, including thousands of `^` and `[]` pairs (`^`, `^[]`, `^[][]`, `x^2^[a][b] `, `x^2^[a][900 b's] `, `&^`, `&lt^;`, `&nbsp;&amp;^`, 600 escaped carets per line), because the search is bounded by 1,024 units and `aligns` by 2⁴ branches. The ordinary dropped-pair shapes cost 1.2 to 1.3 times the earlier commit. Fix (a) of finding 1 removes the escape cases; add one of these lines to `SupSubCostTests` (its baseline, the same line with `x` for `^`, already excludes the cost).
+
+3. **The oracle passes for its seed only: the weak reader and the strict reader raise false alarms on other seeds.** `Tests/DownwriteCoreTests/SupSubTests.swift:226-236` (`spanReading`). Five more seeds of the committed generator: 5,698 documents compared, 6 disagreements, none of them a real one. (i) Two: a subscript inside a subscript (`~[^1][^2]~H~2~O` is one node around another to cmark) is counted once per span by the weak reader and once by the export reader (`sub:"…H2H"` against `"…H2"`). (ii) One: `"<[^>]*>"` removes everything from a lone `<` to the next `>`, here a whole run. (iii) One: the `](u)` removal fires after an escaped `\[`, which is not a link, so the export keeps the `u`. (iv) One: a link whose text holds brackets (`[[a][b]^c](u)`) is not matched by the pattern, so the editor side keeps the `u`. (v) One strict: the editor hides a link's whole text when the text holds a pair cmark dropped or begins with a line break (`linkDelimiters`, `MarkdownAnalyzer.swift:809`, unchanged by this change), so a run inside that link is not "shown". None is caused by the recogniser, but the next fragment added to the generator will meet them. Fix: in the weak reader skip a `.sub` span that lies inside another, strip only `<b>`/`</b>` style tags (a letter after `<` or `</`), do not treat `\[` as a link's opening, and take the link's destination from the analysis' `links` instead of a pattern; then run the oracle over three seeds. The strict reader's entity pattern (`:205`) also lacks the hexadecimal form the weak one has (41 false alarms once `&#x5E;` is a fragment).
+
+4. **A dropped pair whose label repeats the text after it is entered by the matcher.** `SupSubSyntax.swift:257` (the character at the cursor is taken without a check) and `:270` (one character later). `x^[a][n^2^] n^2^ y`: the text ` n^2^` reads on inside the dropped `[n^2^]`, so its carets are mapped there: editor `<sup>` over `[a][n`, export `<sup>[a] n</sup>2^`. The same at `23ecd04`, so not a regression, and it needs four characters of the label to repeat what follows the pair. Leave it; it goes away if the recogniser ever names cmark's dropped pair (P3-6) instead of inferring it.
+
+5. **`x^2^[a](u)`: a superscript straight before an inline link is still lost on both sides, and the export loses the link.** First review, finding 4, re-probed: `E=mc^2^[ref](u) and y^3^` raises `3` only, on both sides (so the oracle's skip of inline attributes hides nothing between them), and exports as `E=mc^2ref and y<sup>3</sup>`: swift-markdown reads `^[ref](u)` as inline attributes and the renderer writes their text alone. The link's loss predates this change, but a superscript followed by a link is an ordinary sentence (`E=mc^2^[source](https://…)`), more so than the footnote pair of P3-6. Not cheap (the renderer must write an `InlineAttributes` node as `^` and a link, and the recogniser must count that caret), so a backlog item, the user's to file; it deserves a line in the plan's follow-up entry.
+
+### The oracle's two special cases
+
+Judged by switching each off over 5,698 documents (six seeds) and reading what then disagrees.
+
+- **`](u)` removed only after a `[` inside the span** (`:231`). Off: 9 more disagreements, every one a subscript that holds a whole link (`~[a^2^](u)~`: the export writes `<sub><a>a…</a></sub>`, the span's source holds `(u)`). A superscript never holds a link (the recogniser blanks a link's syntax), so the pattern only ever acts in subscripts. It cannot hide a lost or shifted run: it removes a destination's letters from a span that already covers them, and where the brackets are not a link the export writes the letters and the oracle reports it (that is false alarm iii above). Sound.
+- **The editor's second bracket pair in `^[a][b]` read on neither side** (`droppedByCmark`, `:179`). Off: 80 more disagreements, every one sampled a dropped pair inside a run or a subscript (`^[a][b]^`: editor `ab`, export `a`), which is P3-6. What it could hide is a run the editor draws wholly inside a dropped pair with nothing raised in the export. The recogniser excludes that by construction (both delimiters must be carets of the tree's text), no `.sub`/`.sup` span lies inside or across a dropped pair in the 5,698 documents, and where the matcher does map a caret into a dropped pair (finding 4) the export raises its counterpart and the oracle reports it (1,206 of 1,412 documents once `^[a][n^2^] n^2^` is a fragment). Sound. The pattern is an approximation of cmark's rule, stated as such in its comment.
+
+What the oracle cannot see, by design: a run lost on both sides (finding 1) and letters raised at another place with the same spelling (it compares letters in order, not positions). The corpus rows with expected readings are what cover those; finding 1 adds the rows that were missing.
+
+### P3 triage
+
+| Finding | Decision | Reason |
+|---|---|---|
+| This pass 2, escape lines cost | **Fix now**, with finding 1 | Same two-line cause; one more shape in `SupSubCostTests`. |
+| This pass 3, oracle seed fragility | **Fix now** | Test-only, small, and the generator gains fragments with finding 1's fix. |
+| This pass 4, label repeating the following text | Leave | Contrived (four repeated characters straight after a dropped pair), not a regression. |
+| This pass 5 / first review 4, `x^2^[a](u)` | Leave, backlog | Both sides agree; the link's loss predates the change; the fix reaches the renderer and the caret count. Name it in the plan's follow-up. |
+| Fourth pass 4, mixed-position overlap | Leave, backlog | As judged in the fourth pass; the follow-up entry has the scope. |
+| Fourth pass 5, cost with runs | Leave | Linear, guarded by `SupSubCostTests` (ratios 2.3 to 2.8 against 4 in this run). |
+| Fourth pass 6, dropped bracket lost from the export | Leave | cmark-gfm's doing, belongs with the footnotes work. |
+| Third pass 9, paragraph after a link reference definition, mixed tab and space in a list | Leave | Wrong before and after; `[r]: u⏎~~s~~ x^2^` still strikes `r]:` in the editor and raises nothing on either side; `- a⏎  b⏎⇥c x^2^ d^3^` is right now. Part of the follow-up. |
+| Fourth pass, line break in a link title (`[t](u "a⏎b") x^1^⏎y^2^` raises `1` only) | Leave | Listed in the plan as left wrong; both sides agree; rare. |
+| First review 3, attribute block's reveal on a multi-line setext heading | **Fix now** | Still open (`a⏎b {#x}⏎---`: reveal `{0,1}`, the block stays hidden with the caret on its own line, R10). One line (`lineReveal` of the block's line, `MarkdownAnalyzer.swift:350`) and one `AnalyzerTests` case. |
+| First review 5, superscript in an image's alt text | Done | `![x^2^](a.png)`: none on both sides. |
+| First review 6, caret entity as a delimiter | Done | `a&#94;x^ b`: none on both sides; the single-token footnote definition is the pinned known exception. |
+| First review 7, two meanings of whitespace | Leave | `a~b c~d` with a no-break space is a subscript, `a^b c^d` is not; both sides agree and spec R1 names "space, tab, line break". A spec wording decision, not a fix. |
+| First review 8, app test gaps | Leave to the gate | A baseline-offset styler test exists now (`StylerTests.swift:77`); the cursor-rect, rename and truncation cases need app tests, which this pass does not run. Either add them or amend the plan's *Proof*. |
+| First review 9, spec R13 wording | Done | R13 reads "optional leading (up to three) … spaces or tabs". |
+
+### Tests run (fifth pass)
+
+- `swift test --filter DownwriteCoreTests` at `45d855b`, probes removed: 851 tests, 0 failures. `ORACLE: 1000 documents, 49 skipped (inline attributes), 951 compared (328 strict, 623 weak where cmark misplaces inline syntax), 782 with sub/sup runs, 0 disagreements`; `R2 ORACLE: 300 plain documents, 269 with runs, 0 wrong`; `TIMING: supsub` ratios 2.34, 2.59, 2.84, 2.42 and 4.2 for 4× the lines.
+- Probes (temporary, removed): about 90 hand-written documents at `45d855b`, the escape and generator cases also at `23ecd04`; the oracle's generator with six seeds, with each special case switched off, and with 18 extra fragment families one at a time (escapes, hexadecimal and named caret entities, bare `&`, non-ASCII, dropped pairs with carets in the label); 17 pathological shapes at 2,000 and 8,000 repeats at both commits.
+- Not run, by instruction: app tests, full `swift test`, `scripts/ci-local.sh`, the app, the e2e. Linux not run. No release benchmark (the debug ratios are what finding 2 rests on).
