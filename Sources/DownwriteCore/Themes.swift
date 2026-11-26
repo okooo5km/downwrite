@@ -49,7 +49,7 @@ public enum ThemeCatalog {
             quoteBar: RGBA(hex: 0x7287FD, alpha: 0.55),              // lavender
             highlightBackground: RGBA(hex: 0xDF8E1D, alpha: 0.35),   // yellow
             rule: RGBA(hex: 0xBCC0CC),                               // surface1
-            selection: RGBA(hex: 0x7C7F93, alpha: 0.25))),           // overlay2
+            selection: RGBA(hex: 0x7C7F93, alpha: 0.25)).with(tokens: .catppuccinLatte)), // overlay2
         ThemeDefinition(id: "radix-light", name: "Radix", appearance: .light, palette: Palette(
             background: RGBA(hex: 0xFCFCFD),                         // slate 1
             text: RGBA(hex: 0x1C2024),                               // slate 12
@@ -63,7 +63,7 @@ public enum ThemeCatalog {
             quoteBar: RGBA(hex: 0xABBDF9),                           // indigo 7
             highlightBackground: RGBA(hex: 0xFFE770, alpha: 0.75),   // yellow 5
             rule: RGBA(hex: 0xD9D9E0),                               // slate 6
-            selection: RGBA(hex: 0x3E63DD, alpha: 0.22))),           // indigo 9
+            selection: RGBA(hex: 0x3E63DD, alpha: 0.22)).with(tokens: .radixLight)), // indigo 9
 
         ThemeDefinition(id: defaultDarkID, name: "Downwrite", appearance: .dark, palette: Palette.palette(for: .dark)),
         ThemeDefinition(id: "catppuccin-mocha", name: "Catppuccin Mocha", appearance: .dark, palette: Palette(
@@ -79,7 +79,7 @@ public enum ThemeCatalog {
             quoteBar: RGBA(hex: 0xB4BEFE, alpha: 0.45),              // lavender
             highlightBackground: RGBA(hex: 0xF9E2AF, alpha: 0.25),   // yellow
             rule: RGBA(hex: 0x45475A),                               // surface1
-            selection: RGBA(hex: 0x9399B2, alpha: 0.25))),           // overlay2
+            selection: RGBA(hex: 0x9399B2, alpha: 0.25)).with(tokens: .catppuccinMocha)), // overlay2
         ThemeDefinition(id: "radix-dark", name: "Radix", appearance: .dark, palette: Palette(
             background: RGBA(hex: 0x111113),                         // slate dark 1
             text: RGBA(hex: 0xEDEEF0),                               // slate dark 12
@@ -93,7 +93,7 @@ public enum ThemeCatalog {
             quoteBar: RGBA(hex: 0x304384),                           // indigo dark 6
             highlightBackground: RGBA(hex: 0x665417),                // yellow dark 7
             rule: RGBA(hex: 0x363A3F),                               // slate dark 6
-            selection: RGBA(hex: 0x3E63DD, alpha: 0.5))),            // indigo dark 9
+            selection: RGBA(hex: 0x3E63DD, alpha: 0.5)).with(tokens: .radixDark)), // indigo dark 9
     ]
 
     /// The themes offered for one appearance, in picker order (Downwrite first).
@@ -155,6 +155,10 @@ public struct StoredTheme: Codable, Equatable, Sendable {
     public var source: String
     /// Palette entries as `#RRGGBB` / `#RRGGBBAA`, keyed by `Palette` property name.
     public var colors: [String: String]
+    /// The theme's own syntax-highlighting colours as `#RRGGBB`, keyed by token kind name (`comment`, `string` …); absent
+    /// when the theme has none (then they are derived from the palette, as for every file written before highlighting).
+    /// Kept out of `colors`, which holds exactly the palette's thirteen keys; `version` stays 1 because old builds ignore it.
+    public var tokens: TokenEntries?
 
     public init(id: String, name: String, appearance: Theme, source: String, palette: Palette) {
         self.id = id
@@ -168,6 +172,7 @@ public struct StoredTheme: Codable, Equatable, Sendable {
             "inlineCodeBackground": palette.inlineCodeBackground.hexString, "quoteBar": palette.quoteBar.hexString,
             "highlightBackground": palette.highlightBackground.hexString, "rule": palette.rule.hexString, "selection": palette.selection.hexString,
         ]
+        self.tokens = palette.customTokens.map(TokenEntries.init)
     }
 
     /// The identifier an imported theme gets: stable for the same name and appearance, so importing a theme again replaces it.
@@ -187,9 +192,16 @@ public struct StoredTheme: Codable, Equatable, Sendable {
               let marker = color("marker"), let accent = color("accent"), let link = color("link"), let codeText = color("codeText"),
               let codeBackground = color("codeBackground"), let inline = color("inlineCodeBackground"), let quote = color("quoteBar"),
               let highlight = color("highlightBackground"), let rule = color("rule"), let selection = color("selection") else { return nil }
-        let palette = Palette(background: background, text: text, secondaryText: secondary, marker: marker, accent: accent, link: link,
-                              codeText: codeText, codeBackground: codeBackground, inlineCodeBackground: inline, quoteBar: quote,
-                              highlightBackground: highlight, rule: rule, selection: selection)
-        return ThemeDefinition(id: id, name: name, appearance: appearance, palette: palette)
+        let base = Palette(background: background, text: text, secondaryText: secondary, marker: marker, accent: accent, link: link,
+                           codeText: codeText, codeBackground: codeBackground, inlineCodeBackground: inline, quoteBar: quote,
+                           highlightBackground: highlight, rule: rule, selection: selection)
+        return ThemeDefinition(id: id, name: name, appearance: appearance, palette: base.with(tokens: tokenColors(for: base)))
+    }
+
+    /// The stored token colours over the palette's derived ones (a missing, unknown or unreadable entry keeps the derived
+    /// colour for its kind), made legible on the code card; nil when nothing usable is stored, which shows derived colours.
+    private func tokenColors(for palette: Palette) -> TokenColors? {
+        guard let tokens, TokenKind.allCases.contains(where: { tokens.values[$0.name].flatMap { RGBA(cssHex: $0) } != nil }) else { return nil }
+        return tokens.colors(over: .derived(from: palette), background: palette.codeBackground)
     }
 }

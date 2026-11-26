@@ -227,5 +227,96 @@ final class VSCodeThemeTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(p.text.contrast(with: p.inlineCodeBackground), 3.9, "\(label) inline code", file: file, line: line)
         XCTAssertGreaterThanOrEqual(p.text.contrast(with: flat(p.highlightBackground, bg)), 3.0, "\(label) highlight", file: file, line: line)
         XCTAssertGreaterThanOrEqual(p.text.contrast(with: flat(p.selection, bg)), 2.9, "\(label) selection", file: file, line: line)
+        assertTokenFloors(p, label, file: file, line: line)
+    }
+
+    /// Spec R19: every token colour opaque, comments 3.0 and every other kind 4.5 against the code card.
+    private func assertTokenFloors(_ p: Palette, _ label: String, file: StaticString = #filePath, line: UInt = #line) {
+        for kind in TokenKind.allCases {
+            let c = p.tokens[kind]
+            XCTAssertEqual(c.a, 1, "\(label) token \(kind.name) opaque", file: file, line: line)
+            XCTAssertGreaterThanOrEqual(c.contrast(with: p.codeBackground), kind == .comment ? 3.0 : 4.5,
+                                        "\(label) token \(kind.name)", file: file, line: line)
+        }
+    }
+
+    // MARK: Token colours (spec R16)
+
+    func testTokenRulesColourTheirKindsAndTheRestIsDerived() throws {
+        let theme = """
+        { "colors": { "editor.background": "#ffffff", "editor.foreground": "#202020", "textCodeBlock.background": "#f4f4f4" },
+          "tokenColors": [
+            { "scope": "comment", "settings": { "foreground": "#6a737d" } },
+            { "scope": ["string.quoted", "string"], "settings": { "foreground": "#032f62" } },
+            { "scope": "storage.type", "settings": { "foreground": "#b31d28" } },
+            { "scope": "entity.name.function", "settings": { "foreground": "#6f42c180" } },
+            { "scope": "markup.inserted", "settings": { "fontStyle": "bold" } } ] }
+        """
+        let t = try VSCodeTheme.convert(theme, fallbackName: "x")
+        let card = t.palette.codeBackground
+        XCTAssertEqual(card, RGBA(hex: 0xF4F4F4))
+        let tokens = try XCTUnwrap(t.palette.customTokens)
+        XCTAssertEqual(tokens[.comment], RGBA(hex: 0x6A737D), "legible already: kept")
+        XCTAssertEqual(tokens[.string], RGBA(hex: 0x032F62))
+        XCTAssertEqual(tokens[.keyword], RGBA(hex: 0xB31D28), "no `keyword` rule: `storage.type` is next")
+        XCTAssertEqual(tokens[.function], RGBA(hex: 0x6F42C1, alpha: Double(0x80) / 255).flattened(over: card)
+            .ensuringContrast(4.5, against: card, toward: RGBA(0, 0, 0)), "flattened over the card, then made legible")
+        XCTAssertEqual(tokens[.meta], tokens[.function], "`entity.name.function.decorator` is under the function rule, as in VS Code")
+        let derived = TokenColors.derived(from: t.palette)
+        for kind in [TokenKind.number, .type, .constant, .property, .tag, .attribute, .inserted, .deleted] {
+            XCTAssertEqual(tokens[kind], derived[kind], "\(kind.name): no rule (a rule without a foreground counts as none)")
+        }
+        assertTokenFloors(t.palette, "rules")
+    }
+
+    func testTheScopesAreTriedInTheSpecsOrder() throws {
+        func keyword(_ rules: String) throws -> RGBA {
+            let t = try VSCodeTheme.convert(##"{ "colors": { "editor.background": "#ffffff" }, "tokenColors": [\##(rules)] }"##, fallbackName: "x")
+            return t.palette.tokens[.keyword]
+        }
+        XCTAssertEqual(try keyword(##"{ "scope": "storage", "settings": { "foreground": "#aa0000" } }, { "scope": "keyword", "settings": { "foreground": "#0000aa" } }"##),
+                       RGBA(hex: 0x0000AA), "keyword before storage")
+        XCTAssertEqual(try keyword(##"{ "scope": "storage", "settings": { "foreground": "#aa0000" } }, { "scope": "storage.type", "settings": { "foreground": "#00aa00" } }"##)
+            .hexString, RGBA(hex: 0x00AA00).ensuringContrast(4.5, against: RGBA(hex: 0xFFFFFF).mixed(with: RGBA(0, 0, 0), 0.05), toward: RGBA(0, 0, 0)).hexString,
+                       "storage.type before storage")
+        XCTAssertEqual(try keyword(##"{ "scope": "keyword.control", "settings": { "foreground": "#aa0000" } }"##),
+                       TokenColors.derived(from: try VSCodeTheme.convert(##"{ "colors": { "editor.background": "#ffffff" } }"##, fallbackName: "x").palette)[.keyword],
+                       "a narrower rule does not colour the kind's scope")
+    }
+
+    func testAThemeWithoutTokenRulesHasNoSetOfItsOwn() throws {
+        let t = try VSCodeTheme.convert(paper, fallbackName: "x")
+        XCTAssertNil(t.palette.customTokens)
+        XCTAssertEqual(t.palette.tokens, TokenColors.derived(from: t.palette))
+        let m = try VSCodeTheme.convert(midnight, fallbackName: "x")
+        XCTAssertNil(m.palette.customTokens, "Midnight's rules are for headings and links only")
+    }
+
+    func testHostileTokenColoursAreNudgedIntoLegibility() throws {
+        let scopes = VSCodeTheme.tokenScopes.values.flatMap { $0 }
+        let rules = scopes.map { ##"{ "scope": "\##($0)", "settings": { "foreground": "#21212180" } }"## }.joined(separator: ",")
+        let theme = ##"{ "colors": { "editor.background": "#202020", "textCodeBlock.background": "#222222" }, "tokenColors": [\##(rules)] }"##
+        let t = try VSCodeTheme.convert(theme, fallbackName: "hostile")
+        XCTAssertNotNil(t.palette.customTokens)
+        assertLegible(t.palette, "hostile tokens")
+    }
+
+    func testRandomThemesWithTokenRulesAreAlwaysLegible() throws {
+        var seed: UInt64 = 0x7E57_C0DE_70C3_A5E5
+        func next() -> UInt32 { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return UInt32(truncatingIfNeeded: seed >> 33) }
+        func color() -> String { String(format: "#%06X", next() & 0xFFFFFF) }
+        let scopes = VSCodeTheme.tokenScopes.values.flatMap { $0 }.sorted()
+        for i in 0..<300 {
+            let rules = scopes.filter { _ in next() % 3 == 0 }.map { scope -> String in
+                let alpha = next() % 4 == 0 ? String(format: "%02X", next() & 0xFF) : ""
+                return ##"{ "scope": "\##(scope)", "settings": { "foreground": "\##(color())\##(alpha)" } }"##
+            }.joined(separator: ",")
+            let theme = """
+            { "colors": { "editor.background": "\(color())", "editor.foreground": "\(color())", "textCodeBlock.background": "\(color())" },
+              "tokenColors": [\(rules)] }
+            """
+            let t = try VSCodeTheme.convert(theme, fallbackName: "random \(i)")
+            assertLegible(t.palette, "random tokens #\(i)")
+        }
     }
 }
