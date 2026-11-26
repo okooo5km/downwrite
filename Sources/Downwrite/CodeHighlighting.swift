@@ -28,7 +28,7 @@ final class CodeHighlighting {
 
     /// Brings the token table up to date with `analysis`.
     func prepare(_ analysis: MarkdownAnalysis) {
-        guard analysis.codeBlocks != blocks else { return }
+        guard !HighlightCache.sameBlocks(analysis.codeBlocks, blocks) else { return }   // exact in code units (P2)
         blocks = analysis.codeBlocks
         highlights = cache.highlights(for: blocks)
     }

@@ -142,4 +142,38 @@ final class HighlightCacheTests: XCTestCase {
         XCTAssertEqual(h[line: 2], [CodeToken(range: NSRange(location: 17, length: 3), kind: .string)])
         XCTAssertEqual(h.lines.count, 2)
     }
+
+    /// Verifier finding P2: a `String` key compares by canonical equivalence, so a block written with `é` (U+00E9) and one
+    /// with `e` + U+0301 shared one entry and the second got the first's UTF-16 offsets. The key compares code units.
+    func testBlocksThatDifferOnlyInNormalisationAreLexedApart() {
+        let nfc = "x = \"caf\u{E9}\" // c", nfd = "x = \"cafe\u{301}\" // c"
+        XCTAssertEqual(nfc, nfd, "precondition: Swift calls the two the same string")
+        let doc = "```js\n\(nfc)\n```\n\n```js\n\(nfd)\n```\n"
+        let (cache, asked) = recordingCache()
+        let h = cache.highlights(for: blocks(doc))
+        XCTAssertEqual(cache.lexRuns, 2, "the two blocks' code units differ")
+        XCTAssertEqual(asked().map { Array($0.utf16) }, ["js:" + nfc, "js:" + nfd].map { Array($0.utf16) })
+        let units = Array(doc.utf16)
+        func texts(_ line: Int) -> [String] {
+            h[line: line].map { "\($0.kind.name) " + String(decoding: units[$0.range.location..<NSMaxRange($0.range)], as: UTF16.self) }
+        }
+        XCTAssertEqual(texts(1).map { Array($0.utf16) }, ["string \"caf\u{E9}\"", "comment // c"].map { Array($0.utf16) })
+        XCTAssertEqual(texts(5).map { Array($0.utf16) }, ["string \"cafe\u{301}\"", "comment // c"].map { Array($0.utf16) })
+        XCTAssertEqual(cache.count, 2)
+        _ = cache.highlights(for: blocks(doc))
+        XCTAssertEqual(cache.lexRuns, 2, "and each is found again")
+    }
+
+    /// The same finding for the editor's "did the blocks change" check: two canonically equivalent codes of equal UTF-16 length
+    /// (ẹ́ written e + U+0323 + U+0301 then U+1EB9 + U+0301, and the other way round) make blocks `CodeBlockInfo` calls equal,
+    /// with different tokens (`0xe` is a hex number, `0x` before U+1EB9 is not).
+    func testSameBlocksComparesCodeUnits() {
+        let a = blocks("```js\nx = 0xe\u{323}\u{301}\u{1EB9}\u{301}\n```\n")
+        let b = blocks("```js\nx = 0x\u{1EB9}\u{301}e\u{323}\u{301}\n```\n")
+        XCTAssertEqual(a, b, "precondition: CodeBlockInfo's == is canonical equivalence")
+        XCTAssertNotEqual(Highlighter.tokens(a[0].text, infoWord: "js"), Highlighter.tokens(b[0].text, infoWord: "js"))
+        XCTAssertFalse(HighlightCache.sameBlocks(a, b))
+        XCTAssertTrue(HighlightCache.sameBlocks(a, a))
+        XCTAssertFalse(HighlightCache.sameBlocks(a, a + b))
+    }
 }

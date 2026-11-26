@@ -219,6 +219,30 @@ final class HighlightEditorTests: XCTestCase {
                        Palette.palette(for: .light).tokens[.string].nsColor)
     }
 
+    /// Verifier finding P2: an edit that swaps two canonically equivalent forms of the same length (ẹ́ as e + U+0323 + U+0301
+    /// then U+1EB9 + U+0301, and the other way round) leaves blocks that `CodeBlockInfo`'s `==` calls equal; the token table
+    /// must still follow the new code units (`0xe` is a hex number, `0x` before U+1EB9 is not).
+    func testSwappingEquivalentFormsOfTheSameLengthMatchesAFreshStyle() throws {
+        let before = "x = 0xe\u{323}\u{301}\u{1EB9}\u{301}", after = "x = 0x\u{1EB9}\u{301}e\u{323}\u{301}"
+        XCTAssertEqual(before, after)
+        XCTAssertEqual(before.utf16.count, after.utf16.count)
+        let doc = "```js\n\(before)\n```\n\nend\n"
+        let h = highlighted(doc)
+        let code = NSRange(location: 6, length: before.utf16.count)
+        XCTAssertEqual(h.color(at: code.location + 6), tokenColor(.number, h), "precondition: `0xe` is a number")
+        XCTAssertTrue(h.textView.shouldChangeText(in: code, replacementString: after))
+        h.textView.textStorage!.replaceCharacters(in: code, with: after)
+        h.textView.didChangeText()
+        _ = h.coordinator.flushPendingAnalysis()
+        let text = h.textView.string
+        XCTAssertEqual(Array(text.utf16), Array(("```js\n\(after)\n```\n\nend\n").utf16))
+        let fresh = highlighted(text)
+        for i in code.location..<NSMaxRange(code) {
+            XCTAssertEqual(h.color(at: i), fresh.color(at: i), "offset \(i)")
+        }
+        XCTAssertNotEqual(h.color(at: code.location + 6), tokenColor(.number, h), "the `e` is no longer in the number")
+    }
+
     // MARK: R10: when the lexer runs
 
     private func highlightableKeys(_ h: EditorHarness) -> Int {

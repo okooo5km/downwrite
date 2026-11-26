@@ -93,9 +93,33 @@ public struct CodeHighlights: Equatable, Sendable {
 /// the entries it used and drops the rest, so the cache holds only what the current document needs; text that comes back
 /// later (an undo of a block edit) is lexed once more. `lexRuns` counts lexer calls; `lexer` is the test seam.
 public final class HighlightCache {
+    /// A block's info word and code. Equal only when the code is the same code units: `String`'s `==` is canonical
+    /// equivalence, under which `é` (U+00E9) and `e` + U+0301 are one string, though their tokens' UTF-16 offsets differ
+    /// (verifier finding P2). The hash stays `String`'s, which is consistent with the stricter equality.
     public struct Key: Hashable, Sendable {
         public var language: String
         public var text: String
+
+        public static func == (a: Key, b: Key) -> Bool {
+            a.language == b.language && HighlightCache.sameUnits(a.text, b.text)
+        }
+
+        public func hash(into hasher: inout Hasher) {
+            hasher.combine(language)
+            hasher.combine(text)
+        }
+    }
+
+    /// Whether `a` and `b` are the same code units, not merely canonically equivalent. Same scalars means same UTF-8 bytes and
+    /// same UTF-16 units; the UTF-8 view of a native string is its storage, so this is a byte comparison.
+    public static func sameUnits(_ a: String, _ b: String) -> Bool {
+        a.utf8.count == b.utf8.count && a.utf8.elementsEqual(b.utf8)
+    }
+
+    /// Whether two lists of code blocks are equal and every block's code is the same code units (see `sameUnits`).
+    /// `CodeBlockInfo`'s own `==` compares `text` by canonical equivalence.
+    public static func sameBlocks(_ a: [CodeBlockInfo], _ b: [CodeBlockInfo]) -> Bool {
+        a == b && zip(a, b).allSatisfy { sameUnits($0.text, $1.text) }
     }
 
     /// How many times the lexer has run.
