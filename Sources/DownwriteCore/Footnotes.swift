@@ -187,8 +187,23 @@ public struct FootnoteTable: Equatable, Sendable {
 /// is changed before cmark sees it: the analyzer replaces its `[` with `mask` (same UTF-16 length) and the export puts a backslash before
 /// it. Which candidates are definitions is then read from the top-level blocks of that parse (`definitions(in:candidates:blocks:)`).
 public enum Footnotes {
-    /// What the analyzer's parse sees instead of a candidate's `[`. Never written to the editor, the file or any output.
+    /// What the analyzer's parse sees instead of a candidate's `[` (`mask(for:)` picks another when the text already holds this one).
+    /// Never written to the editor, the file or any output.
     static let mask: UInt16 = 0xE00F
+
+    /// The mask for a text: the first of U+E00F … U+E0FF that the text does not contain, so that putting a mask back into `[` never
+    /// touches a character of the document's own. (A text holding all 241 of them keeps U+E00F.)
+    static func mask(for units: [UInt16]) -> UInt16 {
+        var used = Set<UInt16>()
+        for u in units where u >= 0xE00F && u <= 0xE0FF { used.insert(u) }
+        return (mask...0xE0FF).first { !used.contains($0) } ?? mask
+    }
+
+    /// `s` with every `mask` scalar put back to the `[` it stands for.
+    static func unmask(_ s: String, _ mask: UInt16) -> String {
+        guard s.unicodeScalars.contains(where: { $0.value == UInt32(mask) }) else { return s }
+        return String(String.UnicodeScalarView(s.unicodeScalars.map { $0.value == UInt32(mask) ? "[" : $0 }))
+    }
     /// The export's reference sentinel: `[` U+E003 `N-k` U+E004 `]` stands for occurrence k of note N.
     static let sentinelOpen: Unicode.Scalar = "\u{E003}"
     static let sentinelClose: Unicode.Scalar = "\u{E004}"
@@ -440,7 +455,7 @@ public enum Footnotes {
                     guard next.lines.lowerBound == end + 1 else { break }
                     if endsWithParagraph == nil {
                         let markdown = definition(src, candidate, through: end).markdown
-                        let document = Document(parsing: maskedText(markdown), options: [.disableSmartOpts])
+                        let document = Document(parsing: maskedText(markdown).text, options: [.disableSmartOpts])
                         endsWithParagraph = document.childCount > 0 && document.child(at: document.childCount - 1) is Paragraph
                     }
                     guard endsWithParagraph == true else { break }
@@ -519,13 +534,14 @@ public enum Footnotes {
     }
 
     /// `text` with every candidate masked, for a parse that must not see definitions as link reference definitions.
-    static func maskedText(_ text: String) -> String {
+    static func maskedText(_ text: String) -> (text: String, mask: UInt16) {
         let src = SourceText(text)
         let found = candidates(in: src)
-        guard !found.isEmpty else { return text }
+        guard !found.isEmpty else { return (text, mask) }
         var units = src.units
-        for c in found { units[c.bracket] = mask }
-        return String(decoding: units, as: UTF16.self)
+        let m = mask(for: units)
+        for c in found { units[c.bracket] = m }
+        return (String(decoding: units, as: UTF16.self), m)
     }
 
     // MARK: References
@@ -632,7 +648,8 @@ public enum Footnotes {
     // MARK: Plain text
 
     static func plainText(ofMarkdown markdown: String) -> String {
-        let document = Document(parsing: maskedText(markdown), options: [.disableSmartOpts])
+        let masked = maskedText(markdown)
+        let document = Document(parsing: masked.text, options: [.disableSmartOpts])
         var blocks: [String] = []
         func inline(_ node: Markup) -> String {
             var out = ""
@@ -675,7 +692,7 @@ public enum Footnotes {
         }
         for c in document.children { block(c) }
         let text = blocks.filter { !$0.isEmpty }.joined(separator: "\n\n")
-        return String(String.UnicodeScalarView(text.unicodeScalars.map { $0.value == UInt32(mask) ? "[" : $0 }))
+        return masked.text == markdown ? text : unmask(text, masked.mask)
     }
 
     // MARK: Export

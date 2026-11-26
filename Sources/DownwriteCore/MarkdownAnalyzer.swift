@@ -86,6 +86,8 @@ private struct Builder {
     private var maskedUnits: [UInt16] = []
     /// Whether any candidate was masked: node strings (code, alt text, destinations) may then carry the mask and are unmasked.
     private var hasMasks = false
+    /// The character the candidates' `[` became: one the document does not contain (`Footnotes.mask(for:)`).
+    private var mask = Footnotes.mask
     /// Footnote definitions found in the document (never in `subMode` or `cellMode`), in document order.
     private var definitions: [FootnoteDefinition] = []
     /// Every `[^label]` found in inline text, in this builder's coordinates, before matching.
@@ -120,7 +122,8 @@ private struct Builder {
         var candidates: [Footnotes.Candidate] = []
         if !cellMode {
             candidates = Footnotes.candidates(in: src, from: subMode ? 0 : (FrontMatter.endLine(in: src).map { $0 + 1 } ?? 0))
-            for c in candidates { units[c.bracket] = Footnotes.mask }
+            if !candidates.isEmpty { mask = Footnotes.mask(for: src.units) }
+            for c in candidates { units[c.bracket] = mask }
             hasMasks = !candidates.isEmpty
         }
         var parsed = parse(units)
@@ -249,8 +252,7 @@ private struct Builder {
 
     /// A string cmark took from the parsed text, with any footnote mask put back to the `[` it stands for.
     private func unmasked(_ s: String) -> String {
-        guard hasMasks, s.unicodeScalars.contains(where: { $0.value == UInt32(Footnotes.mask) }) else { return s }
-        return String(String.UnicodeScalarView(s.unicodeScalars.map { $0.value == UInt32(Footnotes.mask) ? "[" : $0 }))
+        hasMasks ? Footnotes.unmask(s, mask) : s
     }
 
     func finish() -> MarkdownAnalysis {

@@ -380,6 +380,19 @@ final class FootnotesTests: XCTestCase {
         XCTAssertEqual(MarkdownAnalyzer.analyze("- a\n\n  ```\n  [^1]: in code\n  ```\n").codeBlocks.map(\.text), ["[^1]: in code"])
     }
 
+    /// Review finding 7: a document's own U+E00F (the mask's character) stays itself; only masked positions turn back into `[`.
+    func testADocumentsOwnMaskCharacterIsKept() {
+        let own = "\u{E00F}"
+        let a = MarkdownAnalyzer.analyze("```\na\(own)b\n```\n\n[l](u\(own)v) ![x\(own)y](i\(own).png)\n\n- [^1]: x\n")
+        XCTAssertEqual(a.codeBlocks.map(\.text), ["a\(own)b"])
+        XCTAssertEqual(a.links.map(\.destination), ["u\(own)v"])
+        XCTAssertEqual(a.images.map(\.alt), ["x\(own)y"])
+        XCTAssertEqual(a.images.map(\.source), ["i\(own).png"])
+        let t = table("A[^1]\n\n[^1]: a\(own)b\n\n    - [^2]: c\n")
+        XCTAssertEqual(t.plainText(of: t.notes[0]), "a\(own)b\n\n[^2]: c")
+        XCTAssertEqual(Footnotes.plainText(ofMarkdown: "\(own)\n- [^2]: c"), "\(own)\n\n[^2]: c")
+    }
+
     // MARK: The table's lookups
 
     func testLookups() {
