@@ -25,7 +25,9 @@ enum SVGWriter {
     /// Source text as character data or as an attribute value (R6). Besides the five XML characters, `=` and `:` are
     /// written as numeric references (`&#61;`, `&#58;`), which draw the same, so `onerror=` and `javascript:` in a label
     /// can never look like an event handler or a script URL to `DocumentAssemble.unsafeSVG` (which matches
-    /// case-insensitively, with ICU's case folding, so encoding only the exact spellings would not be enough). Characters
+    /// case-insensitively, with ICU's case folding, so encoding only the exact spellings would not be enough). `#` is
+    /// written `&#35;`, so a label such as `See #arrowhead` is never taken for a reference to an element's id when the
+    /// export renames ids (`DocumentAssemble.rewriteSVGIDs`). Characters
     /// XML does not allow (C0 controls other than tab, line feed and carriage return, U+FFFE, U+FFFF) and the three
     /// private-use characters the HTML export uses as markers (U+E000…U+E002) become U+FFFD.
     static func text(_ value: String) -> String {
@@ -40,6 +42,7 @@ enum SVGWriter {
             case "'": out += "&#39;"
             case "=": out += "&#61;"
             case ":": out += "&#58;"
+            case "#": out += "&#35;"
             case "\t", "\n", "\r": out.unicodeScalars.append(scalar)
             default:
                 let v = scalar.value

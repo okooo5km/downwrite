@@ -34,6 +34,17 @@ final class PieTests: XCTestCase {
         } else { XCTFail() }
     }
 
+    /// Final review #6: `showData` prints each value as the source wrote it, not through the two-decimal coordinate format.
+    func testShowDataPrintsValuesAsWritten() throws {
+        let source = "pie showData\n  \"a\" : 0.125\n  \"b\" : 12345678901234\n  \"c\" : 007"
+        XCTAssertEqual(try parse(source).slices.map(\.text), ["0.125", "12345678901234", "007"])
+        guard case .svg(let svg, _, _) = NativeMermaid.render(source, theme: .zincLight) else { return XCTFail() }
+        let texts = DiagramSVG.parse(svg)?.ops.compactMap { op -> String? in if case .text(let t) = op { return t.string }; return nil } ?? []
+        for value in ["0.125", "12345678901234", "007"] { XCTAssertTrue(texts.contains(value), "\(value) not in \(texts)") }
+        XCTAssertFalse(texts.contains("0.13"))
+        XCTAssertFalse(texts.contains("1000000000000"))
+    }
+
     func testEdgeSyntax() throws {
         let chart = try parse(try DiagramFixtures.named("pie-edge").source)
         // A repeated label keeps its first row; zero, decimals, `.25` and a missing space before the colon are read.

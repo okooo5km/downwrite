@@ -186,7 +186,7 @@ extension DocumentHTML {
 
         let names = order.sorted { $0.count > $1.count }.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "|")
         let reference = try! NSRegularExpression(pattern:
-            "#(\(names))(?![\\w:-])|(?<![\\w:-])(?:id|aria-labelledby|aria-describedby)\\s*=\\s*[\"'](\(names))(?=[\"'])")
+            "(?<!&)#(\(names))(?![\\w:-])|(?<![\\w:-])(?:id|aria-labelledby|aria-describedby)\\s*=\\s*[\"'](\(names))(?=[\"'])")
         var out = ""
         var at = 0
         for m in reference.matches(in: svg, range: whole) {

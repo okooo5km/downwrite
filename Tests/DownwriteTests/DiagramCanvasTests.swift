@@ -303,9 +303,9 @@ final class DiagramCanvasTests: XCTestCase {
         XCTAssertEqual(renderer.renderCount, renders + 1, "a burst of five keys renders once")
         let texts = card.drawing?.ops.compactMap { op -> String? in if case .text(let t) = op { return t.string }; return nil } ?? []
         XCTAssertTrue(texts.contains(label + "xyzwv"), "\(texts)")
-        if h.coordinator.overlay.reservedHeights == reservedBefore {
-            XCTAssertEqual(observed.value, [], "the picture's height did not change, so nothing may write the text storage")
-        }
+        // (A left-to-right chart is as tall as its tallest node: a longer label widens it and leaves its height alone.)
+        XCTAssertEqual(h.coordinator.overlay.reservedHeights, reservedBefore, "the label edit was chosen to keep the picture's height")
+        XCTAssertEqual(observed.value, [], "the picture's height did not change, so nothing may write the text storage")
         XCTAssertTrue(cards(h).first === card)
 
         // Outside every diagram: no render, the card untouched.
@@ -360,15 +360,22 @@ final class DiagramCanvasTests: XCTestCase {
     // MARK: R18, R19
 
     func testErrorAndUnsupportedCards() async throws {
-        let h = EditorHarness(text: fence("not a diagram at all ???") + "\ntext\n\n" + fence("journey\n  title Day\n  section Work\n    Code: 5: Me") + "\nend\n")
+        // An unknown keyword, and an error inside a type Downwrite draws (the flowchart reader refuses the direction `XY`).
+        let h = EditorHarness(text: fence("not a diagram at all ???") + "\ntext\n\n" + fence("journey\n  title Day\n  section Work\n    Code: 5: Me")
+                              + "\nmore\n\n" + fence("flowchart XY\n  A --> B") + "\nend\n")
         h.select(h.storage.length)
-        let ready = await waitUntil { cards(h).count == 2 && cards(h).allSatisfy { $0.labelText != nil && $0.labelText != "Rendering…" } }
+        let ready = await waitUntil { cards(h).count == 3 && cards(h).allSatisfy { $0.labelText != nil && $0.labelText != "Rendering…" } }
         XCTAssertTrue(ready)
         let byLine = Dictionary(uniqueKeysWithValues: h.coordinator.overlay.reservedHeights.map { ($0.key, $0.value) })
-        XCTAssertEqual(byLine.values.sorted(), [56, 56], "\(byLine)")
+        XCTAssertEqual(byLine.values.sorted(), [56, 56, 56], "\(byLine)")
         let sorted = cards(h).sorted { $0.frame.minY < $1.frame.minY }
-        let error = sorted[0], note = sorted[1]
+        let error = sorted[0], note = sorted[1], inType = sorted[2]
         XCTAssertTrue(error.labelText?.hasPrefix("Diagram error — ") ?? false, error.labelText ?? "")
+        XCTAssertTrue(inType.labelText?.hasPrefix("Diagram error — ") ?? false, inType.labelText ?? "")
+        XCTAssertTrue(inType.labelText?.contains("flowchart XY") ?? false, inType.labelText ?? "")
+        XCTAssertEqual(inType.labelStyle, .error)
+        XCTAssertEqual(inType.labelColor, .systemRed)
+        XCTAssertNil(inType.drawing)
         XCTAssertEqual(error.labelStyle, .error)
         XCTAssertEqual(error.labelColor, .systemRed)
         XCTAssertEqual(note.labelText, MermaidSupport.unsupportedNote(kind: "journey"))
@@ -586,6 +593,32 @@ final class DiagramCanvasTests: XCTestCase {
     }
 
     // MARK: The renderer
+
+    /// Final review #4: a request cancelled while it waits for its slot is not rendered when it wakes.
+    func testACancelledWaitingRequestIsNotRendered() async {
+        let r = DiagramRenderer.shared
+        let theme = Self.lightPalette.diagramTheme()
+        let gate = DispatchSemaphore(value: 0)
+        let released = Recorded(false)
+        func release() { if !released.value { released.value = true; gate.signal() } }
+        addTeardownBlock { MainActor.assumeIsolated { release() } }
+        let slot = DiagramRenderer.Slot()
+        let tag = UUID().uuidString.prefix(6)
+        let renders = r.renderCount
+        r.runOnRenderThread { gate.wait() }                 // (holds the first request in flight)
+        let first = Task { await r.render(source: "flowchart LR\n  C\(tag)1 --> D", theme: theme, slot: slot) }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        let second = Task { await r.render(source: "flowchart LR\n  C\(tag)2 --> D", theme: theme, slot: slot) }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        second.cancel()
+        release()
+        let a = await first.value, b = await second.value
+        XCTAssertNil(a, "the request in flight was superseded (its result is only cached)")
+        XCTAssertNotNil(r.cached(source: "flowchart LR\n  C\(tag)1 --> D", theme: theme), "the request in flight finished")
+        XCTAssertNil(b, "the cancelled request answers nil")
+        XCTAssertEqual(r.renderCount, renders + 1, "the cancelled request was rendered anyway")
+        XCTAssertNil(r.cached(source: "flowchart LR\n  C\(tag)2 --> D", theme: theme))
+    }
 
     func testTheCacheIsBoundedAndLeastRecentlyUsedGoesFirst() async {
         let r = DiagramRenderer.shared

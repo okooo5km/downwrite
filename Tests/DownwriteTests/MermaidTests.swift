@@ -47,11 +47,26 @@ final class MermaidTests: XCTestCase {
         }
     }
 
-    func testSyntaxErrorsAreReportedNotCrashed() async {
+    func testSyntaxErrorsAreReportedNotCrashed() async throws {
         // (The native flowchart reader draws a dangling `A -->` as the node `A`, which Mermaid's own parser refused.)
         let (result, _) = render("flowchat TD\n  A -->")
         guard case .syntaxError(let message) = result else { return XCTFail("expected failure, got \(result)") }
         XCTAssertFalse(message.isEmpty)
+        // What the inherited readers really reject: a header line with something after the keyword (or, for a flowchart,
+        // a direction it does not know), which every one of them hands to the flowchart reader's header check. Their bodies
+        // reject nothing (a line they cannot read is skipped), and xychart rejects nothing at all (`parseXYChart` cannot
+        // fail), so it has no fixture. One file per type in `Tests/Fixtures/diagrams/errors/`.
+        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/diagrams/errors", isDirectory: true)
+        for type in ["flowchart", "state", "sequence", "class", "er"] {
+            let names = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasPrefix(type + "-") && $0.hasSuffix(".mmd") }
+            XCTAssertFalse(names.isEmpty, "no \(type) error fixture")
+            for name in names {
+                let source = try String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8)
+                guard case .syntaxError(let message) = render(source).0 else { XCTFail("\(name): \(render(source).0)"); continue }
+                XCTAssertFalse(message.isEmpty, name)
+            }
+        }
     }
 
     func testDarkThemeProducesDifferentArtwork() async {

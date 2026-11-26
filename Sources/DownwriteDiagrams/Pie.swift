@@ -15,6 +15,9 @@ struct PieChart: Equatable {
         var label: String
         var value: Double
         var line: Int
+        /// The value as the source wrote it (already checked by `decimal`), which `showData` prints: the two-decimal
+        /// coordinate format would round `0.125` to `0.13` and clamp long numbers.
+        var text: String = ""
     }
     var title: String?
     var showData = false
@@ -140,7 +143,7 @@ enum Pie {
         guard let value = decimal(number) else {
             throw DiagramSyntaxError.at(line, "\(DiagramSyntaxError.quote(number)) is not a number of zero or more")
         }
-        return PieChart.Slice(label: label, value: value, line: line)
+        return PieChart.Slice(label: label, value: value, line: line, text: number)
     }
 
     /// `12`, `12.5`, `.5`: digits with at most one point; no sign, exponent or other characters. Finite.
@@ -169,7 +172,7 @@ enum Pie {
             TextFit.truncate(TextFit.hardLines($0.label).joined(separator: " "), maxWidth: legendLabelMax,
                              size: legendSize, weight: legendWeight)
         }
-        let values = chart.slices.map { SVGWriter.number($0.value) }
+        let values = chart.slices.map { $0.text.isEmpty ? SVGWriter.number($0.value) : $0.text }
         var columnWidths: [Double] = []
         var labelWidths: [Double] = []
         for c in 0..<columns {

@@ -26,9 +26,4 @@ final class MermaidSupportTests: XCTestCase {
         XCTAssertEqual(tall.height, 640, accuracy: 0.001)
         XCTAssertEqual(tall.aspect, 0.25, accuracy: 0.001)
     }
-
-    func testFriendlyError() {
-        XCTAssertEqual(MermaidSupport.friendlyError("Parse error on line 2:\n  ...bad"), "Parse error on line 2:")
-        XCTAssertTrue(MermaidSupport.friendlyError(String(repeating: "x", count: 500)).hasSuffix("…"))
-    }
 }

@@ -154,7 +154,7 @@ final class SVGOutputTests: XCTestCase {
     }
 
     func testTextEscaping() {
-        XCTAssertEqual(SVGWriter.text("a<b>&\"'=:"), "a&lt;b&gt;&amp;&quot;&#39;&#61;&#58;")
+        XCTAssertEqual(SVGWriter.text("a<b>&\"'=:#"), "a&lt;b&gt;&amp;&quot;&#39;&#61;&#58;&#35;")
         XCTAssertEqual(SVGWriter.text("x\u{1}y\u{E000}z\u{E002}\u{FFFF}"), "x\u{FFFD}y\u{FFFD}z\u{FFFD}\u{FFFD}")
         XCTAssertEqual(SVGWriter.text("tab\tline"), "tab\tline")
         XCTAssertEqual(SVGWriter.text("中文 🙂 é"), "中文 🙂 é")

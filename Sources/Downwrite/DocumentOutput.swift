@@ -212,9 +212,9 @@ final class DocumentOutputController: ObservableObject {
     /// The theme every export draws diagrams in: the Downwrite light palette, whatever the window shows (R13).
     static let exportDiagramTheme = Palette.palette(for: .light).diagramTheme()
 
-    /// The default `renderDiagram`: `DiagramRenderer` on its render thread (the main actor only waits), mapped onto the page's outcomes.
+    /// The default `renderDiagram`: `DiagramRenderer.export` on its own render thread, never behind the editor's renders (the main actor only waits), mapped onto the page's outcomes.
     static func renderNatively(_ source: String) async -> DocumentHTML.DiagramOutcome {
-        guard let rendered = await DiagramRenderer.shared.render(source: source, theme: exportDiagramTheme) else {
+        guard let rendered = await DiagramRenderer.export.render(source: source, theme: exportDiagramTheme) else {
             return .failed(reason: "not rendered")
         }
         switch rendered.result {

@@ -8,25 +8,45 @@ struct RenderedDiagram: Sendable {
     /// `nil` unless `result` is an SVG the display-list reader understood.
     let drawing: DiagramDrawing?
 
-    /// What the cache charges for keeping it: the SVG text and the draw operations.
-    var cost: Int {
-        var bytes = 256
+    /// What the cache charges for keeping it, with its source: the source and SVG text, and the draw operations with
+    /// a rough share for what each one holds besides itself (points, path commands, text runs and their strings).
+    func cost(source: String) -> Int {
+        var bytes = 256 + source.utf8.count
         if case .svg(let svg, _, _) = result { bytes += svg.utf8.count }
-        if let drawing { bytes += drawing.ops.count * MemoryLayout<DiagramDrawOp>.stride }
+        guard let drawing else { return bytes }
+        bytes += drawing.ops.count * MemoryLayout<DiagramDrawOp>.stride
+        for op in drawing.ops {
+            switch op {
+            case .shape(let shape):
+                switch shape.geometry {
+                case .polyline(let points), .polygon(let points): bytes += points.count * MemoryLayout<DiagramPoint>.stride
+                case .path(let commands): bytes += commands.count * MemoryLayout<DiagramPathCommand>.stride
+                default: break
+                }
+                bytes += shape.paint.dash.count * MemoryLayout<Double>.stride
+            case .text(let text):
+                bytes += text.spans.count * MemoryLayout<DiagramTextSpan>.stride
+                for span in text.spans { bytes += span.text.utf8.count }
+            }
+        }
         return bytes
     }
 }
 
-/// Renders Mermaid sources natively (plan D11): one shared object, one `Thread` with the stack `NativeMermaid` needs and
-/// a serial queue of work on it, and a bounded least-recently-used cache. Everything but the work itself runs on the
-/// main actor, so a cache hit never leaves it.
+/// Renders Mermaid sources natively (plan D11): one `Thread` with the stack `NativeMermaid` needs and a serial queue of
+/// work on it, and a bounded least-recently-used cache. Everything but the work itself runs on the main actor, so a cache
+/// hit never leaves it. The editor's cards use `shared`; the export uses `export`, with a thread of its own, so an
+/// export never waits behind the editor's renders (and cannot time out for that reason). Both read and fill one cache.
 ///
 /// Each card owns a `Slot`. A slot has at most one render in flight; a request made while one is running waits, and
 /// only the latest waiting request goes ahead when it finishes (the others get `nil`), so typing in a large diagram
 /// cannot pile renders up. A finished render whose request is no longer the slot's latest is cached but answered `nil`.
 @MainActor
 final class DiagramRenderer {
-    static let shared = DiagramRenderer()
+    /// The editor's cards.
+    static let shared = DiagramRenderer(name: "Downwrite diagram renderer")
+    /// Print and export (`DocumentOutputController.renderNatively`).
+    static let export = DiagramRenderer(name: "Downwrite export diagram renderer")
 
     /// Per card: one render in flight, the latest request waiting.
     final class Slot {
@@ -37,7 +57,7 @@ final class DiagramRenderer {
 
     /// At most this many results are kept…
     static let maxEntries = 64
-    /// …and at most this many bytes of SVG text and draw operations (`RenderedDiagram.cost`).
+    /// …and at most this many bytes of source and SVG text and draw operations (`RenderedDiagram.cost(source:)`).
     static let maxBytes = 8 << 20
 
     private struct Key: Hashable {
@@ -45,27 +65,33 @@ final class DiagramRenderer {
         let theme: DiagramTheme
     }
 
-    private var cache: [Key: (value: RenderedDiagram, used: UInt64)] = [:]
-    private var cachedBytes = 0
-    private var clock: UInt64 = 0
+    /// The results, shared by every renderer (all on the main actor).
+    private final class Cache {
+        var entries: [Key: (value: RenderedDiagram, cost: Int, used: UInt64)] = [:]
+        var bytes = 0
+        var clock: UInt64 = 0
+    }
+
+    private static let sharedCache = Cache()
+    private let cache = DiagramRenderer.sharedCache
     private let thread = RenderThread()
 
-    /// How many sources have been handed to `NativeMermaid.render` (cache misses); a test seam.
+    /// How many sources this renderer has handed to `NativeMermaid.render` (cache misses); a test seam.
     private(set) var renderCount = 0
 
-    private init() {
+    private init(name: String) {
         thread.stackSize = NativeMermaid.renderThreadStackSize
         thread.qualityOfService = .userInitiated
-        thread.name = "Downwrite diagram renderer"
+        thread.name = name
         thread.start()
     }
 
     /// The cached result for `source` in `theme`, if there is one (it becomes the most recently used).
     func cached(source: String, theme: DiagramTheme) -> RenderedDiagram? {
         let key = Key(source: source, theme: theme)
-        guard let hit = cache[key] else { return nil }
-        clock += 1
-        cache[key] = (hit.value, clock)
+        guard let hit = cache.entries[key] else { return nil }
+        cache.clock += 1
+        cache.entries[key]?.used = cache.clock
         return hit.value
     }
 
@@ -78,10 +104,12 @@ final class DiagramRenderer {
         let token = slot.latest
         while slot.busy {
             await withCheckedContinuation { slot.waiters.append($0) }
-            if slot.latest != token { return nil }
+            if slot.latest != token || Task.isCancelled { return nil }
         }
         // (What was in flight may have been this very source.)
         if let hit = cached(source: source, theme: theme) { return hit }
+        // (A card that went away or was edited again while this waited cancelled it: do not render for nobody.)
+        if Task.isCancelled { return nil }
         slot.busy = true
         let result = await perform(source: source, theme: theme)
         slot.busy = false
@@ -106,27 +134,32 @@ final class DiagramRenderer {
     }
 
     private func store(_ value: RenderedDiagram, for key: Key) {
-        let cost = value.cost
+        let cost = value.cost(source: key.source)
         guard cost <= Self.maxBytes else { return }
-        if let old = cache[key] { cachedBytes -= old.value.cost }
-        clock += 1
-        cache[key] = (value, clock)
-        cachedBytes += cost
-        while cache.count > Self.maxEntries || cachedBytes > Self.maxBytes {
-            guard let oldest = cache.min(by: { $0.value.used < $1.value.used }) else { break }
-            cachedBytes -= oldest.value.value.cost
-            cache[oldest.key] = nil
+        if let old = cache.entries[key] { cache.bytes -= old.cost }
+        cache.clock += 1
+        cache.entries[key] = (value, cost, cache.clock)
+        cache.bytes += cost
+        while cache.entries.count > Self.maxEntries || cache.bytes > Self.maxBytes {
+            guard let oldest = cache.entries.min(by: { $0.value.used < $1.value.used }) else { break }
+            cache.bytes -= oldest.value.cost
+            cache.entries[oldest.key] = nil
         }
     }
 
-    /// Tests: forget every result.
+    /// Tests: forget every result (the cache is shared, so for every renderer).
     func clearCache() {
-        cache = [:]
-        cachedBytes = 0
+        cache.entries = [:]
+        cache.bytes = 0
     }
 
     /// Tests: what the cache holds.
-    var cacheStatistics: (entries: Int, bytes: Int) { (cache.count, cachedBytes) }
+    var cacheStatistics: (entries: Int, bytes: Int) { (cache.entries.count, cache.bytes) }
+
+    /// Tests: runs `job` on this renderer's thread, in turn with its renders (a job that waits holds every render behind it).
+    func runOnRenderThread(_ job: @escaping @Sendable () -> Void) {
+        thread.enqueue(job)
+    }
 }
 
 /// One thread with a large stack that runs jobs one at a time, in order.

@@ -30,13 +30,6 @@ public enum MermaidSupport {
         return Size(width: natural.width * scale, height: natural.height * scale)
     }
 
-    /// Human-readable one-liner from a Mermaid/JS error message.
-    public static func friendlyError(_ message: String) -> String {
-        let firstLine = message.split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init) ?? message
-        let trimmed = firstLine.trimmingCharacters(in: .whitespaces)
-        return trimmed.count > 160 ? String(trimmed.prefix(157)) + "…" : trimmed
-    }
-
     private static func firstMatch(_ pattern: String, in s: String) -> [String]? {
         guard let re = try? NSRegularExpression(pattern: pattern),
               let m = re.firstMatch(in: s, range: NSRange(location: 0, length: s.utf16.count)) else { return nil }

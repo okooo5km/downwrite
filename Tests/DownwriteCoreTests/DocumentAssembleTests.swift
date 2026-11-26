@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import DownwriteCore
+import DownwriteDiagrams
 
 /// Step 2 of the renderer (`assemble`), the omission summary, file names and the size gate (R14 to R16, R23, R24, R27).
 final class DocumentAssembleTests: XCTestCase {
@@ -259,6 +260,26 @@ final class DocumentAssembleTests: XCTestCase {
         let out = DocumentHTML.rewriteSVGIDs(svg, prefix: "dw-d3-")
         XCTAssertEqual(out, "<svg id=\"dw-d3-1\"><style>#dw-d3-1 .a{fill:red} #m-1_x{}</style><defs><marker id=\"dw-d3-2\"/></defs>"
             + "<path marker-end=\"url(#dw-d3-2)\"/><use href=\"#dw-d3-3\"/><use xlink:href=\"#dw-d3-3\"/><g id=\"dw-d3-3\" aria-labelledby=\"dw-d3-3\"/></svg>")
+    }
+
+    /// Final review #5: a label that names a real marker id (`#arrowhead`) stays the label's text in the export; only the
+    /// real references are renamed, and the drawn label still reads `#`.
+    func testALabelThatNamesAMarkerIdIsNotRenamed() throws {
+        guard case .svg(let svg, _, _) = NativeMermaid.render("flowchart LR\n  A[See #arrowhead] --> B", theme: DiagramTheme(bg: DiagramColor(hex: "#ffffff")!, fg: DiagramColor(hex: "#27272a")!)) else {
+            return XCTFail("no picture")
+        }
+        XCTAssertTrue(svg.contains("id=\"arrowhead\""), "the fixture needs a marker with this id")
+        XCTAssertTrue(svg.contains("See &#35;arrowhead"), "the label's # is written as a reference")
+        let out = DocumentHTML.rewriteSVGIDs(svg, prefix: "dw-d1-")
+        XCTAssertTrue(out.contains("See &#35;arrowhead"), "the label was rewritten")
+        XCTAssertFalse(out.contains("dw-d1-1</text>") || out.contains("See #dw-d1-"))
+        XCTAssertFalse(out.contains("id=\"arrowhead\""), "the marker itself is renamed")
+        XCTAssertFalse(out.contains("url(#arrowhead)"), "and its references follow")
+        let texts = DiagramSVG.parse(svg)?.ops.compactMap { op -> String? in if case .text(let t) = op { return t.string }; return nil } ?? []
+        XCTAssertTrue(texts.contains("See #arrowhead"), "\(texts)")
+        // A numeric reference in a label is never read as an id reference, whatever the ids are.
+        XCTAssertEqual(DocumentHTML.rewriteSVGIDs("<svg><g id=\"35\"/><text>&#35;</text><use href=\"#35\"/></svg>", prefix: "p-"),
+                       "<svg><g id=\"p-1\"/><text>&#35;</text><use href=\"#p-1\"/></svg>")
     }
 
     func testAnIdThatStartsLikeAnotherIsNotCaughtByIt() {

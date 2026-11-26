@@ -151,7 +151,7 @@ enum SVGScan {
         }
         if !stack.isEmpty { out.append("unclosed \(stack)") }
         for t in texts {
-            let stripped = t.replacingOccurrences(of: "&(?:amp|lt|gt|quot|#39|#61|#58);", with: "", options: .regularExpression)
+            let stripped = t.replacingOccurrences(of: "&(?:amp|lt|gt|quot|#39|#61|#58|#35);", with: "", options: .regularExpression)
             if stripped.contains("&") { out.append("unescaped & in text: \(t.prefix(40))") }
             if stripped.contains("=") || stripped.contains(":") { out.append("raw = or : in text: \(t.prefix(40))") }
         }
@@ -216,7 +216,7 @@ enum SVGScan {
             $0.replacingOccurrences(of: "&lt;", with: "<").replacingOccurrences(of: "&gt;", with: ">")
                 .replacingOccurrences(of: "&quot;", with: "\"").replacingOccurrences(of: "&#39;", with: "'")
                 .replacingOccurrences(of: "&#61;", with: "=").replacingOccurrences(of: "&#58;", with: ":")
-                .replacingOccurrences(of: "&amp;", with: "&")
+                .replacingOccurrences(of: "&#35;", with: "#").replacingOccurrences(of: "&amp;", with: "&")
         }.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 

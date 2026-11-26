@@ -837,6 +837,31 @@ final class DocumentOutputControllerTests: XCTestCase {
         }
     }
 
+    /// Final review #3: the export has a render thread of its own, so a busy editor (its thread held here by a test job)
+    /// cannot make an export's diagrams wait or time out.
+    func testTheExportRendersWhileTheEditorsRenderThreadIsBusy() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        let released = Recorded(false)
+        func release() { if !released.value { released.value = true; gate.signal() } }
+        addTeardownBlock { MainActor.assumeIsolated { release() } }
+        DiagramRenderer.shared.runOnRenderThread { gate.wait() }
+        // A safety net: if the export did queue behind the editor, it is let through after 10 s and the test fails on time.
+        let net = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 10_000_000_000)
+            release()
+        }
+        let started = Date()
+        let outcome = await DocumentOutputController.renderNatively("flowchart LR\n  E\(UUID().uuidString.prefix(6)) --> F")
+        let elapsed = Date().timeIntervalSince(started)
+        let wasHeld = released.value
+        net.cancel()
+        release()
+        guard case .svg(let svg) = outcome else { return XCTFail("\(outcome)") }
+        XCTAssertTrue(svg.contains("<svg"))
+        XCTAssertFalse(wasHeld, "the export waited for the editor's render thread (\(elapsed) s)")
+        XCTAssertLessThan(elapsed, 5)
+    }
+
     func testTheHTMLFileLoadsInAFreshWebViewWithEveryImageAndDiagram() async throws {
         let folder = try PrintRendererTests.makeFixtureFolder()
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
