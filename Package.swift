@@ -35,7 +35,7 @@ targets += [
         dependencies: ["DownwriteCore"],
         resources: [.copy("Resources")]
     ),
-    .testTarget(name: "DownwriteTests", dependencies: ["Downwrite", "DownwriteCore"]),
+    .testTarget(name: "DownwriteTests", dependencies: ["Downwrite", "DownwriteCore", "DownwriteDiagrams"]),
 ]
 #endif
 

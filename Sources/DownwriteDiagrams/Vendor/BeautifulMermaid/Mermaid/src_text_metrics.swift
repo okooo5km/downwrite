@@ -12,13 +12,8 @@ class original_src_text_metrics {
     private static let WIDE_CHARS: Set<Character> = Set("WMwm@%".map { $0 })
     private static let VERY_WIDE_CHARS: Set<Character> = Set("WM".map { $0 })
     private static let SEMI_NARROW_PUNCT: Set<Character> = Set("()[]{}\\/-\"`".map { $0 })
-    private static let EMOJI_REGEX: NSRegularExpression = {
-        guard let regex = try? NSRegularExpression(pattern: #"[\p{Emoji_Presentation}\p{Extended_Pictographic}]"#) else {
-            assertionFailure("Invalid emoji regex")
-            return NSRegularExpression()
-        }
-        return regex
-    }()
+    // DW: the ICU `EMOJI_REGEX` (`[\p{Emoji_Presentation}\p{Extended_Pictographic}]`) was removed; `isEmoji` asks
+    // `TextWidths.isEmoji`, a fixed Unicode 15.1 table, so the answer does not follow the machine's ICU (plan D7).
 
     static let LINE_HEIGHT_RATIO: Double = 1.3
 
@@ -65,9 +60,7 @@ class original_src_text_metrics {
     }
 
     private static func isEmoji(_ char: Character) -> Bool {
-        let text = String(char)
-        let range = NSRange(text.startIndex..<text.endIndex, in: text)
-        return EMOJI_REGEX.firstMatch(in: text, options: [], range: range) != nil
+        TextWidths.isEmoji(char)  // DW: fixed code-point table instead of the ICU expression (plan D7).
     }
 
     static func getCharWidth(_ char: Character) -> Double {
@@ -119,9 +112,13 @@ class original_src_text_metrics {
             baseRatio = 0.54
         }
 
-        let totalWidth = text.reduce(0.0) { $0 + getCharWidth($1) }
+        // DW: the line is measured in em by `TextWidths.em(of:…)`: Inter's advances (and ASCII kerning) for what the
+        // bundled Inter covers, upstream's units for full-width characters, fixed widths for emoji and other uncovered
+        // characters; the sum gets the 6 % margin (`TextWidths.margin`). Upstream's constant `minPadding` is kept as it
+        // was (plan D7).
+        let totalEm = TextWidths.em(of: text, fontWeight: fontWeight, baseRatio: baseRatio, units: getCharWidth)
         let minPadding = fontSize * 0.15
-        return totalWidth * fontSize * baseRatio + minPadding
+        return totalEm * fontSize * TextWidths.margin + minPadding
     }
 
     static func measureMultilineText(

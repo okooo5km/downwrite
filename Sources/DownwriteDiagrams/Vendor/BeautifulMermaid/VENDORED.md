@@ -73,11 +73,19 @@ local change is marked with a `// DW:` comment in the file; `grep -rn "// DW:" .
    delete the `public `/`open ` modifiers from the upstream copy first, for example
    `perl -pe 's/\b(?:public|open)\s+(?=(?:static|struct|func|init|enum|typealias|let|var|class|final|mutating|private|override|extension|protocol)\b)//g'`.
 
+8. **Text widths (plan D7, step 2).** `src_text_metrics.swift`: the ICU `EMOJI_REGEX`
+   (`[\p{Emoji_Presentation}\p{Extended_Pictographic}]`) is gone; `isEmoji` asks `TextWidths.isEmoji`, a fixed table of
+   the two properties' code-point ranges from Unicode 15.1's `emoji-data.txt` (checked equal, 3,568 code points).
+   `measureTextWidth` measures the line with `TextWidths.em(of:fontWeight:baseRatio:units:)`
+   (`Sources/DownwriteDiagrams/TextWidths.swift`): characters the bundled Inter subset covers get Inter's advance at the
+   nearest of 400/500/600/700 plus the kerning between printable ASCII neighbours (`InterWidths.generated.swift`, made by
+   `scripts/generate-inter-widths.swift`); full-width characters keep upstream's two units × the weight's ratio; an emoji
+   is 1.32 em; any other uncovered character is upstream's one unit at 0.60 em; combining marks 0. The sum is multiplied
+   by 1.06 (`TextWidths.margin`); upstream's `fontSize * 0.15` pad is kept. `getCharWidth` and the mono measure
+   (`estimateMonoTextWidth`, count × 0.6 × size) are unchanged.
+
 ## Pending (later steps of the plan)
 
-- `src_text_metrics.swift`: the emoji test is an ICU `NSRegularExpression`
-  (`[\p{Emoji_Presentation}\p{Extended_Pictographic}]`) whose answer follows the ICU version; it becomes a fixed
-  table of code-point ranges (plan D7, step 2).
 - `src_xychart_renderer.swift`: a `NumberFormatter` (locale-dependent) formats interactive tooltip values; interactive
   output is removed in step 4 (D4), with one fixed number formatter of our own.
 - The `<style>` block, the Google Fonts `@import`, `var(--…)` colours, `class` and `data-*` attributes (D4, step 4).

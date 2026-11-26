@@ -1,0 +1,137 @@
+#!/usr/bin/env swift
+// Prints Sources/DownwriteDiagrams/InterWidths.generated.swift from the bundled Inter files (plan D7).
+//
+//   swift scripts/generate-inter-widths.swift > Sources/DownwriteDiagrams/InterWidths.generated.swift
+//
+// macOS only (CoreText), a developer tool, not part of the build. Run it again whenever the font files in
+// Sources/Downwrite/Resources change: `DiagramFontTests.testCommittedWidthTableMatchesTheBundledFonts` re-reads the
+// files the same way and fails while the committed table is stale.
+//
+// For every code point in the fonts' character set (as CoreText reports it) it records the glyph's advance in 1/1000 em,
+// per weight, and for every pair of printable ASCII characters (U+0020 to U+007E) the kerning CoreText applies between
+// them (the pair's line width minus the two advances), where it is not zero. Inter has 2048 units per em, so each value
+// is an exact binary fraction and prints exactly.
+import CoreText
+import Foundation
+
+let faces: [(weight: Int, file: String)] = [
+    (400, "Inter-Regular"), (500, "Inter-Medium"), (600, "Inter-SemiBold"), (700, "Inter-Bold"),
+]
+
+let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+let resources = CommandLine.arguments.count > 1
+    ? URL(fileURLWithPath: CommandLine.arguments[1])
+    : here.appendingPathComponent("Sources/Downwrite/Resources")
+
+func fail(_ message: String) -> Never {
+    FileHandle.standardError.write(Data((message + "\n").utf8))
+    exit(1)
+}
+
+/// Controls, format characters and line/paragraph separators, which CoreText's character set adds for every font
+/// (tab, line feed, U+2060, U+FEFF…), are left to the heuristic: they are never drawn as glyphs of their own.
+let skipped: Set<Unicode.GeneralCategory> = [.control, .format, .lineSeparator, .paragraphSeparator]
+
+/// The face's code points (ascending) and their advances in 1/1000 em.
+func read(_ url: URL) -> [(UInt32, Double)] {
+    guard let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
+          let descriptor = descriptors.first else { fail("cannot read \(url.path)") }
+    let font = CTFontCreateWithFontDescriptor(descriptor, 1000, nil)
+    let set = CTFontCopyCharacterSet(font)
+    var rows: [(UInt32, Double)] = []
+    for plane in 0...16 where CFCharacterSetHasMemberInPlane(set, CFIndex(plane)) {
+        for low in 0...0xFFFF {
+            let code = UInt32(plane << 16 | low)
+            guard CFCharacterSetIsLongCharacterMember(set, code), let scalar = Unicode.Scalar(code),
+                  !skipped.contains(scalar.properties.generalCategory) else { continue }
+            var units = Array(String(scalar).utf16)
+            var glyphs = [CGGlyph](repeating: 0, count: units.count)
+            guard CTFontGetGlyphsForCharacters(font, &units, &glyphs, units.count), glyphs[0] != 0 else { continue }
+            var advance = CGSize.zero
+            CTFontGetAdvancesForGlyphs(font, .horizontal, [glyphs[0]], &advance, 1)
+            rows.append((code, Double(advance.width)))
+        }
+    }
+    return rows
+}
+
+/// Kerning between printable ASCII characters, in 1/1000 em: sorted keys `first << 8 | second` and their values.
+func kerning(_ url: URL) -> [(UInt16, Double)] {
+    guard let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
+          let descriptor = descriptors.first else { fail("cannot read \(url.path)") }
+    let font = CTFontCreateWithFontDescriptor(descriptor, 1000, nil)
+    func width(_ text: String) -> Double {
+        let string = CFAttributedStringCreate(nil, text as CFString, [kCTFontAttributeName: font] as CFDictionary)!
+        return Double(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(string), nil, nil, nil))
+    }
+    let ascii = (UInt16(0x20)...0x7E).map { (code: $0, text: String(UnicodeScalar(UInt8($0)))) }
+    let single = ascii.map { width($0.text) }
+    var pairs: [(UInt16, Double)] = []
+    for (i, first) in ascii.enumerated() {
+        for (j, second) in ascii.enumerated() {
+            let kern = width(first.text + second.text) - single[i] - single[j]
+            if kern != 0 { pairs.append((first.code << 8 | second.code, kern)) }
+        }
+    }
+    return pairs
+}
+
+let tables = faces.map { read(resources.appendingPathComponent("\($0.file).woff2")) }
+let codePoints = tables[0].map(\.0)
+for (index, table) in tables.enumerated() where table.map(\.0) != codePoints {
+    fail("\(faces[index].file) covers different code points from \(faces[0].file)")
+}
+
+let kerns = faces.map { kerning(resources.appendingPathComponent("\($0.file).woff2")) }
+
+func block(_ values: [String], perLine: Int, indent: String) -> String {
+    stride(from: 0, to: values.count, by: perLine).map { start in
+        indent + values[start..<min(start + perLine, values.count)].map { $0 + "," }.joined(separator: " ") + "\n"
+    }.joined()
+}
+
+var out = """
+// Generated by scripts/generate-inter-widths.swift from Sources/Downwrite/Resources/Inter-*.woff2. Do not edit.
+// Advance widths in 1/1000 em of every code point the bundled Inter subset covers, and the kerning between printable
+// ASCII characters (plan D7).
+
+enum InterWidths {
+    /// The table's weights, in the order of `advances`.
+    static let weights: [Int] = [\(faces.map { String($0.weight) }.joined(separator: ", "))]
+
+    /// Every covered code point, ascending (\(codePoints.count)).
+    static let codePoints: [UInt32] = [
+
+"""
+for start in stride(from: 0, to: codePoints.count, by: 12) {
+    let row = codePoints[start..<min(start + 12, codePoints.count)]
+    out += "        " + row.map { String(format: "0x%04X,", $0) }.joined(separator: " ") + "\n"
+}
+out += "    ]\n\n    /// `advances[w][i]`: the advance of `codePoints[i]` at `weights[w]`, in 1/1000 em.\n"
+out += "    static let advances: [[Double]] = [\n"
+for (index, table) in tables.enumerated() {
+    out += "        // \(faces[index].weight) (\(faces[index].file))\n        [\n"
+    let values = table.map(\.1)
+    for start in stride(from: 0, to: values.count, by: 8) {
+        let row = values[start..<min(start + 8, values.count)]
+        out += "            " + row.map { "\($0)," }.joined(separator: " ") + "\n"
+    }
+    out += "        ],\n"
+}
+out += "    ]\n\n"
+out += "    /// `kernPairs[w]`: ASCII pairs `first << 8 | second` with kerning at `weights[w]`, ascending; `kernValues[w]`\n"
+out += "    /// their kerning in 1/1000 em (negative: closer).\n"
+out += "    static let kernPairs: [[UInt16]] = [\n"
+for (index, pairs) in kerns.enumerated() {
+    out += "        // \(faces[index].weight) (\(pairs.count))\n        [\n"
+    out += block(pairs.map { String(format: "0x%04X", $0.0) }, perLine: 12, indent: "            ")
+    out += "        ],\n"
+}
+out += "    ]\n\n    static let kernValues: [[Double]] = [\n"
+for (index, pairs) in kerns.enumerated() {
+    out += "        // \(faces[index].weight)\n        [\n"
+    out += block(pairs.map { "\($0.1)" }, perLine: 10, indent: "            ")
+    out += "        ],\n"
+}
+out += "    ]\n}\n"
+print(out, terminator: "")
