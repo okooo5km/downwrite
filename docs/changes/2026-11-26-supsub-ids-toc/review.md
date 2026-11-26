@@ -363,3 +363,46 @@ What the oracle cannot see, by design: a run lost on both sides (finding 1) and 
 - `swift test --filter DownwriteCoreTests` at `45d855b`, probes removed: 851 tests, 0 failures. `ORACLE: 1000 documents, 49 skipped (inline attributes), 951 compared (328 strict, 623 weak where cmark misplaces inline syntax), 782 with sub/sup runs, 0 disagreements`; `R2 ORACLE: 300 plain documents, 269 with runs, 0 wrong`; `TIMING: supsub` ratios 2.34, 2.59, 2.84, 2.42 and 4.2 for 4× the lines.
 - Probes (temporary, removed): about 90 hand-written documents at `45d855b`, the escape and generator cases also at `23ecd04`; the oracle's generator with six seeds, with each special case switched off, and with 18 extra fragment families one at a time (escapes, hexadecimal and named caret entities, bare `&`, non-ASCII, dropped pairs with carets in the label); 17 pathological shapes at 2,000 and 8,000 repeats at both commits.
 - Not run, by instruction: app tests, full `swift test`, `scripts/ci-local.sh`, the app, the e2e. Linux not run. No release benchmark (the debug ratios are what finding 2 rests on).
+
+## Final pass: escape-aware alignment and the setext reveal (`41668dc`)
+
+Review of `41668dc` alone, P1 and P2 only by the product owner's instruction. Method: temporary Core probe tests (deleted), about 130 hand-written documents read on both sides, and thread CPU time of `MarkdownAnalyzer.analyze` and `DocumentHTML.prepare` on 30 one-line shapes at 2,000 and 8,000 repeats (debug build, so only ratios count).
+
+### Verdict
+
+**Request changes: one P2, with a one-line fix.** The fifth pass's P2-1 is fixed: every row of its table reads as it should on both sides, and so do escapes mixed with entities, with dropped bracket pairs and across line breaks. The escape lines cost what their baselines do. But the same weakness the escapes had is still there for a second kind of character the source does not have: the editor parses with smart punctuation on, so its text has `’ “ ” – — …` where the source has `' " -- --- ...`, and two of those within four characters of each other leave the cursor stuck, exactly as two escapes did. The export parses with smart punctuation off and is right, so the two disagree on ordinary prose. Not introduced by `41668dc` (the mechanism is the fourth pass's aligner, `45d855b`; neither that commit nor `23ecd04` was re-probed here), and the fifth pass missed it: its probes and both oracles have no apostrophe, straight quote, `--` or `...`.
+
+### The fifth pass's P2-1
+
+Fixed. All 17 rows of its table raise what they should, the same in the editor and the export (the generator row `**[a][b]\^\^x^a[bx^a[b^**&#94;ab^` now raises `a[bx` and `^ab` on both). Also right on both sides: `\*&amp;\* x^2^ &lt;\_ y^3^`, `&#94;\^x^2^ &Hat; y^3^`, `\&amp; x^2^ \&lt; y^3^`, `\\^2^ x` (`2`), `\\\^2^ x^3^` (`3`), `a\\b^2^ c\\\\d^3^`, `C:\dir\file^2^ and \n^3^`, `x^2^[^1][^2] \*y^3^\*`, `\*\*x^2^[^1][^2]\*\* and a^2^+b^2^`, `x^2^\[a\]\[b\] y^3^`, `\^[a][b] x^2^`, escapes on both lines of a soft break, a hard break (`\` and two spaces), a list continuation, a quote and its lazy line, table cells with `\|` and `\\`, a heading, a trailing `\`, and CJK and emoji beside escapes.
+
+Cost (8,000 repeats on one line, analyze, against the same line with `x` for `^`): `\^` 1.6×, `\*`…`^` 2.1×, `\^^\^` 1.9×, `a\\^` 2.3×, `\*x^2^\* ` 2.4×, `&amp;\^^` 2.7×; 2,000 → 8,000 repeats is ×3.7 to ×4.3 in every shape, so linear. `^[a][b^]` and `^[a][b]^[c][d]` stay at about 27× (322 and 561 ms debug for 8,000 repeats; linear; the fifth pass's P3-2 number, unchanged, and not text anyone writes). No performance finding.
+
+The setext reveal (`MarkdownAnalyzer.swift:350`) is right as committed.
+
+### Findings
+
+**P2**
+
+1. **Smart punctuation near a superscript: the editor shows the carets as typed, the export raises the text.** `Sources/DownwriteCore/MarkdownAnalyzer.swift:105` (`TableTails.parse(masked)`: smart punctuation on, where `DocumentHTML.swift:59` passes `.disableSmartOpts`) and `Sources/DownwriteCore/SupSubSyntax.swift:233-243` (`reads` knows the character itself, an escape and an entity, not a curly quote, a dash or an ellipsis), `:272-275` (the "another form" step takes one source character and needs the next four of the text to read on). A smart character whose next four text characters hold another one never synchronises, the cursor stays before it, and a caret is then found only by the skip search, which needs four clean characters after the caret (or the text's end). Probed, editor against export:
+
+   | Document | Editor | Export |
+   |---|---|---|
+   | `it's "x^2^"` | none | `2` |
+   | `He wrote -- "x^2^" -- and more` | none | `2` |
+   | `so... "x^2^" holds` | none | `2` |
+   | `the "^2^" suffix`, `"^2^"` | none | `2` |
+   | `the 'm^2^' unit isn't 'm^3^'` | `2` | `2`, `3` |
+   | `x^2^ -- 'y^3^'`, `x^2^--"y^3^"` | `2` | `2`, `3` |
+   | `'"x^2^"' and "'y^3^'"` | none | `2`, `3` |
+
+   Right on both sides, so it needs the cluster: `"E=mc^2^"`, `It's the "n^th^" term`, `don't use "m^2^"`, `Einstein's "E=mc^2^" isn't new`, `"O(n^2^)" isn't "O(n^3^)"`, `the 1^st^'s and 2^nd^'s`, `wait... x^2^... y^3^...`. A short quoted expression after an apostrophe, a dash or an ellipsis is ordinary English, and the editor, the product's main surface, is the side that is wrong. Fix, the first one preferred: (a) pass `.disableSmartOpts` at `MarkdownAnalyzer.swift:105`. The editor never shows the tree's text (the one string it takes from it is an image's alt, `:740`, which then reads as typed), both sides then hand the recogniser the same text, and the export's readings above show the recogniser is right on that text; it also removes the per-character searches below. Or (b) in `reads`, let `“ ”` read `"`, `‘ ’` read `'`, `–` read `--`, `—` read `---` and `…` read `...`, as the escape reading was added. Either way add two corpus rows with expected readings (`it's "x^2^"` → `2`; `the 'm^2^' unit isn't 'm^3^'` → `2`, `3`), since only an expected reading or the agreement oracle with quotes among its fragments sees it.
+
+   The same cause costs time, below the bar for a finding and gone with (a): each unsynchronised smart character runs the skip search to its bound, about 50 µs each in a debug build (`"^` repeated: 70× its baseline; a line of `He said "E=mc^2^" -- and 'a^2^+b^2^' ... "ok"` sentences: 30×), only in a text node that holds a caret, linear.
+
+**P1**: none.
+
+### Tests run (final pass)
+
+- `swift test --filter DownwriteCoreTests` at `41668dc`, probes removed: 853 tests, 0 failures.
+- Not run, by instruction: app tests, full `swift test`, `scripts/ci-local.sh`, the app, the e2e. Fix (a) was not tried (no product code was changed in this pass); run the Core suite and the app tests that read image alt text after it.
