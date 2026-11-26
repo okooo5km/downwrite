@@ -7,7 +7,8 @@ import Markdown
 /// Everything the document says is escaped here. Raw HTML from the document is passed through untouched, to be locked down by
 /// ``HTMLSanitizer`` afterwards, together with the markup written here. After each block the renderer writes a block boundary (see
 /// ``HTMLSanitizer/blockBoundary``) so that a broken tag in one block cannot swallow the next. A diagram is a slot, `U+E000 D<n> U+E001`;
-/// the document cannot forge one because every use of these three characters in its text is written as a numeric reference.
+/// the document cannot forge one because every use of these three characters in its text is written as a numeric reference. A formula
+/// (`MathExport`'s slot in the parsed text) becomes `U+E000 M<n> U+E001`, its text as typed, then `U+E000 / U+E001`.
 /// The footnote references one export may write: each sentinel `N-k` the table expects, once (`Footnotes.exportText`). The document's body
 /// and every note's body share one, so a reference can be written only once in the whole page.
 final class FootnoteLedger {
@@ -34,6 +35,8 @@ final class DocumentRenderer {
     private let headingAttributes: [ExportHeadingAttributes]
     /// The exact text the tree was parsed from, which `CalloutSyntax` reads where cmark's tree cannot say (the marker's characters).
     private let source: SourceText
+    /// The formulas whose slots the parsed text holds, in slot order.
+    private let math: [MathSlot]
     /// Where the sub/superscript recogniser's inline nodes are in `source`, measured once per block (`InlinePositions`).
     private let positions: InlinePositions
     private var nextHeading = 0
@@ -64,7 +67,8 @@ final class DocumentRenderer {
     private let allowsTOC: Bool
 
     init(headingIDs: [String?], headingAttributes: [ExportHeadingAttributes] = [], tocRows: [TOCRow] = [], source: SourceText,
-         allowsCallouts: Bool = true, allowsTOC: Bool = true, firstDiagram: Int = 1, ledger: FootnoteLedger? = nil) {
+         allowsCallouts: Bool = true, allowsTOC: Bool = true, firstDiagram: Int = 1, ledger: FootnoteLedger? = nil,
+         math: [MathSlot] = []) {
         self.allowsTOC = allowsTOC
         self.headingIDs = headingIDs
         self.tocHTML = TOCHTML.list(rows: tocRows, anchors: headingIDs)
@@ -74,8 +78,8 @@ final class DocumentRenderer {
         self.allowsCallouts = allowsCallouts
         self.firstDiagram = firstDiagram
         self.ledger = ledger
+        self.math = math
     }
-
     /// The sentinels written literally in `node`'s source.
     private func sentinels(inSourceOf node: Markup) -> [String: Int] {
         guard let r = node.range else { return [:] }
@@ -92,6 +96,21 @@ final class DocumentRenderer {
         return out
     }
 
+    /// The renderer's own slot for formula `n` (1-based). The typed text inside is what the body shows before `assemble` fills it.
+    private func mathSlot(_ n: Int) -> String {
+        "\u{E000}M\(n)\u{E001}" + Self.escapeText(math[n - 1].typed) + "\u{E000}/\u{E001}"
+    }
+
+    /// The formula number of a display block: a level-1 heading whose only text is a block slot (`MathExport.slotted`).
+    private func mathBlock(_ node: Markup) -> Int? {
+        guard let h = node as? Heading, h.level == 1, h.childCount == 1, let t = h.child(at: 0) as? Text,
+              let n = MathExport.blockSlot(t.string), n >= 1, n <= math.count, math[n - 1].block else { return nil }
+        return n
+    }
+
+    /// A heading the document wrote (not a display block's pseudo-heading).
+    private func isHeading(_ node: Markup) -> Bool { node is Heading && mathBlock(node) == nil }
+
     func render(_ document: Document) { blocks(of: document) }
 
     // MARK: Footnotes
@@ -99,7 +118,7 @@ final class DocumentRenderer {
     /// The notes section (footnotes spec R14), after everything else: one `<li id="fn-N">` per numbered note in number order, its body
     /// rendered from its Markdown like the rest of the document (no heading ids, no callouts), and one back-link per reference at the
     /// end of its last paragraph, or in a paragraph of its own when it does not end with one.
-    func renderNotes(_ table: FootnoteTable, emoji: [EmojiSpan] = []) {
+    func renderNotes(_ table: FootnoteTable, emoji: [EmojiSpan] = [], markdown: ((FootnoteNote) -> String)? = nil) {
         guard !table.notes.isEmpty else { return }
         html += "<section class=\"footnotes\" data-footnotes>\n<ol>\n"
         endBlock()
@@ -107,9 +126,10 @@ final class DocumentRenderer {
             let n = note.number
             html += "<li id=\"fn-\(n)\">\n"
             endBlock()
-            let parsed = TableTails.parse(Footnotes.exportMarkdown(of: note, table: table, emoji: emoji), options: [.disableSmartOpts])
+            let text = markdown?(note) ?? Footnotes.exportMarkdown(of: note, table: table, emoji: emoji)
+            let parsed = TableTails.parse(text, options: [.disableSmartOpts])
             let inner = DocumentRenderer(headingIDs: [], source: SourceText(parsed.text), allowsCallouts: false, allowsTOC: false,
-                                         firstDiagram: firstDiagram + diagrams.count, ledger: ledger)
+                                         firstDiagram: firstDiagram + diagrams.count, ledger: ledger, math: math)
             let backlinks = (1...max(1, note.references.count)).map { i in
                 i == 1
                     ? "<a href=\"#fnref-\(n)\" class=\"footnote-backref\" aria-label=\"Back to reference \(n)\">↩</a>"
@@ -140,7 +160,9 @@ final class DocumentRenderer {
 
     // MARK: Escaping
 
-    /// U+E000 to U+E002 are the slot and block markers, U+E003 and U+E004 enclose a footnote reference (`Footnotes.exportText`).
+    /// U+E000 to U+E002 are the slot and block markers; U+E003 and U+E004 enclose a footnote reference (`[` U+E003 `N-k` U+E004 `]`,
+    /// `Footnotes.exportText`) and a formula slot (`$` U+E003 `n` U+E004 `$` or a heading `# ` U+E003 `n` U+E004, `MathExport`): the
+    /// two shapes never overlap, and the document's own U+E003/U+E004 are U+FFFD in the text the export parses.
     private static func isSentinel(_ c: Unicode.Scalar) -> Bool { c.value >= 0xE000 && c.value <= 0xE004 }
 
     private static func escape(_ s: String, quotes: Bool) -> String {
@@ -206,13 +228,14 @@ final class DocumentRenderer {
 
     private func blocks(_ kids: [Markup]) {
         let us = units(kids)
-        func isHeading(_ u: Unit) -> Bool { if case .node(let n) = u { return n is Heading }; return false }
+        // (A display formula's pseudo-heading is no heading: `isHeading(_:)`.)
+        func isHeadingUnit(_ u: Unit) -> Bool { if case .node(let n) = u { return isHeading(n) }; return false }
         func mayJoin(_ u: Unit) -> Bool { if case .node(let n) = u { return Self.mayJoinAHeading(n) }; return true }
         var i = 0
         while i < us.count {
-            guard isHeading(us[i]) else { unit(us[i]); i += 1; continue }
+            guard isHeadingUnit(us[i]) else { unit(us[i]); i += 1; continue }
             var j = i
-            while j < us.count, isHeading(us[j]) { j += 1 }
+            while j < us.count, isHeadingUnit(us[j]) { j += 1 }
             let end = (j < us.count && mayJoin(us[j])) ? j + 1 : j
             let wrap = end - i > 1
             if wrap { html += "<div class=\"keep\">\n" }
@@ -273,6 +296,11 @@ final class DocumentRenderer {
     }
 
     private func block(_ node: Markup) {
+        if let n = mathBlock(node) {
+            html += mathSlot(n) + "\n"
+            endBlock()
+            return
+        }
         switch node {
         case let h as Heading:
             let id = nextHeading < headingIDs.count ? headingIDs[nextHeading] : nil
@@ -442,7 +470,7 @@ final class DocumentRenderer {
         var longest = [Int](repeating: 0, count: max(headCells.count, rows.map(\.count).max() ?? 0))
         for cells in [headCells] + rows {
             for (i, cell) in cells.enumerated() where i < longest.count {
-                for line in Self.plainText(of: cell).components(separatedBy: "\n") { longest[i] = max(longest[i], Footnotes.drawnLength(line)) }
+                for line in plainText(of: cell).components(separatedBy: "\n") { longest[i] = max(longest[i], Footnotes.drawnLength(line)) }
             }
         }
         let weights = PrintStyle.columnWeights(longest)
@@ -459,11 +487,11 @@ final class DocumentRenderer {
     }
 
     /// The text of an inline container as a reader sees it: no markup, a line break as `\n`.
-    private static func plainText(of node: Markup) -> String {
+    private func plainText(of node: Markup) -> String {
         var out = ""
         for child in node.children {
             switch child {
-            case let t as Text: out += t.string
+            case let t as Text: out += withMathSources(t.string)
             case let c as InlineCode: out += c.code
             case is SoftBreak, is LineBreak: out += "\n"
             case is InlineHTML, is Image: break
@@ -716,10 +744,11 @@ final class DocumentRenderer {
     private static let referenceSentinel = try! NSRegularExpression(pattern: "\\[\u{E003}([0-9]+)-([0-9]+)\u{E004}\\]")
 
     /// Text, escaped, with each bare URL in it made a link (`https://…`, `www.…`) and each footnote reference sentinel the reference's
-    /// markup (footnotes spec R13). A sentinel becomes a reference only if the node holds it literally and the ledger still expects it;
-    /// anything else (one decoded from a character reference, a repeat) stays text, its private characters escaped.
+    /// markup (footnotes spec R13); the text between them goes through `linkified` (formula slots and bare URLs). A sentinel becomes a
+    /// reference only if the node holds it literally and the ledger still expects it; anything else (one decoded from a character
+    /// reference, a repeat) stays text, its private characters escaped.
     private func textRun(_ s: String, linkify: Bool) -> String {
-        guard s.unicodeScalars.contains(Footnotes.sentinelOpen) else { return Self.linkified(s, linkify: linkify) }
+        guard s.unicodeScalars.contains(Footnotes.sentinelOpen) else { return linkified(s, linkify: linkify) }
         let ns = NSString(string: s)
         var out = ""
         var at = 0
@@ -728,26 +757,59 @@ final class DocumentRenderer {
             let token = n + "-" + k
             guard let left = literalSentinels[token], left > 0, ledger?.take(token) == true else { continue }
             literalSentinels[token] = left - 1
-            out += Self.linkified(ns.substring(with: NSRange(location: at, length: m.range.location - at)), linkify: linkify)
+            out += linkified(ns.substring(with: NSRange(location: at, length: m.range.location - at)), linkify: linkify)
             let id = k == "1" ? "fnref-\(n)" : "fnref-\(n)-\(k)"
             out += "<sup class=\"footnote-ref\"><a href=\"#fn-\(n)\" id=\"\(id)\">\(n)</a></sup>"
             at = NSMaxRange(m.range)
         }
-        return out + Self.linkified(ns.substring(from: at), linkify: linkify)
+        return out + linkified(ns.substring(from: at), linkify: linkify)
     }
 
-    private static func linkified(_ s: String, linkify: Bool) -> String {
-        guard linkify, s.contains("http") || s.contains("www.") else { return escapeText(s) }
+    /// Text, escaped, with each bare URL in it made a link (`https://…`, `www.…`) and each formula slot made the renderer's. A URL that
+    /// runs into a formula is not a link, as in the editor (the formula is protected there).
+    private func linkified(_ s: String, linkify: Bool) -> String {
+        let slots = MathExport.inlineSlots(in: s).filter { $0.number >= 1 && $0.number <= math.count && !math[$0.number - 1].block }
+        guard linkify && (s.contains("http") || s.contains("www.")) || !slots.isEmpty else { return Self.escapeText(s) }
+        let ns = NSString(string: s)
+        enum Piece { case link(NSRange), slot(NSRange, Int) }
+        var pieces: [Piece] = slots.map { .slot($0.range, $0.number) }
+        if linkify, s.contains("http") || s.contains("www.") {
+            for m in InlineExtensions.bareURL.matches(in: s, range: NSRange(location: 0, length: ns.length))
+            where !slots.contains(where: { NSIntersectionRange($0.range, m.range).length > 0 }) {
+                pieces.append(.link(m.range))
+            }
+        }
+        func start(_ p: Piece) -> Int { switch p { case .link(let r), .slot(let r, _): return r.location } }
+        pieces.sort { start($0) < start($1) }
+        var out = ""
+        var at = 0
+        for piece in pieces {
+            switch piece {
+            case .link(let r):
+                let url = ns.substring(with: r)
+                out += Self.escapeText(ns.substring(with: NSRange(location: at, length: r.location - at)))
+                out += "<a href=\"" + Self.escapeAttribute(InlineExtensions.destination(forBareURL: url)) + "\">" + Self.escapeText(url) + "</a>"
+                at = NSMaxRange(r)
+            case .slot(let r, let n):
+                out += Self.escapeText(ns.substring(with: NSRange(location: at, length: r.location - at))) + mathSlot(n)
+                at = NSMaxRange(r)
+            }
+        }
+        return out + Self.escapeText(ns.substring(from: at))
+    }
+
+    /// A text run as a reader sees it: each formula slot is its source.
+    private func withMathSources(_ s: String) -> String {
+        let slots = MathExport.inlineSlots(in: s).filter { $0.number >= 1 && $0.number <= math.count }
+        guard !slots.isEmpty else { return s }
         let ns = NSString(string: s)
         var out = ""
         var at = 0
-        for m in InlineExtensions.bareURL.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
-            let url = ns.substring(with: m.range)
-            out += escapeText(ns.substring(with: NSRange(location: at, length: m.range.location - at)))
-            out += "<a href=\"" + escapeAttribute(InlineExtensions.destination(forBareURL: url)) + "\">" + escapeText(url) + "</a>"
-            at = NSMaxRange(m.range)
+        for slot in slots {
+            out += ns.substring(with: NSRange(location: at, length: slot.range.location - at)) + math[slot.number - 1].source
+            at = NSMaxRange(slot.range)
         }
-        return out + escapeText(ns.substring(from: at))
+        return out + ns.substring(from: at)
     }
 
     /// An image whose source can never be loaded (empty, or a scheme the output does not allow) is shown as its alt text, muted.

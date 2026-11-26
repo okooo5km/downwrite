@@ -497,7 +497,11 @@ final class DiagramOverlay {
         var tables: [(block: PreviewBlock, table: DataTable)] = []
         var blocks: [PreviewBlock] = []
         for b in allBlocks {
-            if case .dataTable(let t) = b.kind { tables.append((b, t)) } else { blocks.append(b) }
+            switch b.kind {
+            case .dataTable(let t): tables.append((b, t))
+            case .math: continue                                    // drawn by the math overlay
+            default: blocks.append(b)
+            }
         }
         _ = syncTables(tables, style: tableStyle ?? self.tableStyle)
         // Cards are filed under their block's first line, which moves whenever a line is typed above them. A card whose block
@@ -601,6 +605,8 @@ final class DiagramOverlay {
                 } else {
                     e.view.showError("Image not found — " + source, palette: self.palette)
                 }
+            case .math:
+                return
             case .dataTable:
                 return                                     // (never an entry: see `syncTables`)
             case .html(let source):

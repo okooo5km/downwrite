@@ -725,8 +725,12 @@ public enum Footnotes {
     /// a blank line also stops a `---` under a definition from becoming an underline, as in the analyzer's parse), every other
     /// candidate protected with a backslash, and every reference replaced by its sentinel (`[` U+E003 `N-k` U+E004 `]`, brackets kept so
     /// cmark reads the text around it as before). The document's own U+E003 and U+E004 become U+FFFD, so it cannot forge a reference.
+    ///
+    /// `replacements` (document ranges, in order, none inside a definition or the front matter) are written in place of their text in the
+    /// same pass: the formula slots (`MathExport.exported`), so that the U+E003/U+E004 they carry are not turned into U+FFFD. A
+    /// replacement may run over several lines (a `$$` block becomes one line), and a protected candidate inside one is not protected.
     /// `emoji` are the analyzer's shortcodes (`MarkdownAnalysis.emoji`), written as their emoji in the same pass (syntax-extensions E5).
-    static func exportText(_ text: String, table: FootnoteTable, emoji: [EmojiSpan] = []) -> String {
+    static func exportText(_ text: String, table: FootnoteTable, emoji: [EmojiSpan] = [], replacements extra: [(NSRange, String)] = []) -> String {
         let src = SourceText(text)
         let firstLine = FrontMatter.endLine(in: src).map { $0 + 1 } ?? 0
         var blank = Set<Int>()
@@ -735,11 +739,12 @@ public enum Footnotes {
         let protect = candidates(in: src, from: firstLine).map(\.bracket).filter { !starts.contains($0) }
         let exported = table.references.filter { $0.occurrence > 0 }
         return rewrite(src, lines: firstLine..<src.lineCount, blank: blank, protect: protect,
-                       replacements: merged(exported.map { ($0.range, sentinel($0)) }, emoji.map { ($0.range, $0.emoji) }))
+                       replacements: merged(exported.map { ($0.range, sentinel($0)) }, emoji.map { ($0.range, $0.emoji) }, extra))
     }
 
-    /// A note's body Markdown for the export: references inside it replaced by sentinels, shortcodes by their emoji, candidates protected.
-    static func exportMarkdown(of note: FootnoteNote, table: FootnoteTable, emoji: [EmojiSpan] = []) -> String {
+    /// A note's body Markdown for the export: references inside it replaced by sentinels, shortcodes by their emoji, candidates protected,
+    /// and `replacements` (ranges in the note's Markdown: its formula slots, as in `exportText`) written in the same pass.
+    static func exportMarkdown(of note: FootnoteNote, table: FootnoteTable, emoji: [EmojiSpan] = [], replacements extra: [(NSRange, String)] = []) -> String {
         let d = note.definition
         let body = SourceText(d.markdown)
         func inBody(_ r: NSRange) -> NSRange? {
@@ -752,14 +757,14 @@ public enum Footnotes {
         var shortcodes: [(NSRange, String)] = []
         for e in emoji { if let b = inBody(e.range) { shortcodes.append((b, e.emoji)) } }
         let protect = candidates(in: body).map(\.bracket)
-        return rewrite(body, lines: 0..<body.lineCount, blank: [], protect: protect, replacements: merged(refs, shortcodes))
+        return rewrite(body, lines: 0..<body.lineCount, blank: [], protect: protect, replacements: merged(refs, shortcodes, extra))
     }
 
-    /// References and shortcodes as one sorted list of replacements; a shortcode that overlaps a reference (`[^:tada:]`) is dropped, the
-    /// reference wins.
-    private static func merged(_ refs: [(NSRange, String)], _ shortcodes: [(NSRange, String)]) -> [(NSRange, String)] {
-        let kept = shortcodes.filter { s in !refs.contains { NSIntersectionRange($0.0, s.0).length > 0 } }
-        return (refs + kept).sorted { $0.0.location < $1.0.location }
+    /// References, shortcodes and other replacements (formula slots) as one sorted list; a shortcode that overlaps a reference
+    /// (`[^:tada:]`) or a formula is dropped (the analyzer never finds one inside a formula; this keeps the rewrite well formed anyway).
+    private static func merged(_ refs: [(NSRange, String)], _ shortcodes: [(NSRange, String)], _ extra: [(NSRange, String)] = []) -> [(NSRange, String)] {
+        let kept = shortcodes.filter { s in !(refs + extra).contains { NSIntersectionRange($0.0, s.0).length > 0 } }
+        return (refs + kept + extra).sorted { $0.0.location < $1.0.location }
     }
 
     private static func sentinel(_ r: FootnoteReference) -> String {
@@ -771,11 +776,13 @@ public enum Footnotes {
         var out: [UInt16] = []
         out.reserveCapacity(src.units.count + 16)
         var r = 0
-        for l in lines {
+        var l = lines.lowerBound
+        while l < lines.upperBound {
+            defer { l += 1 }
             if l > lines.lowerBound { out.append(10) }
             if blank.contains(l) { continue }
             var p = src.lineStarts[l]
-            let e = src.lineContentEnds[l]
+            var e = src.lineContentEnds[l]
             while r < replacements.count, replacements[r].0.location < p { r += 1 }
             while p < e {
                 if r < replacements.count, replacements[r].0.location == p {
@@ -785,6 +792,10 @@ public enum Footnotes {
                     out += Array(replacements[r].1.utf16)
                     p = NSMaxRange(replacements[r].0)
                     r += 1
+                    if p > e {                                   // it ran over line breaks: go on from where it ends, on that line
+                        l = min(src.lineIndex(containing: p), lines.upperBound - 1)
+                        e = src.lineContentEnds[l]
+                    }
                     continue
                 }
                 if protectSet.contains(p) { out.append(92) }

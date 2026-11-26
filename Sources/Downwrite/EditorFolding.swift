@@ -50,6 +50,7 @@ extension EditorCoordinator {
         var next = old
         next.setFolds(foldState, analysis: analysis, selection: landing.map { NSRange(location: $0, length: 0) } ?? selection)
         overlay.setHiddenLines(next.folded)
+        mathOverlay.setHiddenLines(next.folded)
         tableOverlay.setHiddenLines(next.folded)          // (a cell that had the keyboard gives it back)
         tocOverlay.setHiddenLines(next.folded)
         next.heights = combinedHeights()

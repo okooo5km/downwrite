@@ -34,10 +34,6 @@ enum InlineExtensions {
     static let bareURL = try! NSRegularExpression(
         pattern: "(?<![\\w/@(\\[])(?:https?://|www\\.)[^\\s<>\\[\\]]*[^\\s<>\\[\\].,;:!?'\"”’)\\]*_~]")
 
-    /// `$inline math$` and `$$display math$$`, which both the analyzer and the renderer keep other inline syntax out of (`SupSubSyntax`).
-    static let mathInline = try! NSRegularExpression(pattern: "(?<![\\\\$])\\$(?![\\s$])([^$\\n]+?)(?<![\\s\\\\])\\$(?![\\d$])")
-    static let mathBlock = try! NSRegularExpression(pattern: "\\$\\$(.+?)\\$\\$", options: [.dotMatchesLineSeparators])
-
     /// Where a bare URL points: `www.…` gets a scheme, anything else is already one.
     static func destination(forBareURL text: String) -> String { text.hasPrefix("www.") ? "https://" + text : text }
 }

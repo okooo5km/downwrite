@@ -80,12 +80,42 @@ enum SupSubSyntax {
     ///   a resolved footnote reference in the export's text, `[` U+E003 `N-k` U+E004 `]` (`Footnotes.exportText`), stands where the
     ///   editor's `[^label]` is and stops a run as that `^` does, so `a^b[^1]c^` has none on both sides;
     /// - the opening `^` is not directly after another `^`;
-    /// - it does not overlap math (`$…$`, `$$…$$`).
+    /// - it does not overlap math (`$…$`, `$$…$$`). Both trees were parsed from text in which `MathSyntax`'s formulas are already
+    ///   masked (the analyzer's inert units, the export's `$` U+E003 n U+E004 `$` slots), so a formula's content holds no `^` and
+    ///   only a run around a formula is left to refuse: the masked formulas are exempt (`maskedFormulas(in:)`), and a `$` that
+    ///   `MathSyntax` does not take for a delimiter is ordinary text.
     static func superscripts(in container: Markup, source: SourceText) -> [SupSubRun] {
         superscripts(in: container, positions: InlinePositions(source))
     }
 
     private static let sentinel = UInt16(Footnotes.sentinelOpen.value)
+
+    /// The formulas in `units` as `MathSyntax` left them masked, with their dollars: `$`s, then inert units (the analyzer) or
+    /// U+E003 digits U+E004 (the export's slot), then `$`s.
+    static func maskedFormulas(in units: [UInt16]) -> [NSRange] {
+        var out: [NSRange] = []
+        var i = 0
+        while i < units.count {
+            guard units[i] == 36 else { i += 1; continue }
+            var start = i
+            while i < units.count, units[i] == 36 { i += 1 }
+            var j = i
+            if j < units.count, units[j] == MathSyntax.inert {
+                while j < units.count, units[j] == MathSyntax.inert { j += 1 }
+            } else if j < units.count, units[j] == MathExport.open {
+                j += 1
+                while j < units.count, units[j] >= 48, units[j] <= 57 { j += 1 }
+                guard j < units.count, units[j] == MathExport.close, j > i + 1 else { continue }
+                j += 1
+            } else { continue }
+            guard j < units.count, units[j] == 36 else { i = j; continue }
+            while j < units.count, units[j] == 36 { j += 1 }
+            if start > 0, units[start - 1] == 36 { start -= 1 }
+            out.append(NSRange(location: start, length: j - start))
+            i = j
+        }
+        return out
+    }
 
     /// The superscript runs of `container` (see `superscripts(in:source:)`), its nodes placed through `positions`. A container whose
     /// source has no `^` costs one scan of its text and nothing else.
@@ -143,10 +173,7 @@ enum SupSubSyntax {
         // Math and bare URLs, looked for only where the text could hold them.
         let text = String(decoding: units, as: UTF16.self)
         let whole = NSRange(location: 0, length: units.count)
-        if hasDollar {
-            exempt += InlineExtensions.mathBlock.matches(in: text, range: whole).map(\.range)
-            exempt += InlineExtensions.mathInline.matches(in: text, range: whole).map(\.range)
-        }
+        if hasDollar { exempt += maskedFormulas(in: units) }
         // A bare URL (outside every link) is a link whole: no run starts or ends in one.
         if hasURL {
             exempt += InlineExtensions.bareURL.matches(in: text, range: whole).map(\.range).filter { u in

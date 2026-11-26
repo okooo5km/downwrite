@@ -130,7 +130,11 @@ final class SupSubTests: XCTestCase {
         XCTAssertEqual(Self.superscripts("\\^x^"), [])
         XCTAssertEqual(Self.superscripts("x^a b^"), [])
         XCTAssertEqual(Self.superscripts("x^a`b`c^"), [])
-        XCTAssertEqual(Self.superscripts("$x^2^$"), [])
+        // Both callers parse text whose formulas `MathSyntax` already masked (the corpus's `$x^2^$` rows go through them): a
+        // formula's content holds no `^`, and a run around a masked formula, the analyzer's or the export's slot, is refused.
+        XCTAssertEqual(Self.superscripts("x^($\u{E005}\u{E005}$)^"), [])
+        XCTAssertEqual(Self.superscripts("x^($\u{E003}1\u{E004}$)^"), [])
+        XCTAssertEqual(Self.superscripts("x^(5$)^"), ["^(5$)^"], "a lone dollar is text")
         XCTAssertEqual(Self.superscripts("^²^ and ^日本^"), ["^²^", "^日本^"])
         // The link boundary (R2): wholly inside one link's text, or wholly outside every link.
         XCTAssertEqual(Self.superscripts("[a^2^](u)"), ["^2^"])
