@@ -244,13 +244,67 @@ final class MathOverlayTests: XCTestCase {
         XCTAssertEqual(overlay(h).layoutProblems(analysis: h.coordinator.analysis), [], h.geometryReport())
     }
 
-    /// Until step 6's note, a block that cannot be typeset keeps its source open and has no card.
-    func testABrokenBlockKeepsItsSourceAndHasNoFormulaCard() {
+    /// R17 (M9): a block that cannot be typeset keeps its source on show (never collapsed) and its note is shown under it, in the
+    /// secondary text colour, where the formula would be; fixing the source brings the formula back.
+    func testABrokenBlockKeepsItsSourceAndShowsItsNoteWhereTheFormulaWouldBe() throws {
         let h = MathProbe.harness("Intro.\n\n$$\n\\frac{1}{\n$$\n\nAfter.\n")
+        h.pinColumnWidth()
+        h.window.makeKeyAndOrderFront(nil)
         settle(h)
         let first = blocks(h)[0].firstLine
         XCTAssertFalse(h.coordinator.preview.collapsed.contains(first), "never collapsed")
-        XCTAssertFalse(h.isHidden(at: h.index(of: "\\frac")))
-        XCTAssertNil(overlay(h).card(forBlockAt: first)?.layout.flatMap { $0.isTypeset ? $0 : nil }, "no formula drawn")
+        XCTAssertFalse(h.isHidden(at: h.index(of: "\\frac")), "the source shows")
+        let card = try XCTUnwrap(overlay(h).card(forBlockAt: first), "a note card")
+        XCTAssertEqual(card.note, "Missing closing brace.")
+        XCTAssertNil(card.layout)
+        let p = h.coordinator.styler.palette
+        XCTAssertEqual(card.color, p.secondaryText.nsColor)
+        XCTAssertEqual(card.accessibilityLabel(), "Math \\frac{1}{")
+        XCTAssertEqual(card.accessibilityValue() as? String, "Missing closing brace.")
+        let noteHeight = MathCardView.noteSize("Missing closing brace.", font: card.noteFont, width: card.frame.width).height
+        XCTAssertEqual(h.coordinator.preview.heights[first] ?? 0, noteHeight + MathOverlay.gap, accuracy: 0.01, "the note's room is kept")
+        XCTAssertEqual(overlay(h).layoutProblems(analysis: h.coordinator.analysis), [], h.geometryReport())
+        let lastText = MathProbe.fragment(h, at: line(h, blocks(h)[0].lastLine).location)
+        XCTAssertGreaterThanOrEqual(card.frame.minY, lastText.minY + 4, "the note is under the source")
+
+        let rep = MathProbe.render(h)
+        let drawn = card.formulaRect.offsetBy(dx: card.frame.minX, dy: card.frame.minY)
+        let page = MathProbe.page(rep, h, y: drawn.midY)
+        let core = MathProbe.core(MathProbe.ink(rep, in: drawn, h, page: page), page: page)
+        XCTAssertGreaterThan(core.count, 10, "the note is drawn")
+        XCTAssertGreaterThan(MathProbe.nearer(core, to: p.secondaryText.nsColor, than: p.text.nsColor), core.count * 9 / 10,
+                             "in the secondary text colour")
+
+        // The caret leaving and coming back changes nothing: the source stays shown.
+        h.select(h.index(of: "\\frac") + 2)
+        settle(h)
+        h.select(h.storage.length)
+        settle(h)
+        XCTAssertFalse(h.coordinator.preview.collapsed.contains(first))
+
+        // Fixing it: `\frac{1}{` becomes `\frac{1}{2}`.
+        h.select(h.index(of: "{1}{") + 4)
+        h.type("2}")
+        h.select(h.storage.length)
+        settle(h)
+        XCTAssertTrue(h.coordinator.preview.collapsed.contains(first), "the source collapses behind its formula")
+        XCTAssertTrue(overlay(h).card(forBlockAt: first) === card, "the same card")
+        XCTAssertNil(card.note)
+        XCTAssertEqual(card.layout?.isTypeset, true)
+        XCTAssertEqual(card.color, p.text.nsColor)
+        XCTAssertEqual(overlay(h).layoutProblems(analysis: h.coordinator.analysis), [], h.geometryReport())
+    }
+
+    /// A long note wraps at the column and its room grows with it.
+    func testALongNoteWrapsInsideTheColumn() throws {
+        let h = MathProbe.harness("Intro.\n\n$$\n\\" + String(repeating: "a", count: 300) + "\n$$\n\nAfter.\n")
+        h.pinColumnWidth()
+        settle(h)
+        let card = try XCTUnwrap(overlay(h).card(forBlockAt: blocks(h)[0].firstLine))
+        XCTAssertNotNil(card.note)
+        let drawn = card.formulaRect.offsetBy(dx: card.frame.minX, dy: card.frame.minY)
+        XCTAssertLessThanOrEqual(drawn.maxX, column(h).maxX + 0.5)
+        XCTAssertGreaterThan(drawn.height, card.noteFont.pointSize * 2, "it wraps")
+        XCTAssertEqual(overlay(h).layoutProblems(analysis: h.coordinator.analysis), [], h.geometryReport())
     }
 }

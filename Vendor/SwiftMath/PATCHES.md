@@ -1,6 +1,6 @@
 # Downwrite's changes to SwiftMath
 
-`Sources/` is upstream's `Sources/SwiftMath/MathRender` at the commit in `UPSTREAM`, flattened one level, with the four
+`Sources/` is upstream's `Sources/SwiftMath/MathRender` at the commit in `UPSTREAM`, flattened one level, with the five
 patches below and nothing else. Every changed line in the source carries a `DOWNWRITE PATCH Pn` comment or is listed here.
 Upstream copyright headers are kept as they were. Check with:
 
@@ -10,7 +10,8 @@ diff -ru /tmp/sm/Sources/SwiftMath/MathRender Vendor/SwiftMath/Sources
 ```
 
 The output is exactly: the three files P4 removes, the one file P3 adds, and the hunks of P1 and P2 in `MTFont.swift`,
-`MTFontManager.swift`, `MTMathListDisplay.swift` and `MTTypesetter.swift`.
+`MTFontManager.swift`, `MTMathListDisplay.swift` and `MTTypesetter.swift`, and the one hunk of P5 in
+`MTMathListBuilder.swift`.
 
 ## P1 · Font lookup
 
@@ -55,9 +56,18 @@ Removed, because Downwrite does not use them and they would pull in a second fon
 - `MTFontManager.swift`: the eleven accessors for fonts that are not vendored (`kpMathLightFont` … `leteSansFont`);
   `latinModernFont(withSize:)` and `defaultFont` stay.
 
+## P5 · A `}` inside an optional argument
+
+Found by Downwrite's fuzz (`MathRendererTests.testFuzzedAndAdversarialSourcesEndAsALayoutOrANote`, 2026-11-26): in
+`MTMathListBuilder.buildInternal(_:stopChar:)`, a `}` met while another stop character is awaited (the `]` of `\sqrt[3+1}`)
+reached `assert(stop == nil, "This should have been handled before")`, a trap in a debug build (`swift test`, `swift run`;
+`-O` compiles the assertion out, so a release build went on past it). The assertion is replaced by the error the source has:
+`setError(.characterNotFound, message: "Expected character not found: <stop>")` and `return nil`.
+`MathRendererTests.testAClosingBraceInsideAnOptionalArgumentIsAnErrorNotATrap` guards it.
+
 ## Re-vendoring
 
-Clone upstream at the new commit, copy `Sources/SwiftMath/MathRender` to `Sources/`, reapply P1 to P4 (search for
+Clone upstream at the new commit, copy `Sources/SwiftMath/MathRender` to `Sources/`, reapply P1 to P5 (search for
 `DOWNWRITE PATCH`), update `UPSTREAM`, compare the font files with `cmp`, and run
 `swift test --filter "MathRendererTests|LicenseTests"`. If an error message in `MTMathListBuilder.swift` changes, check
-`MathFailure`'s detail parsing.
+`MathFailure`'s detail parsing (`MathRendererTests.testSwiftMathErrorsBecomeDownwritesNotes`).

@@ -42,13 +42,28 @@ extension EditorCoordinator {
     /// Hands the display blocks to their cards (D6): none in the source view, hidden ones in folded lines, typeset at the body size.
     func syncMath() {
         mathOverlay.setHiddenLines(preview.folded)
-        mathOverlay.sync(blocks: sourceMode ? [] : analysis.previewBlocks, size: typography.size)
+        mathOverlay.sync(blocks: sourceMode ? [] : analysis.previewBlocks, size: typography.size, noteFont: typography.font())
     }
 
     /// Whether a preview block's source must stay shown whatever the caret does: a display formula that cannot be typeset (R17).
     func mathBlockStaysOpen(_ block: PreviewBlock) -> Bool {
         guard case .math(let source) = block.kind else { return false }
         return mathOverlay.staysOpen(source)
+    }
+
+    /// The note of the inline formula that cannot be typeset at `index`, if there is one (R17): what its tooltip says.
+    func mathErrorNote(at index: Int) -> String? {
+        guard !sourceMode, styler != nil, index >= 0, index < analysis.length else { return nil }
+        let line = analysis.lineIndex(at: index)
+        guard !MarkdownStyler.isTableLine(analysis.lines[line]),             // (always source, never typeset)
+              let f = analysis.math(onLine: line).first(where: { !$0.isBlock && NSLocationInRange(index, $0.range) }) else { return nil }
+        return styler.mathLayout(f, size: styler.mathSize(analysis.lines[line])).failure?.note
+    }
+
+    /// The tooltip over a formula that cannot be typeset is its note (D7): the `.toolTip` attribute carries it, and this hands it
+    /// over even when the text view asks with another string.
+    func textView(_ textView: NSTextView, willDisplayToolTip tooltip: String, forCharacterAt characterIndex: Int) -> String? {
+        mathErrorNote(at: characterIndex) ?? tooltip
     }
 
     /// A line fragment that holds a drawn formula reaching further above or below the baseline than the line's text grows by the

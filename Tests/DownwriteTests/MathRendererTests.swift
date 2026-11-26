@@ -1,6 +1,7 @@
 import XCTest
 import AppKit
 @testable import Downwrite
+import DownwriteCore
 
 /// The vendored SwiftMath behind `MathRenderer`: the font comes from Downwrite's resources (patch P1), TeX's conventions are
 /// on, metrics match the planning probe, errors come back as failures with SwiftMath's codes, and typesetting is thread-safe.
@@ -45,12 +46,12 @@ final class MathRendererTests: XCTestCase {
 
     func testBrokenSourcesComeBackAsFailuresWithSwiftMathsCodes() {
         let brace = MathRenderer.typeset(#"\frac{1}{"#, display: false, size: 20)
-        XCTAssertEqual(brace.failure?.kind, .parse(code: 1))
+        XCTAssertEqual(brace.failure?.kind, .mismatchBraces)
         XCTAssertFalse(brace.isTypeset)
         XCTAssertEqual(brace.width, 0)
 
         let command = MathRenderer.typeset(#"\foo"#, display: false, size: 20)
-        XCTAssertEqual(command.failure?.kind, .parse(code: 2))
+        XCTAssertEqual(command.failure?.kind, .invalidCommand)
         XCTAssertEqual(command.failure?.detail, #"\foo"#)
     }
 
@@ -117,6 +118,153 @@ final class MathRendererTests: XCTestCase {
         _ = cache.layout("x^2", display: false, size: 20)
         XCTAssertEqual(cache.typesetCount, 3)
         XCTAssertEqual(cache.count, 3)
+    }
+
+    /// D7: SwiftMath's code and fixed message become a Downwrite sentence naming the offending piece, for every code a source can reach
+    /// (9, `missingEnv`, is never raised by the vendored copy, and 13 only on an internal inconsistency: both are covered in Core).
+    func testSwiftMathErrorsBecomeDownwritesNotes() {
+        let rows: [(source: String, kind: MathError.Kind, note: String)] = [
+            (#"\frac{1}{"#, .mismatchBraces, "Missing closing brace."),
+            ("x}", .extraClosingBrace, "A closing brace has no opening brace."),
+            (#"\foo"#, .invalidCommand, #"Unknown command \foo."#),
+            (#"\middle|"#, .invalidCommand, #"Unknown command \middle."#),
+            (#"\operatorname{}"#, .missingOperatorName, #"\operatorname needs a name in braces after it."#),
+            (#"\not\alpha"#, .unsupportedNot, #"\not cannot be put before \alpha."#),
+            (#"\not 3"#, .unsupportedNot, #"\not cannot be used here."#),
+            (#"\sqrt[3"#, .characterNotFound, "Missing ]."),
+            (#"\color"#, .characterNotFound, "Missing {."),
+            (#"\left"#, .missingDelimiter, #"\left needs a delimiter after it."#),
+            (#"\bigl"#, .missingDelimiter, #"\bigl needs a delimiter after it."#),
+            (#"\left x"#, .invalidDelimiter, #"x cannot follow \left."#),
+            (#"\left\foo x \right)"#, .invalidDelimiter, #"\foo cannot follow \left."#),
+            (#"\Big x"#, .invalidDelimiter, #"x cannot follow \Big."#),
+            (#"\left( x"#, .missingRight, #"\left has no matching \right."#),
+            (#"x \right)"#, .missingLeft, #"\right has no matching \left."#),
+            (#"\begin{array}{c} x \end{array}"#, .invalidEnv, "Unknown environment array."),
+            (#"\begin{matrix} x \end{pmatrix}"#, .mismatchedEnd, #"\end{pmatrix} does not close \begin{matrix}."#),
+            (#"\end{matrix}"#, .missingBegin, #"\end has no matching \begin."#),
+            (#"\begin{matrix} x"#, .missingEnd, #"\begin has no matching \end."#),
+            (#"\begin{split} a & b & c \end{split}"#, .invalidNumColumns, "The split environment has the wrong number of columns."),
+            (#"\begin{gather} a & b \end{gather}"#, .invalidNumColumns, "The gather environment has the wrong number of columns."),
+            (#"x\limits"#, .invalidLimits, #"\limits only works after an operator such as \sum."#),
+            (#"x\nolimits"#, .invalidLimits, #"\nolimits only works after an operator such as \sum."#),
+        ]
+        for row in rows {
+            let failure = MathRenderer.typeset(row.source, display: true, size: 20).failure
+            XCTAssertEqual(failure?.kind, row.kind, "\(row.source): \(failure?.message ?? "typeset")")
+            XCTAssertEqual(failure?.note, row.note, row.source)
+        }
+        XCTAssertEqual(MathFailure(code: 8, message: "Invalid alignment specifier: x. Must be l, c, or r").note,
+                       "Column alignment x must be l, c or r.", "a message no source reached in the probe")
+        XCTAssertEqual(MathFailure(code: 3, message: "Missing alignment specifier after [").note, "Missing l, c or r after [.")
+        XCTAssertEqual(MathFailure(code: 13, message: "Internal error").note, "This formula could not be typeset.")
+        XCTAssertEqual(MathRenderer.typeset(String(repeating: "x+", count: 2_100), display: false, size: 20).failure?.note,
+                       "This formula is too long to typeset (over 4,096 characters).")
+    }
+
+    /// Patch P5 (found by the fuzz below): a `}` inside `\sqrt`'s optional argument hit an `assert` in SwiftMath's parser, a trap in a
+    /// debug build. It is now the error it is: the `]` is missing.
+    func testAClosingBraceInsideAnOptionalArgumentIsAnErrorNotATrap() {
+        for source in [#"\sqrt[3+1}"#, #"\begin{x}\sqrt[3+1}"#, #"\sqrt[}{x}"#] {
+            let failure = MathRenderer.typeset(source, display: true, size: 20).failure
+            XCTAssertEqual(failure?.kind, .characterNotFound, source)
+            XCTAssertEqual(failure?.note, "Missing ].", source)
+        }
+    }
+
+    /// R17: nothing a document holds can crash or hang the typesetter. 2,000 random mutations of 30 valid formulas plus an adversarial
+    /// corpus each end as a layout (drawn, to reach the drawing code too) or a failure with a note, and `MathLimits` keeps every case's
+    /// cost bounded (the worst case's CPU time is printed; budgeted only when `CI` is unset).
+    func testFuzzedAndAdversarialSourcesEndAsALayoutOrANote() throws {
+        let env = ProcessInfo.processInfo.environment
+        var rng = SplitMix64(seed: env["DW_MATH_FUZZ_SEED"].flatMap { UInt64($0) } ?? 0xD0_57_A7)   // (another seed: a longer search by hand)
+        let count = env["DW_MATH_FUZZ_COUNT"].flatMap { Int($0) } ?? 2_000
+        let tokens = ["{", "}", "\\", "^", "_", "&", #"\\"#, #"\left"#, #"\begin{x}"#, #"\right"#, #"\end{matrix}"#]
+        var cases: [String] = []
+        for i in 0..<count {
+            var chars = Array(Self.validFormulas[i % Self.validFormulas.count])
+            for _ in 0..<(1 + Int(rng.next() % 3)) {
+                let at = Int(rng.next() % UInt64(chars.count + 1))
+                switch rng.next() % 3 {
+                case 0: chars.insert(contentsOf: Array(tokens[Int(rng.next() % UInt64(tokens.count))]), at: at)
+                case 1: if at < chars.count { chars.removeSubrange(at..<min(chars.count, at + 1 + Int(rng.next() % 3))) }
+                default:
+                    if at < chars.count { chars.replaceSubrange(at...at, with: Array(tokens[Int(rng.next() % UInt64(tokens.count))])) }
+                }
+            }
+            cases.append(String(chars))
+        }
+        XCTAssertGreaterThan(Set(cases).count, count * 3 / 4, "the mutations differ")
+        cases += Self.adversarial
+        var worst = (seconds: 0.0, source: ""), typeset = 0, failed = 0
+        for (i, source) in cases.enumerated() {
+            let (layout, seconds) = cpuSeconds { MathRenderer.typeset(source, display: i % 2 == 0, size: 17) }
+            if seconds > worst.seconds { worst = (seconds, String(source.prefix(60))) }
+            if let failure = layout.failure {
+                failed += 1
+                XCTAssertFalse(layout.isTypeset, source)
+                XCTAssertTrue(failure.note.hasSuffix("."), source)
+            } else {
+                typeset += 1
+                XCTAssertTrue(layout.isTypeset, source)
+                XCTAssertTrue(layout.width.isFinite && layout.ascent.isFinite && layout.descent.isFinite, source)
+                _ = try rasterise(width: 64, height: 48) { ctx in
+                    layout.draw(in: ctx, baseline: CGPoint(x: 2, y: 30), scale: min(1, 60 / max(1, layout.width)), color: .black)
+                }
+            }
+        }
+        print(String(format: "TIMING: math fuzz %d cases (%d typeset, %d notes), worst %.3fs CPU for %@", cases.count, typeset, failed,
+                     worst.seconds, worst.source))
+        XCTAssertGreaterThan(typeset, 200, "the fuzz still reaches the typesetter")
+        XCTAssertGreaterThan(failed, 200, "and its errors")
+        if ProcessInfo.processInfo.environment["CI"] == nil {
+            XCTAssertLessThan(worst.seconds, 1, "the limits bound the work per formula: \(worst.source)")
+        }
+    }
+
+    static let validFormulas = [
+        #"\frac{-b \pm \sqrt{b^2-4ac}}{2a}"#, #"\sum_{i=1}^{n} x_i^2"#, #"e^{i\pi}+1=0"#, #"\int_0^\infty e^{-x^2}\,dx"#,
+        #"\sqrt[3]{x+1}"#, #"\begin{pmatrix} a & b \\ c & d \end{pmatrix}"#, #"\begin{cases} x & x>0 \\ -x & x\le 0 \end{cases}"#,
+        #"\begin{aligned} a &= b+c \\ d &= e \end{aligned}"#, #"\left( \frac{a}{b} \right)^2"#, #"\lim_{x \to 0} \frac{\sin x}{x}"#,
+        #"\overbrace{a+b}^{n}"#, #"\underbrace{x+y}_{m}"#, #"\mathbb{R}^n"#, #"\mathscr{L}"#, #"\operatorname{tr}(A)"#,
+        #"\binom{n}{k}"#, #"\vec{v}\cdot\hat{n}"#, #"\color{red}{x}"#, #"\text{if } x"#, #"\boxed{E=mc^2}"#,
+        #"\xrightarrow{f}"#, #"\iint_D f\,dA"#, #"\prod_{p} \frac{1}{1-p^{-s}}"#, #"\begin{matrix} 1 & 2 \\ 3 & 4 \end{matrix}"#,
+        #"\begin{split} a &= b \\ &= c \end{split}"#, #"\left\{ x \middle| x>0 \right\}"#, #"a_{i,j}^{(k)}"#, #"\overset{!}{=}"#,
+        #"\begin{gathered} a \\ b \end{gathered}"#, #"\left\lVert x \right\rVert_2"#,
+    ]
+
+    static let adversarial: [String] = [
+        #"\begin{matrix} x^\\ \end{matrix}"#, #"\begin{pmatrix} x_\\ & ^ \end{pmatrix}"#,
+        String(repeating: #"\sqrt{"#, count: 1_000), String(repeating: #"\sqrt{"#, count: 500), String(repeating: #"\sqrt{"#, count: 32) + "x" + String(repeating: "}", count: 32),
+        String(repeating: #"\frac{1}{"#, count: 30) + "x" + String(repeating: "}", count: 30),
+        String(repeating: #"\left("#, count: 50), String(repeating: #"\right)"#, count: 50), #"\left( x \right"#, #"\left.\right."#,
+        String(repeating: #"\left( \left[ "#, count: 15) + "x" + String(repeating: #" \right] \right)"#, count: 15),
+        #"\begin{matrix}\end{matrix}"#, #"\begin{aligned}\end{aligned}"#, #"\begin{cases}\end{cases}"#, #"\begin{split}\end{split}"#,
+        #"\begin{matrix}&\\&\end{matrix}"#, #"\begin{matrix}\\\\\\\end{matrix}"#, #"\begin{gathered}&&&\end{gathered}"#,
+        #"\begin{array}{ccc} 1 \end{array}"#, #"\begin{}"#, #"\end{}"#, #"\begin{matrix}"#,
+        String(repeating: "{", count: 5_000), String(repeating: "}", count: 5_000), String(repeating: "{", count: 4_000),
+        String(repeating: #"\\"#, count: 1_000), String(repeating: "&", count: 2_000), String(repeating: "^", count: 2_000),
+        String(repeating: "_", count: 2_000), String(repeating: "x", count: 4_096), String(repeating: "x", count: 4_097),
+        String(repeating: #"\alpha"#, count: 600), String(repeating: "x^{y_{", count: 16) + "z" + String(repeating: "}}", count: 16),
+        #"x_{_{_{}}}"#, #"\frac{}{}"#, #"\sqrt[]{}"#, #"\color{}{x}"#, #"\color{#zzzzzz}{x}"#, #"\text{}"#, #"\text{中文 😀}"#,
+        #"\operatorname{}"#, #"\operatorname*{}"#, #"\not"#, #"\not\not\not"#, #"\overset{}{}"#, #"\underbrace{}_{}"#, #"\boxed{}"#,
+        #"\xrightarrow{}"#, #"\xrightarrow"#, #"\sqrt"#, #"\frac"#, #"\frac{1}"#, "^", "_", "&", #"\"#, #"\\"#, "{}", "}{", "\u{0}",
+        "x\u{0}y", "\u{FFFD}", "😀^😀", #"\mathbb{}"#, #"\mathrm{\mathrm{\mathrm{x}}}"#, #"\limits"#, #"\sum\limits\limits_1^2"#,
+        #"\big\Big\bigg\Bigg"#, #"\left\middle\right"#, #"\middle"#, #"\left"#, #"\right"#, #"\begin"#, #"\end"#, "$", "%", "#",
+        #"\begin{cases} a & b & c & d \end{cases}"#, #"\begin{split} a & b & c \end{split}"#, #"\begin{eqnarray} a \end{eqnarray}"#,
+    ]
+
+    /// A small deterministic generator, so a failing case can be reproduced from the seed.
+    struct SplitMix64 {
+        var state: UInt64
+        init(seed: UInt64) { state = seed }
+        mutating func next() -> UInt64 {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return z ^ (z >> 31)
+        }
     }
 
     /// Draws into a white, flipped (y down) greyscale bitmap and returns which pixels are dark, row 0 at the top.

@@ -124,6 +124,55 @@ final class MathEditorTests: XCTestCase {
         XCTAssertNotNil(h.attrs(at: h.index(of: "$x$"))[.dwMath])
     }
 
+    /// R17, D7: a formula that cannot be typeset keeps its source on show, with a dotted underline in the theme's warning colour, and its
+    /// note is the tooltip (the `.toolTip` attribute, and the text view's tooltip delegate); fixing the source brings the formula back.
+    func testAFormulaThatCannotBeTypesetIsUnderlinedAndExplainsItself() throws {
+        let h = MathProbe.harness("bad $\\frac{1}{$ and $\\foo$ here, ${}$ empty, good $x$\n\nend\n")
+        let warning = h.coordinator.styler.palette.calloutColor(.warning).nsColor
+        let dotted = NSUnderlineStyle.single.rawValue | NSUnderlineStyle.patternDot.rawValue
+        func check(_ needle: String, _ note: String, _ what: String) throws {
+            let f = try XCTUnwrap(h.coordinator.analysis.math.first { h.textView.string.utf16.count > $0.range.location
+                && (h.textView.string as NSString).substring(with: $0.range).hasPrefix(needle) }, needle)
+            for i in f.range.location..<NSMaxRange(f.range) {
+                XCTAssertEqual(h.attrs(at: i)[.underlineStyle] as? Int, dotted, "\(what) \(needle) character \(i - f.range.location)")
+                XCTAssertEqual(h.attrs(at: i)[.underlineColor] as? NSColor, warning, "\(what) \(needle)")
+                XCTAssertEqual(h.attrs(at: i)[.toolTip] as? String, note, "\(what) \(needle)")
+                XCTAssertFalse(h.isHidden(at: i), "\(what) \(needle): nothing is hidden")
+            }
+            XCTAssertNil(h.attrs(at: f.range.location)[.dwMath], "\(what) \(needle): nothing is drawn")
+            XCTAssertEqual(h.coordinator.textView(h.textView, willDisplayToolTip: "other", forCharacterAt: f.range.location + 2), note,
+                           "\(what) \(needle): the tooltip delegate gives the note")
+            XCTAssertEqual(h.coordinator.mathErrorNote(at: f.range.location), note)
+        }
+        try check("$\\frac", "Missing closing brace.", "caret elsewhere")
+        try check("$\\foo", "Unknown command \\foo.", "caret elsewhere")
+        h.select(h.index(of: "foo") + 1)
+        try check("$\\foo", "Unknown command \\foo.", "caret inside")
+        h.select(h.storage.length)
+
+        for needle in ["${}$", "$x$", "good"] {
+            let i = h.index(of: needle)
+            XCTAssertNil(h.attrs(at: i)[.underlineStyle], "\(needle) is not an error")
+            XCTAssertNil(h.attrs(at: i)[.toolTip], needle)
+            XCTAssertEqual(h.coordinator.textView(h.textView, willDisplayToolTip: "other", forCharacterAt: i), "other", needle)
+        }
+
+        h.coordinator.setSourceMode(true)
+        XCTAssertNil(h.attrs(at: h.index(of: "$\\foo"))[.underlineStyle], "the source view shows plain text")
+        XCTAssertNil(h.coordinator.mathErrorNote(at: h.index(of: "$\\foo")))
+        h.coordinator.setSourceMode(false)
+
+        // Fixing the source: `\foo` becomes `\alpha`.
+        let foo = (h.textView.string as NSString).range(of: "foo")
+        h.select(foo.location, foo.length)
+        h.type("alpha")
+        h.select(h.storage.length)
+        let fixed = h.index(of: "$\\alpha$")
+        XCTAssertNotNil(h.attrs(at: fixed)[.dwMath], "the formula is drawn again")
+        XCTAssertNil(h.attrs(at: fixed)[.underlineStyle])
+        XCTAssertNil(h.attrs(at: fixed + 2)[.toolTip])
+    }
+
     /// D2: a formula in a table's source is always shown as source (the grid's own cells show source too).
     func testAFormulaOnATableLineIsAlwaysRevealed() {
         let h = MathProbe.harness("> | a | b |\n> | - | - |\n> | $x^2$ | 2 |\n\nend\n")

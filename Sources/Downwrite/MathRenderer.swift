@@ -29,12 +29,12 @@ enum MathRenderer {
         configure()
         // D8: a source over the limits never reaches SwiftMath (deep nesting makes it slow without bound).
         switch MathLimits.check(source) {
-        case .tooLong?: return MathLayout(failure: MathFailure(kind: .tooLong, message: "", detail: ""))
-        case .tooDeep?: return MathLayout(failure: MathFailure(kind: .tooDeep, message: "", detail: ""))
+        case .tooLong?: return MathLayout(failure: MathFailure(kind: .tooLong))
+        case .tooDeep?: return MathLayout(failure: MathFailure(kind: .tooDeep))
         case nil: break
         }
         guard let font = MTFontManager.manager.latinModernFont(withSize: size) else {
-            return MathLayout(failure: MathFailure(kind: .fontMissing, message: "", detail: ""))
+            return MathLayout(failure: MathFailure(kind: .fontMissing))
         }
         var error: NSError?
         let list = MTMathListBuilder.build(fromString: source, error: &error)
@@ -44,54 +44,95 @@ enum MathRenderer {
         guard let list,
               let display = MTTypesetter.createLineForMathList(list, font: font, style: display ? .display : .text, maxWidth: 0)
         else {
-            return MathLayout(failure: MathFailure(kind: .parse(code: MathFailure.internalErrorCode), message: "", detail: ""))
+            return MathLayout(failure: MathFailure(kind: .internalError))
         }
         return MathLayout(display: display)
     }
 }
 
-/// Why a formula could not be typeset. `kind` carries SwiftMath's error code (1 to 14, pinned by the vendored copy) or one of
-/// Downwrite's own reasons; `detail` is the offending piece of source taken from SwiftMath's fixed message. The sentence shown
-/// to the reader is written in Core from these (`MathError`, step 6), never from `message`.
+/// Why a formula could not be typeset: the `MathError.Kind` (Core) and the pieces of source its sentence names, read from SwiftMath's
+/// error code and its fixed message (pinned by the vendored copy, `Vendor/SwiftMath`). `note` is what the reader is shown (R17);
+/// `message` is SwiftMath's own text, for logs and tests only.
 struct MathFailure: Equatable, Sendable {
-    enum Kind: Equatable, Sendable {
-        /// A SwiftMath parse error, `MTParseErrors` raw value.
-        case parse(code: Int)
-        /// The math font or its table could not be loaded (a broken bundle).
-        case fontMissing
-        /// Over `MathLimits.maxLength` UTF-16 units (D8).
-        case tooLong
-        /// Nested deeper than `MathLimits.maxDepth` (D8).
-        case tooDeep
-    }
-
-    /// SwiftMath's `MTParseErrors.internalError`.
-    static let internalErrorCode = 13
-
-    let kind: Kind
-    /// SwiftMath's own message, for logs and tests only.
+    let kind: MathError.Kind
     let message: String
+    /// The offending piece of source (a command, a delimiter, an environment's name, what is missing), or empty.
     let detail: String
+    /// A second piece some kinds name: the command a bad delimiter follows, the `\begin` an `\end` does not close.
+    let context: String
 
-    init(kind: Kind, message: String, detail: String) {
+    init(kind: MathError.Kind, message: String = "", detail: String = "", context: String = "") {
         self.kind = kind
         self.message = message
         self.detail = detail
+        self.context = context
     }
 
+    /// The one sentence shown for this failure.
+    var note: String { MathError.note(kind: kind, detail: detail, context: context) }
+
+    /// Reads SwiftMath's error `code` and `message` (every `setError` and `NSError` in `MTMathListBuilder` and `MTMathAtomFactory`).
     init(code: Int, message: String) {
-        self.init(kind: .parse(code: code), message: message, detail: Self.detail(code: code, message: message))
-    }
-
-    /// The offending piece in SwiftMath's message. Step 6 extends this to every code; today it reads the command of
-    /// `invalidCommand` ("Invalid command \foo" → `\foo`).
-    private static func detail(code: Int, message: String) -> String {
+        func after(_ prefix: String) -> String? {
+            message.hasPrefix(prefix) ? String(message.dropFirst(prefix.count)) : nil
+        }
+        func command(_ name: String) -> String { name.hasPrefix("\\") ? name : "\\" + name }
         switch code {
+        case 1:
+            // "Missing closing brace"; "Mismatched braces." and "Mismatched braces: <source>" are a `}` with no `{`.
+            self.init(kind: message.hasPrefix("Mismatched braces") ? .extraClosingBrace : .mismatchBraces, message: message)
         case 2:
-            let prefix = "Invalid command "
-            return message.hasPrefix(prefix) ? String(message.dropFirst(prefix.count)) : ""
+            if let name = after("Invalid command ") {
+                self.init(kind: .invalidCommand, message: message, detail: name)
+            } else if message.hasPrefix("Missing operator name") {
+                self.init(kind: .missingOperatorName, message: message)
+            } else if let rest = after("Unsupported \\not"), rest.hasSuffix(" combination") {
+                let negated = String(rest.dropLast(" combination".count))      // (`\not 3` reports a bare backslash)
+                self.init(kind: .unsupportedNot, message: message, detail: negated == "\\" ? "" : negated)
+            } else {
+                self.init(kind: .invalidCommand, message: message)
+            }
+        case 3:
+            let missing: String
+            if let c = after("Expected character not found: ") { missing = c }
+            else if message.hasPrefix("Missing alignment specifier") { missing = "l, c or r after [" }
+            else if message.hasPrefix("Missing ] ") { missing = "]" }
+            else if let c = after("Missing ") { missing = c }
+            else { missing = "" }
+            self.init(kind: .characterNotFound, message: message, detail: missing)
+        case 4:
+            self.init(kind: .missingDelimiter, message: message, detail: after("Missing delimiter for ").map(command) ?? "")
+        case 5:
+            // "Invalid delimiter for \Big: x", or "for left: x" from the boundary reader. A delimiter of more than one character was a
+            // command: `\left\foo` reports `foo`.
+            if let rest = after("Invalid delimiter for "), let colon = rest.range(of: ": ") {
+                let delimiter = String(rest[colon.upperBound...])
+                self.init(kind: .invalidDelimiter, message: message, detail: delimiter.count > 1 ? command(delimiter) : delimiter,
+                          context: command(String(rest[..<colon.lowerBound])))
+            } else {
+                self.init(kind: .invalidDelimiter, message: message)
+            }
+        case 8:
+            if let name = after("Unknown environment ") {
+                self.init(kind: .invalidEnv, message: message, detail: name)
+            } else if let rest = after("Begin environment name "), let split = rest.range(of: " does not match end name: ") {
+                let begin = String(rest[..<split.lowerBound])
+                let end = String(rest[split.upperBound...])
+                if begin == "(none)" { self.init(kind: .missingBegin, message: message) }
+                else { self.init(kind: .mismatchedEnd, message: message, detail: end, context: begin) }
+            } else if let rest = after("Invalid alignment specifier: ") {
+                self.init(kind: .invalidAlignment, message: message, detail: String(rest.prefix { $0 != "." }))
+            } else {
+                self.init(kind: .invalidEnv, message: message)
+            }
+        case 12:
+            // "split environment can have at most 2 columns", "cases environment can have 1 or 2 columns", …
+            let name = message.components(separatedBy: " environment").first ?? ""
+            self.init(kind: .invalidNumColumns, message: message, detail: name.contains(" ") ? "" : name)
+        case 14:
+            self.init(kind: .invalidLimits, message: message, detail: message.hasPrefix("No limits") ? "\\nolimits" : "\\limits")
         default:
-            return ""
+            self.init(kind: MathError.Kind(code: code), message: message)
         }
     }
 }

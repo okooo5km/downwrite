@@ -5,13 +5,17 @@ import DownwriteCore
 
 /// A display formula under its block (D6): the typeset formula, centred in the column, drawn natively (no web view) in the page's
 /// text colour with no border or background. It never takes mouse events, so clicks and scrolling fall through to the text view.
-/// VoiceOver reads it as an image labelled "Math" and the source (R22).
+/// VoiceOver reads it as an image labelled "Math" and the source (R22). A block that cannot be typeset shows its note instead, in the
+/// secondary text colour, where the formula would be (R17).
 final class MathCardView: NSView {
     private(set) var source = ""
     private(set) var layout: MathLayout?
     /// At most 1: a formula wider than the column is scaled down to it (R16).
     private(set) var scale: CGFloat = 1
     private(set) var color: NSColor = .textColor
+    /// The sentence shown instead of a formula that cannot be typeset; nil while a formula is shown.
+    private(set) var note: String?
+    private(set) var noteFont: NSFont = .systemFont(ofSize: 13)
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -26,23 +30,59 @@ final class MathCardView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     func show(source: String, layout: MathLayout, scale: CGFloat, color: NSColor) {
-        let changed = source != self.source || layout !== self.layout || scale != self.scale || !color.isEqual(self.color)
+        let changed = source != self.source || layout !== self.layout || scale != self.scale || !color.isEqual(self.color) || note != nil
         self.source = source
         self.layout = layout
         self.scale = scale
         self.color = color
+        note = nil
         setAccessibilityLabel("Math " + source)
+        setAccessibilityValue(nil)
         if changed { needsDisplay = true }
     }
 
-    /// Where the formula is drawn, in the card's own (flipped) coordinates: centred across the card, from its top.
+    func show(source: String, note: String, font: NSFont, color: NSColor) {
+        let changed = source != self.source || note != self.note || font != noteFont || !color.isEqual(self.color) || layout != nil
+        self.source = source
+        self.note = note
+        noteFont = font
+        self.color = color
+        layout = nil
+        scale = 1
+        setAccessibilityLabel("Math " + source)
+        setAccessibilityValue(note)
+        if changed { needsDisplay = true }
+    }
+
+    private static func noteAttributes(_ font: NSFont, _ color: NSColor) -> [NSAttributedString.Key: Any] {
+        let p = NSMutableParagraphStyle()
+        p.alignment = .center
+        return [.font: font, .foregroundColor: color, .paragraphStyle: p]
+    }
+
+    /// How tall `note` is in `font` when it wraps at `width`.
+    static func noteSize(_ note: String, font: NSFont, width: CGFloat) -> NSSize {
+        let r = NSString(string: note).boundingRect(with: NSSize(width: max(1, width), height: .greatestFiniteMagnitude),
+                                                    options: [.usesLineFragmentOrigin, .usesFontLeading],
+                                                    attributes: noteAttributes(font, .textColor))
+        return NSSize(width: min(width, r.width.rounded(.up)), height: r.height.rounded(.up))
+    }
+
+    /// Where the formula (or the note) is drawn, in the card's own (flipped) coordinates: centred across the card, from its top.
     var formulaRect: NSRect {
-        guard let layout else { return .zero }
-        let w = layout.width * scale
-        return NSRect(x: ((bounds.width - w) / 2).rounded(.down), y: 0, width: w, height: layout.height * scale)
+        let size: NSSize
+        if let note { size = Self.noteSize(note, font: noteFont, width: bounds.width) }
+        else if let layout { size = NSSize(width: layout.width * scale, height: layout.height * scale) }
+        else { return .zero }
+        return NSRect(x: ((bounds.width - size.width) / 2).rounded(.down), y: 0, width: size.width, height: size.height)
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        if let note {
+            NSString(string: note).draw(with: NSRect(x: 0, y: 0, width: bounds.width, height: bounds.height),
+                                        options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: Self.noteAttributes(noteFont, color))
+            return
+        }
         guard let layout, layout.isTypeset, let context = NSGraphicsContext.current?.cgContext else { return }
         let r = formulaRect
         layout.draw(in: context, baseline: NSPoint(x: r.minX, y: r.minY + layout.ascent * scale), scale: scale, color: color)
@@ -60,6 +100,8 @@ final class MathOverlay {
         var source: String
         var view: MathCardView
         var reserved: CGFloat
+        /// The note shown instead of the formula (R17), or nil.
+        var note: String?
     }
 
     /// The room under a card, as the other cards keep: 4 pt above it and 10 below.
@@ -71,8 +113,9 @@ final class MathOverlay {
     let cache = MathCache()
     var onReservedHeightsChanged: (() -> Void)?
     private(set) var palette: Palette
-    /// The body text size the formulas are typeset at.
+    /// The body text size the formulas are typeset at, and the font a note is set in.
     private(set) var size: CGFloat = 17
+    private(set) var noteFont: NSFont = .systemFont(ofSize: 17)
     /// Source lines hidden by folds: a card in them is hidden and reserves no room, but is kept for when the fold opens.
     private(set) var hiddenLines = FoldedLines()
 
@@ -113,14 +156,23 @@ final class MathOverlay {
 
     func setPalette(_ p: Palette) {
         palette = p
-        for e in entries.values { if let layout = e.view.layout { e.view.show(source: e.source, layout: layout, scale: e.view.scale, color: p.text.nsColor) } }
+        for e in entries.values {
+            if let note = e.note { e.view.show(source: e.source, note: note, font: noteFont, color: p.secondaryText.nsColor) }
+            else if let layout = e.view.layout { e.view.show(source: e.source, layout: layout, scale: e.view.scale, color: p.text.nsColor) }
+        }
     }
 
-    /// Shows a card for each display block that can be typeset and drops the others. `blocks` may hold any kind: only `.math` ones count.
-    /// It does not call `onReservedHeightsChanged`: the caller (`reanalyze`) reads `reservedHeights` right after.
-    func sync(blocks: [PreviewBlock], size: CGFloat) {
+    private func noteReserve(_ note: String, width: CGFloat) -> CGFloat {
+        MathCardView.noteSize(note, font: noteFont, width: width).height + Self.gap
+    }
+
+    /// Shows a card for each display block: its formula, or the note of one that cannot be typeset (R17; one that typesets to nothing
+    /// gets no card). `blocks` may hold any kind: only `.math` ones count. It does not call `onReservedHeightsChanged`: the caller
+    /// (`reanalyze`) reads `reservedHeights` right after.
+    func sync(blocks: [PreviewBlock], size: CGFloat, noteFont: NSFont) {
         guard let tv = textView else { return }
         self.size = size
+        self.noteFont = noteFont
         let math: [(line: Int, source: String)] = blocks.compactMap {
             if case .math(let source) = $0.kind { return ($0.firstLine, source) } else { return nil }
         }
@@ -131,7 +183,8 @@ final class MathOverlay {
         let width = column.width
         for (line, source) in math {
             let layout = layout(for: source)
-            guard MarkdownStyler.isDrawable(layout) else { continue }
+            let note = layout.failure?.note
+            guard MarkdownStyler.isDrawable(layout) || note != nil else { continue }
             // The card already filed under this line, or else one showing the same source (lines were typed above it), or a new one.
             let view: MathCardView
             if let e = old.removeValue(forKey: line) {
@@ -142,10 +195,15 @@ final class MathOverlay {
                 view = MathCardView(frame: NSRect(x: column.x, y: 0, width: width, height: 1))
                 tv.addSubview(view)
             }
-            let s = scale(layout, width: width)
-            view.show(source: source, layout: layout, scale: s, color: palette.text.nsColor)
             view.isHidden = hiddenLines.contains(line)
-            next[line] = Entry(source: source, view: view, reserved: reserve(layout, scale: s))
+            if let note {
+                view.show(source: source, note: note, font: noteFont, color: palette.secondaryText.nsColor)
+                next[line] = Entry(source: source, view: view, reserved: noteReserve(note, width: width), note: note)
+            } else {
+                let s = scale(layout, width: width)
+                view.show(source: source, layout: layout, scale: s, color: palette.text.nsColor)
+                next[line] = Entry(source: source, view: view, reserved: reserve(layout, scale: s))
+            }
         }
         for e in old.values { e.view.removeFromSuperview() }
         entries = next
@@ -159,11 +217,16 @@ final class MathOverlay {
         let col = column
         var changed = false
         for block in analysis.previewBlocks {
-            guard case .math = block.kind, var e = entries[block.firstLine], let layout = e.view.layout,
+            guard case .math = block.kind, var e = entries[block.firstLine],
                   block.lastLine < analysis.lines.count, !hiddenLines.contains(block.firstLine) else { continue }
-            let s = scale(layout, width: col.width)
-            if s != e.view.scale { e.view.show(source: e.source, layout: layout, scale: s, color: palette.text.nsColor) }
-            let reserved = reserve(layout, scale: s)
+            let reserved: CGFloat
+            if let note = e.note {
+                reserved = noteReserve(note, width: col.width)             // (a note wraps at the column)
+            } else if let layout = e.view.layout {
+                let s = scale(layout, width: col.width)
+                if s != e.view.scale { e.view.show(source: e.source, layout: layout, scale: s, color: palette.text.nsColor) }
+                reserved = reserve(layout, scale: s)
+            } else { continue }
             if reserved != e.reserved { e.reserved = reserved; entries[block.firstLine] = e; changed = true }
             let frame = NSRect(x: col.x, y: lastLineBottom(block, analysis: analysis, lm: lm, length: storage.length) + tv.textContainerOrigin.y + 4,
                                width: col.width, height: reserved - Self.gap)

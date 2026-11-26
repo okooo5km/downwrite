@@ -55,9 +55,16 @@ extension MarkdownStyler {
     func applyInlineMath(line index: Int, analysis: MarkdownAnalysis, runs: ArraySlice<StyleRun>, storage: NSTextStorage,
                          look: LineLook, font: NSFont, preview: PreviewState) {
         guard !analysis.math.isEmpty else { return }
+        let line = analysis.lines[index]
         for f in analysis.math(onLine: index) where !f.isBlock && NSMaxRange(f.range) <= storage.length {
-            guard let run = runs.first(where: { NSLocationInRange(f.range.location, $0.range) }),
-                  run.flags.contains(.hidden), run.flags.contains(.math) else { continue }
+            guard let run = runs.first(where: { NSLocationInRange(f.range.location, $0.range) }), run.flags.contains(.math) else { continue }
+            guard run.flags.contains(.hidden) else {
+                // Shown as source. If it cannot be typeset, it says why (R17); a table line's formulas are always source, never typeset.
+                if !Self.isTableLine(line), let failure = mathLayout(f, size: mathSize(line)).failure {
+                    markError(failure, range: f.range, storage: storage)
+                }
+                continue
+            }
             let layout = mathLayout(f, size: look.size)
             guard Self.isDrawable(layout) else { continue }
             let room = Self.mathRoom(column: preview.mathColumn, paragraph: look.paragraph)
@@ -69,6 +76,24 @@ extension MarkdownStyler {
             storage.addAttributes([.dwMath: mark, .font: font, .kern: mark.width - widths.first - widths.rest],
                                   range: NSRange(location: f.range.location, length: 1))
         }
+    }
+
+    static func isTableLine(_ line: LineStyle) -> Bool {
+        switch line.kind {
+        case .tableHeader, .tableRow, .tableDelimiter: return true
+        default: return false
+        }
+    }
+
+    /// The look of an inline formula that cannot be typeset (R17, D7): its source, which stays shown, gets a dotted underline in the
+    /// theme's warning colour, and the note is its tooltip (`.toolTip`; `EditorMath.swift` also hands it to the text view's tooltip
+    /// delegate).
+    func markError(_ failure: MathFailure, range: NSRange, storage: NSTextStorage) {
+        storage.addAttributes([
+            .underlineStyle: NSUnderlineStyle.single.rawValue | NSUnderlineStyle.patternDot.rawValue,
+            .underlineColor: palette.calloutColor(.warning).nsColor,
+            .toolTip: failure.note,
+        ], range: range)
     }
 
     /// The colour the formula's source would have if it were ordinary text where it stands (R18): the body colour, a link's colour in a
