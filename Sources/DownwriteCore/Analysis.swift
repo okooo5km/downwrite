@@ -150,6 +150,16 @@ public struct RawHTMLBlock: Equatable, Sendable {
     public var lastLine: Int
 }
 
+/// A ```` ```csv ```` / ```` ```tsv ```` fence that is a data table (V1–V4), shown as a read-only card while the caret is outside it.
+public struct DataTableBlock: Equatable, Sendable {
+    /// Whole fenced block, fences included (the card's reveal range).
+    public var range: NSRange
+    public var firstLine: Int
+    public var lastLine: Int
+    /// The card's HTML (`DataTableHTML.card`), computed once per analysis because `previewBlocks` is evaluated per line.
+    public var card: String
+}
+
 /// Anything shown as a rendered card under (or instead of) its source: Mermaid diagrams, standalone images and HTML blocks.
 public struct PreviewBlock: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
@@ -306,8 +316,10 @@ public struct MarkdownAnalysis: Sendable {
     public internal(set) var emoji: [EmojiSpan] = []
     /// Paragraphs that are definition lists, in document order.
     public internal(set) var definitionLists: [DefinitionListInfo] = []
+    /// CSV/TSV fences that are data tables, in document order.
+    public internal(set) var dataTables: [DataTableBlock] = []
 
-    /// Mermaid diagrams, standalone images and HTML blocks in document order.
+    /// Mermaid diagrams, standalone images, HTML blocks and CSV/TSV tables in document order.
     public var previewBlocks: [PreviewBlock] {
         var out: [PreviewBlock] = mermaid.map {
             PreviewBlock(kind: .mermaid(source: $0.source), firstLine: $0.firstLine, lastLine: $0.lastLine, reveal: $0.range)
@@ -318,6 +330,7 @@ public struct MarkdownAnalysis: Sendable {
         out += htmlBlocks.map {
             PreviewBlock(kind: .html(source: $0.source), firstLine: $0.firstLine, lastLine: $0.lastLine, reveal: $0.range)
         }
+        out += dataTables.map { PreviewBlock(kind: .html(source: $0.card), firstLine: $0.firstLine, lastLine: $0.lastLine, reveal: $0.range) }
         return out.sorted { $0.firstLine < $1.firstLine }
     }
 

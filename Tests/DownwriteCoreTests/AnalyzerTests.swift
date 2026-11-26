@@ -632,6 +632,7 @@ final class AnalyzerTests: XCTestCase {
             "> [!NOTE]\n> ```\n> x", "> [!NOTE]\n> - a\n>   - b", "[!NOTE]\n> [!NOTE]", "> [!", "> [!NOTE", "> [!NOTE]  ", "> > [!NOTE]\n> > x",
             "> [!NOTE]: x\n> y", "> [!NOTE] **", "> [!NOTE] `", String(repeating: "> [!NOTE] t\n\n", count: 20),
             ":", "::", ":tada:", ":tada", "\\:tada:", ":tada::", "|:tada:|\n|-|", "# :tada:", "[:tada:]", "`:tada`:", "\u{1F600}:+1:\r\n",
+            "```csv", "```csv\n", "```csv\n\"", "```csv\na,b\n\"x", "> ```tsv\n> a\tb", "- ```csv\n  a\n\n  b\n  ```", "```csv\r\na\r\n```",
         ]
         for s in inputs {
             let a = MarkdownAnalyzer.analyze(s)
@@ -663,6 +664,15 @@ final class AnalyzerTests: XCTestCase {
                     XCTAssertTrue(m.location >= line.range.location && NSMaxRange(m) <= line.contentEnd, "a marker lies on its definition's first line: \(s)")
                     XCTAssertTrue(a.markers.contains { $0.range == m }, s)
                 }
+            }
+            var previousTableEnd = -1
+            for t in a.dataTables {
+                XCTAssertGreaterThan(t.range.location, previousTableEnd, "data tables are in order and do not overlap: \(s)")
+                XCTAssertLessThanOrEqual(NSMaxRange(t.range), s.utf16.count, s)
+                XCTAssertTrue(a.lines.indices.contains(t.firstLine) && a.lines.indices.contains(t.lastLine) && t.firstLine <= t.lastLine, s)
+                XCTAssertEqual(t.range.location, a.lines[t.firstLine].range.location, s)
+                XCTAssertTrue(t.card.contains("<table"), s)
+                previousTableEnd = NSMaxRange(t.range)
             }
             var previousCalloutEnd = -1
             for (i, c) in a.callouts.enumerated() {

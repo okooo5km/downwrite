@@ -7,6 +7,13 @@ public enum PrintStyle {
     /// with equal columns, because weights for only the first few would squeeze the rest.
     public static let maxWeightedColumns = 32
 
+    /// The `style` value that gives each column of a table its weight on paper, from the length of its longest line (`--w1:12;--w2:4`):
+    /// within 4…40, and empty for a table of more than ``maxWeightedColumns`` columns. GFM tables and CSV/TSV tables both use it.
+    public static func columnWeights(_ longest: [Int]) -> String {
+        guard longest.count <= maxWeightedColumns else { return "" }
+        return longest.enumerated().map { "--w\($0.offset + 1):\(min(max($0.element, 4), 40))" }.joined(separator: ";")
+    }
+
     private static let sansSerif = "-apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,Helvetica,Arial,sans-serif"
     private static let monospace = "ui-monospace,Menlo,Consolas,\"Liberation Mono\",monospace"
 

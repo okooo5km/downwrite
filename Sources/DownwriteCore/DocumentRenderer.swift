@@ -364,6 +364,9 @@ final class DocumentRenderer {
         if language.lowercased() == "mermaid" {
             diagrams.append(c.code.hasSuffix("\n") ? String(c.code.dropLast()) : c.code)
             html += Self.slot(firstDiagram + diagrams.count - 1) + "\n"
+        } else if let table = DataTableSyntax.match(c) {
+            // A CSV/TSV fence (V5): the markup a GFM table of the same cells gets, from the one function the editor's card uses too.
+            html += DataTableHTML.table(table)
         } else {
             let cls = HighlightMarkup.languageClass(language).map { " class=\"language-\($0)\"" } ?? ""
             // Only a block the editor can place is coloured, so the two agree on every block (`CodePlacement.isPlaceable`).
@@ -438,8 +441,7 @@ final class DocumentRenderer {
                 for line in Self.plainText(of: cell).components(separatedBy: "\n") { longest[i] = max(longest[i], Footnotes.drawnLength(line)) }
             }
         }
-        let weights = longest.count > PrintStyle.maxWeightedColumns ? "" :
-            longest.enumerated().map { "--w\($0.offset + 1):\(min(max($0.element, 4), 40))" }.joined(separator: ";")
+        let weights = PrintStyle.columnWeights(longest)
         html += "<div class=\"dw-table\"><table" + (weights.isEmpty ? "" : " style=\"\(weights)\"") + ">\n<thead>\n"
         tableRow(headCells, tag: "th", alignments: alignments)
         html += "</thead>\n"

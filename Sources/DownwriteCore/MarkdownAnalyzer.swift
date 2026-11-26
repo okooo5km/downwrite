@@ -86,6 +86,7 @@ private struct Builder {
     var tocBlocks: [TOCBlock] = []
     var emoji: [EmojiSpan] = []
     var definitionLists: [DefinitionListInfo] = []
+    var dataTables: [DataTableBlock] = []
     /// Top-level headings in document order, with every line each one occupies (`finish` turns them into fold regions).
     var foldHeadings: [(level: Int, lines: ClosedRange<Int>)] = []
     /// List items with content after their first paragraph: the header lines (the paragraph) and the item's last line.
@@ -355,6 +356,7 @@ private struct Builder {
         )
         analysis.emoji = sortedEmoji
         analysis.definitionLists = definitionLists
+        analysis.dataTables = dataTables
         return analysis
     }
 
@@ -757,6 +759,11 @@ private struct Builder {
         let whole = NSRange(location: src.lineStarts[l0], length: src.lineContentEnds[l1] - src.lineStarts[l0])
         addSpan(whole, .codeBlock)
         recordCopyableText(c, range: whole, lines: l0...l1)
+        // A CSV/TSV fence gets a card at any depth (V4). Before the fence check below, which reads a fence inside a quote (`> ```csv`) as an
+        // indented block because its first non-space character is the `>`: cmark's info string is the one decider, as in the export.
+        if !cellMode, let table = DataTableSyntax.match(c) {
+            dataTables.append(DataTableBlock(range: whole, firstLine: l0, lastLine: l1, card: DataTableHTML.card(table)))
+        }
         guard fenceLen >= 3 else {                      // indented code block
             for l in ls { lines[l].kind = .codeBlock }
             return
