@@ -3,7 +3,7 @@ type: plan
 id: 2026-11-26-latex-math
 intent: ./intent.md
 spec: ./spec.md
-status: in-progress    # draft | approved | in-progress | done
+status: done           # draft | approved | in-progress | done
 approved: 2026-11-26
 branch: claude/latex-math-309020
 ---
@@ -27,7 +27,7 @@ All four approved as recommended on 2026-11-26 (Latin Modern Math ships; the LPP
 3. **Three readings of the spec** (Notes on the spec): math inside an image's alt text is not math; the export replaces a document's own U+E003/U+E004 with U+FFFD so a formula slot cannot be forged; `\\$x$` is not math (R1 read literally). Recommended: accept all three.
 4. **"Never crashes" (R17) is as deep as the limits and the fuzz.** A Swift trap inside SwiftMath cannot be caught in-process; the nesting and length caps (D8) and a 2,000-case fuzz are the guard, and a trap found later becomes a patch with a test. Recommended: accept.
 
-Linux: `scripts/linux-test.sh` cannot run on this Mac (no Docker installed, checked 2026-11-26). Core code is written against the Foundation subset CLAUDE.md names and reviewed for it, the vendored target is declared only inside `#if os(macOS)`, and `review.md` records the Linux run as not done, for CI on the merged branch to cover.
+Linux: no longer a gate and not owed (Boss, 2026-11-26: macOS only). Core is verified on macOS with `swift test --filter DownwriteCoreTests`; mentions of a Linux run further down are superseded by this line.
 
 ## Probes (2026-11-26)
 
