@@ -39,6 +39,18 @@ extension EditorCoordinator {
         scheduleReposition()
     }
 
+    /// Hands the display blocks to their cards (D6): none in the source view, hidden ones in folded lines, typeset at the body size.
+    func syncMath() {
+        mathOverlay.setHiddenLines(preview.folded)
+        mathOverlay.sync(blocks: sourceMode ? [] : analysis.previewBlocks, size: typography.size)
+    }
+
+    /// Whether a preview block's source must stay shown whatever the caret does: a display formula that cannot be typeset (R17).
+    func mathBlockStaysOpen(_ block: PreviewBlock) -> Bool {
+        guard case .math(let source) = block.kind else { return false }
+        return mathOverlay.staysOpen(source)
+    }
+
     /// A line fragment that holds a drawn formula reaching further above or below the baseline than the line's text grows by the
     /// difference (`MathLineGrowth`); every other fragment is left as the typesetter made it.
     nonisolated func layoutManager(_ layoutManager: NSLayoutManager, shouldSetLineFragmentRect lineFragmentRect: UnsafeMutablePointer<NSRect>,

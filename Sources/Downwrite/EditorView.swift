@@ -69,6 +69,8 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     private(set) var styler: MarkdownStyler!
     private(set) var overlay: DiagramOverlay!
     private(set) var tableOverlay: TableOverlay!
+    /// Display formulas' cards (`MathOverlay.swift`, `EditorMath.swift`).
+    private(set) var mathOverlay: MathOverlay!
     /// First line of the grid table that is currently shown as Markdown source (chosen with "Edit as Markdown").
     /// Ends as soon as the caret leaves the table.
     private(set) var sourceTableFirstLine: Int?
@@ -177,6 +179,8 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         overlay.onReservedHeightsChanged = { [weak self] in self?.reservedHeightsChanged() }
         tableOverlay = TableOverlay(coordinator: self, textView: tv)
         tableOverlay.onReservedHeightsChanged = { [weak self] in self?.reservedHeightsChanged() }
+        mathOverlay = MathOverlay(textView: tv, palette: styler.palette)
+        mathOverlay.onReservedHeightsChanged = { [weak self] in self?.reservedHeightsChanged() }
         tv.string = initialText
         applyChrome()
         reanalyze()
@@ -318,6 +322,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         guard palette != styler.palette else { return false }
         styler.palette = palette
         overlay.setPalette(palette)
+        mathOverlay.setPalette(palette)
         tableOverlay.setPalette()
         refreshCopyControlStyle()
         applyChrome()
@@ -349,6 +354,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         tableOverlay.setHiddenLines(preview.folded)
         overlay.baseURL = fileURL?.deletingLastPathComponent()
         overlay.sync(blocks: sourceMode ? [] : analysis.previewBlocks, dark: isDark, style: htmlStyle)
+        syncMath()                                // (display formulas' cards: EditorMath.swift)
         tableOverlay.sync()                       // (no grids in the source view: `gridBlocks` is empty then)
         preview.heights = sourceMode ? [:] : combinedHeights()
         preview.collapsed = sourceMode ? [] : collapsedBlocks(selection: tv.selectedRange())
@@ -358,14 +364,14 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     }
 
     func combinedHeights() -> [Int: CGFloat] {
-        overlay.reservedHeights.merging(tableOverlay.reservedHeights()) { a, _ in a }
+        overlay.reservedHeights.merging(tableOverlay.reservedHeights()) { a, _ in a }.merging(mathOverlay.reservedHeights) { a, _ in a }
     }
 
     /// Blocks whose source is hidden behind a card or grid: Mermaid/image previews while the caret is outside, and
     /// every grid table except the one being edited as Markdown. Keyed by first line.
     func collapsedBlocks(selection: NSRange) -> Set<Int> {
         var set = Set(analysis.previewBlocks.filter { block in
-            if case .math = block.kind { return false }       // no math card is drawn yet: the source stays shown
+            if mathBlockStaysOpen(block) { return false }     // a formula that cannot be typeset keeps its source (EditorMath.swift)
             return !MarkdownAnalysis.isRevealed(block.reveal, by: selection)
         }.map(\.firstLine))
         for t in analysis.tables where t.isGrid && t.firstLine != sourceTableFirstLine { set.insert(t.firstLine) }
@@ -450,6 +456,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
             guard let self else { return }
             self.repositionScheduled = false
             self.overlay.reposition(analysis: self.analysis)
+            self.mathOverlay.reposition(analysis: self.analysis)
             self.tableOverlay.reposition()
         }
     }
