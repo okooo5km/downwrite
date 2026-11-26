@@ -422,3 +422,63 @@ a &#60; b^2^ and c < d
 | a | b |
 | --- | --- |
 | p\|\|q x^3^ | y~4~ |
+
+## sup-then-adjacent-footnotes sup:"2" sup:"2" sup:"2" sup:"2"
+
+E=mc^2^[^1][^2] and a^2^+b^2^=c^2^
+
+[^1]: One.
+[^2]: Two.
+
+## sup-then-adjacent-footnotes-undefined sup:"2" sup:"3"
+
+x^2^[^1][^2] y^3^
+
+## sup-then-adjacent-footnotes-numbers sup:"10" sup:"11"
+
+2^10^[^1][^2] = 1024 and 2^11^[^3] = 2048
+
+## sup-then-adjacent-footnotes-three sup:"2" sup:"3" sup:"4"
+
+x^2^[^a][^b]. Then y^3^ and z^4^
+
+## sup-then-adjacent-footnotes-units sup:"2" sup:"3"
+
+area in m^2^[^1][^2], volume in m^3^
+
+## sup-then-adjacent-links sup:"2" sup:"3" sup:"4"
+
+x^2^[a][b] y^3^ and z^4^
+
+## sup-then-adjacent-links-defined sup:"2" sup:"3"
+
+x^2^[a][b] y^3^
+
+[a]: https://e.com/a
+[b]: https://e.com/b
+
+## sup-then-adjacent-footnotes-entity sup:"2" sup:"2" sup:"2" sup:"2"
+
+a &lt; E=mc^2^[^1][^2] and a^2^+b^2^=c^2^ < d
+
+[^1]: One.
+[^2]: Two.
+
+## sup-entity-after-adjacent-footnotes sup:"2" sup:"3"
+
+x^2^[^1][^2] &lt; y^3^ < z
+
+## sub-table-escaped-pipe-cjk sub:"2"
+
+| p\|水~2~ |
+| --- |
+
+## sub-table-escaped-pipe-accents sub:"3"
+
+| p\|éé~3~ |
+| --- |
+
+## sub-table-escaped-pipe-emoji sub:"3"
+
+| p\|😀~3~ |
+| --- |

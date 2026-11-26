@@ -56,6 +56,8 @@ final class InlinePositionsTests: XCTestCase {
             "`a\\\nb` *c*\n`d`", "x `a\\\nb`\n`d`\n`e`", "<a href=\"x\\\ny\">t</a>\n`d`\n`e`", "a\\\n`b\\\nc` d\\\ne `f`",
             // An escaped pipe in a table cell (finding 7).
             "| p\\|q `r` |\n| - |", "| a | b\\|c `r` s |\n| --- | --- |\n| x\\|\\|y `z` | `w` |",
+            // ...counted in UTF-8 before the column is converted, also after a character of more than one byte (fourth pass P3-3).
+            "| p\\|水 `r` |\n| - |", "| p\\|éé*a* |\n| - |", "| p\\|😀 `r` |\n| - |", "| a | 日\\|本\\|語 `z` |\n| --- | --- |",
         ]
         for text in cases { XCTAssertEqual(misreadings(text), [], text.debugDescription) }
     }

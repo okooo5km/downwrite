@@ -184,13 +184,19 @@ enum SupSubSyntax {
 
     // MARK: Helpers
 
+    /// How many characters of the text past a choice must read on for `textCarets` to take it, and the longest stretch of dropped
+    /// source it skips (a link label is at most 999 characters).
+    private static let lookahead = 4
+    private static let maxSkip = 1024
+
     /// The source offset of every caret of the container's text nodes that is a `^` in the source too, with which caret of the text it
     /// is: every `^` of the text nodes counts, in document order (an image's alt text is not text the export writes, so it is left out).
     /// Each text node is read off the source in order, from its range (or, without one, from where the previous node ended): a
     /// character the source does not have at that point (smart punctuation, a decoded entity, text cmark made up) is passed over, and a
-    /// stretch of source the text does not have (an escape's backslash, text cmark dropped) is skipped. An entity (`&lt;`) stands for
-    /// the character it decodes to, and a character that is not `^` is never looked for past the source's next `^`, so a character
-    /// the source does not have where the text has it cannot carry the search over a delimiter.
+    /// stretch of source the text does not have (an escape's backslash, text cmark-gfm dropped) is skipped, the shortest one after
+    /// which the next `lookahead` characters of the text read on. An entity (`&lt;`) stands for the character it decodes to. Each
+    /// choice is checked against the characters after it, so a character the source does not have where the text has it cannot carry
+    /// the search over a delimiter, and a dropped stretch with a `^` in it is skipped instead of numbering every later caret one early.
     private static func textCarets(of container: Markup, positions: InlinePositions, scope: InlinePositions.Scope,
                                    from start: Int, to end: Int) -> [Int: Int] {
         let source = positions.source
@@ -218,25 +224,65 @@ enum SupSubSyntax {
                 let window: NSRange = range.map {
                     NSIntersectionRange($0, NSRange(location: start, length: end - start))
                 } ?? NSRange(location: cursor, length: max(0, end - cursor))
+                let text = Array(string.utf16)
                 var p = window.location
                 let stop = NSMaxRange(window)
-                for c in string.utf16 {
-                    var q = p
-                    var found = -1
-                    while q < stop {
-                        if u[q] == c { found = q; q += 1; break }
-                        if u[q] == 38 {
-                            if c == 94, let n = caretEntityLength(u, at: q, end: stop) { q += n; found = -2; break }
-                            if c != 94, let n = entityLength(u, at: q, end: stop) { q += n; found = -2; break }
+                // The source lengths that read the text's character `c` at `q`: the character itself, or an entity that stands for it
+                // (a caret entity only for a caret); 0 for none.
+                func reads(_ q: Int, _ c: UInt16) -> (Int, Int) {
+                    guard q < stop else { return (0, 0) }
+                    let direct = u[q] == c ? 1 : 0
+                    guard u[q] == 38 else { return (direct, 0) }
+                    if let n = caretEntityLength(u, at: q, end: stop) { return (direct, c == 94 ? n : 0) }
+                    return (direct, c != 94 ? entityLength(u, at: q, end: stop) ?? 0 : 0)
+                }
+                // Whether the next `n` characters of the text from `k` read off the source from `q` (running out of source does
+                // not refute it: the window can end before the text does).
+                func aligns(_ q: Int, _ k: Int, _ n: Int) -> Bool {
+                    if n == 0 || k == text.count || q >= stop { return true }
+                    let (a, b) = reads(q, text[k])
+                    return (a > 0 && aligns(q + a, k + 1, n - 1)) || (b > 0 && aligns(q + b, k + 1, n - 1))
+                }
+                // The length of the first reading of `c` at `q` that the text after it agrees with, or nil.
+                func reading(_ q: Int, _ k: Int) -> Int? {
+                    let (a, b) = reads(q, text[k])
+                    if a > 0, aligns(q + a, k + 1, lookahead) { return a }
+                    if b > 0, aligns(q + b, k + 1, lookahead) { return b }
+                    return nil
+                }
+                for k in text.indices {
+                    let c = text[k]
+                    let last = k + 1 == text.count
+                    var match: (at: Int, length: Int)?
+                    if p < stop, u[p] == c, c != 38 {
+                        // The character itself at the cursor, and no entity it could be part of: nothing to weigh.
+                        if c == 94 { out[p] = ordinal; ordinal += 1 }
+                        p += 1
+                        continue
+                    }
+                    let here = reads(p, c)
+                    if let len = reading(p, k) ?? (here.0 > 0 ? here.0 : here.1 > 0 ? here.1 : nil) {
+                        // At the cursor: the reading the text after it agrees with, or, when the text drops source a few characters
+                        // on, the character itself.
+                        match = (p, len)
+                    } else if !last, aligns(p, k + 1, lookahead) {
+                        // A character the source does not have (text cmark made up): passed over.
+                    } else if !last, p < stop, aligns(p + 1, k + 1, lookahead) {
+                        p += 1                                  // one the source has in another form
+                    } else if !last || c == 94 {
+                        // A stretch of source the text does not have (an escape's backslash, text cmark-gfm dropped, such as the
+                        // second of two bracket pairs straight after a `^`): skip the shortest one after which the text reads on.
+                        var q = p + 1
+                        while q < min(stop, p + 1 + maxSkip) {
+                            if let len = reading(q, k) { match = (q, len); break }
+                            q += 1
                         }
-                        if c != 94, u[q] == 94 { break }
-                        q += 1
                     }
-                    if c == 94 {
-                        if found >= 0 { out[found] = ordinal }
-                        ordinal += 1
+                    if let m = match {
+                        if c == 94, m.length == 1 { out[m.at] = ordinal }
+                        p = m.at + m.length
                     }
-                    if found != -1 { p = q }
+                    if c == 94 { ordinal += 1 }
                 }
                 cursor = max(cursor, p)
             }

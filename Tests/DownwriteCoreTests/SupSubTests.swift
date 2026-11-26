@@ -173,6 +173,19 @@ final class SupSubTests: XCTestCase {
         String(String.UnicodeScalarView(s.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }))
     }
 
+    /// The source cmark-gfm leaves out of the tree: the second of two adjacent bracket pairs after a `^` (`^[a][b]` is the text
+    /// `^[a]`). The editor shows it and the export cannot write it (fourth review, P3-6, left to the footnotes work), so the oracle
+    /// reads it on neither side.
+    private static func droppedByCmark(_ source: String) -> [Bool] {
+        let ns = NSString(string: source)
+        var dropped = [Bool](repeating: false, count: ns.length)
+        let pattern = try! NSRegularExpression(pattern: "(?<!\\\\)\\^\\[[^\\[\\]\\n]*\\](\\[[^\\[\\]\\n]*\\])")
+        for m in pattern.matches(in: source, range: NSRange(location: 0, length: ns.length)) {
+            for p in m.range(at: 1).location..<NSMaxRange(m.range(at: 1)) { dropped[p] = true }
+        }
+        return dropped
+    }
+
     private static func reading(editor source: String) -> Reading {
         let analysis = MarkdownAnalyzer.analyze(source)
         let units = Array(source.utf16)
@@ -192,12 +205,35 @@ final class SupSubTests: XCTestCase {
         for m in try! NSRegularExpression(pattern: "(?<!\\\\)&(?:#[0-9]+|[A-Za-z]+);").matches(in: source, range: NSRange(location: 0, length: ns.length)) {
             for p in m.range.location..<NSMaxRange(m.range) { entity[p] = true }
         }
+        let dropped = droppedByCmark(source)
         var sub: [UInt16] = [], sup: [UInt16] = []
-        for p in units.indices where !hidden[p] && !entity[p] {
+        for p in units.indices where !hidden[p] && !entity[p] && !dropped[p] {
             if inSub[p] { sub.append(units[p]) }
             if inSup[p] { sup.append(units[p]) }
         }
         return Reading(sub: alphanumerics(String(decoding: sub, as: UTF16.self)), sup: alphanumerics(String(decoding: sup, as: UTF16.self)))
+    }
+
+    /// The weaker reading for a document where cmark misplaces some inline node (see `cmarkMisplacesInlineNodes`): the letters and
+    /// digits of the `.sub` and `.sup` spans alone, with their own delimiters, entities, raw HTML tags and a link's destination taken
+    /// out (and what cmark drops, `droppedByCmark`), and every other marker ignored. A neighbour's marker drawn at cmark's place over a run's letters does not change it; which
+    /// characters the runs cover, and so a run lost or found one caret early, does.
+    private static func spanReading(editor source: String) -> Reading {
+        let analysis = MarkdownAnalyzer.analyze(source)
+        let units = Array(source.utf16)
+        let dropped = droppedByCmark(source)
+        var sub = "", sup = ""
+        for span in analysis.spans where (span.flags == .sub || span.flags == .sup) && span.range.length >= 2 {
+            let interior = (span.range.location + 1)..<(NSMaxRange(span.range) - 1)
+            var inner = String(decoding: interior.filter { !dropped[$0] }.map { units[$0] }, as: UTF16.self)
+            // A link inside the run keeps its text and loses its destination; a `](u)` with no `[` before it is text.
+            inner = inner.replacingOccurrences(of: "\\[([^\\[\\]]*)\\]\\([^)]*\\)", with: "$1", options: .regularExpression)
+            for pattern in ["<[^>]*>", "(?<!\\\\)&(?:#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z]+);"] {
+                inner = inner.replacingOccurrences(of: pattern, with: "", options: .regularExpression)
+            }
+            if span.flags == .sub { sub += inner } else { sup += inner }
+        }
+        return Reading(sub: alphanumerics(sub), sup: alphanumerics(sup))
     }
 
     private static func reading(export source: String) -> Reading {
@@ -249,11 +285,14 @@ final class SupSubTests: XCTestCase {
 
     func testEditorAndExportAgreeOnRandomDocuments() {
         // Every piece the spec names, plus whole runs so that most documents have some to agree or disagree about, plus the shapes
-        // the third review found read wrongly on both sides (task items, tabs, entities, an escaped pipe in a cell).
+        // the third and fourth reviews found read wrongly on both sides (task items, tabs, entities, an escaped pipe in a cell, dropped
+        // bracket pairs).
         let fragments = ["^", "^", "^", "^", "~", "~", "[", "](u)", "]", "[^1]", "`", "$", "\\", "*", "**", " ", " ", "x", "2", "ab", "n",
                          "\n", "\n| a | b |\n| --- | --- |\n| ", " | ", "\n> ", "\n- ", "\n  ", "\\\n", "<b>x</b>", "https://e.com/", "_",
                          "&#94;", "x^2^", "^ab^", "H~2~O", "[a^2^](u)", "x^a[b", "^c](u)", "[^1]^x^",
-                         "\n- [ ] ", "\n- [x] ", "\t", "\n\t", "&lt;", "&copy;", "&amp;", "\\|", "<"]
+                         "\n- [ ] ", "\n- [x] ", "\t", "\n\t", "&lt;", "&copy;", "&amp;", "\\|", "<",
+                         // cmark-gfm drops the second of two bracket pairs straight after a `^` (fourth review, finding 1).
+                         "x^2^[^1][^1]", "^[^1][^1]", "[a][b]", "[^1][^2]"]
         var seed: UInt64 = 0x5EED_5B5B_0000_0201
         func next(_ n: Int) -> Int { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Int((seed >> 33) % UInt64(n)) }
         var disagreements: [String] = []
@@ -264,16 +303,23 @@ final class SupSubTests: XCTestCase {
             // `^[text](attrs)` is swift-markdown's inline attributes, which the export writes and the editor shows as typed
             // (review P3-4, not this rule): such documents are left out, and counted.
             if Self.hasInlineAttributes(Document(parsing: doc)) { skipped += 1; continue }
-            if Self.cmarkMisplacesInlineNodes(doc) { misplaced += 1; continue }
+            // Where cmark misplaces some inline node, the editor draws that node's markers at cmark's place and the runs at
+            // their real one, so a neighbour's hidden marker can cover a run's letters (the plan's follow-up): such a document is
+            // compared on the weaker reading of the runs' own spans, every other one on the strict reading of what is shown.
+            let weak = Self.cmarkMisplacesInlineNodes(doc)
             compared += 1
-            let editor = Self.reading(editor: doc), export = Self.reading(export: doc)
+            if weak { misplaced += 1 }
+            let editor = weak ? Self.spanReading(editor: doc) : Self.reading(editor: doc), export = Self.reading(export: doc)
             if !editor.sub.isEmpty || !editor.sup.isEmpty { withRuns += 1 }
-            if editor != export { disagreements.append("\(doc.debugDescription): editor \(editor) export \(export)") }
+            if editor != export {
+                disagreements.append("\(doc.debugDescription)\(weak ? " (weak)" : ""): editor \(editor) export \(export)")
+            }
         }
         XCTAssertEqual(disagreements, [], "\(disagreements.count) of \(compared) documents read differently")
-        XCTAssertGreaterThan(compared, 250)
+        XCTAssertGreaterThan(compared - misplaced, 250)
+        XCTAssertGreaterThan(misplaced, 400, "the generator should make documents where cmark misplaces inline syntax")
         XCTAssertGreaterThan(withRuns, 180, "the generator should make documents with runs")
-        print("ORACLE: 1000 documents, \(skipped) skipped (inline attributes), \(misplaced) skipped (cmark misplaces inline syntax), \(compared) compared, \(withRuns) with sub/sup runs, \(disagreements.count) disagreements")
+        print("ORACLE: 1000 documents, \(skipped) skipped (inline attributes), \(compared) compared (\(compared - misplaced) strict, \(misplaced) weak where cmark misplaces inline syntax), \(withRuns) with sub/sup runs, \(disagreements.count) disagreements")
     }
 
     /// R2 read straight from the text, for a document with no syntax but `^`: left to right, a `^` not after another `^`, at least

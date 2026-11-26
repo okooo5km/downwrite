@@ -54,15 +54,14 @@ final class InlinePositions {
         guard let r = node.range else { return nil }
         guard let layout = scope.layout, r.lowerBound.line - 1 >= layout.firstLine else { return plain(r) }
         let startLine = layout.physicalLine(reported: r.lowerBound.line)
-        var s = layout.offset(onLine: startLine, column: r.lowerBound.column)
+        func offset(_ line: Int, _ column: Int) -> Int {
+            scope.inTable ? layout.offsetUnescapingPipes(onLine: line, column: column) : layout.offset(onLine: line, column: column)
+        }
+        let s = offset(startLine, r.lowerBound.column)
         // cmark ends an inline node that holds line breaks on the line it starts on: its real last line is that many lines further.
         let breaks = r.upperBound.line == r.lowerBound.line && node.childCount > 0 ? Self.breakCount(node) : 0
         let endLine = breaks > 0 ? startLine + breaks : layout.physicalLine(reported: r.upperBound.line)
-        var e = layout.offset(onLine: min(endLine, layout.lineCount - 1), column: r.upperBound.column)
-        if scope.inTable {
-            s = layout.unescapingPipes(s)
-            e = layout.unescapingPipes(e)
-        }
+        var e = offset(min(endLine, layout.lineCount - 1), r.upperBound.column)
         if node is InlineCode, let end = Self.codeSpanEnd(from: s, in: source) { e = end }
         if let h = node as? InlineHTML, !h.rawHTML.contains("\n") { e = min(source.length, s + h.rawHTML.utf16.count) }
         guard s >= 0, e <= source.length, e >= s else { return plain(r) }
@@ -251,37 +250,40 @@ final class InlinePositions {
             ascii[k] ? starts[k] + bytes : source.offset(from: starts[k], utf8: bytes)
         }
 
-        /// `p` computed as cmark counts in a table cell, whose text has every `\|` unescaped to `|` (one byte fewer each), moved
-        /// past the escaped pipes of its cell that lie before it.
-        func unescapingPipes(_ p0: Int) -> Int {
-            guard !pipes.isEmpty, p0 >= 0, p0 < source.length else { return p0 }
-            let li = source.lineIndex(containing: p0)
-            let k = li - firstLine
-            guard k >= 0, k < pipes.count, pipes[k] else { return p0 }
-            let u = source.units
-            let start = source.lineStarts[li], end = source.lineContentEnds[li]
-            guard p0 <= end else { return p0 }
-            /// The escaped pipes before `p` in the cell `p` is in (a bare `|` starts a cell; `\` escapes the next character).
-            func escapedBefore(_ p: Int) -> Int {
-                var count = 0, i = start
-                while i < min(p, end) {
-                    if u[i] == 92, i + 1 < end {
-                        if u[i + 1] == 124 { count += 1 }
-                        i += 2
-                    } else {
-                        if u[i] == 124 { count = 0 }
-                        i += 1
-                    }
-                }
-                return count
-            }
-            var p = p0
+        /// The offset of cmark's `column` on line `k` in a table cell, whose text has every `\|` unescaped to `|` (one byte fewer
+        /// each): the column is moved on by the escaped pipes of its cell that lie before the position, counted in UTF-8 as cmark
+        /// counts (moving the UTF-16 result instead lands inside a character that is more than one byte long).
+        func offsetUnescapingPipes(onLine k: Int, column: Int) -> Int {
+            var p = offset(onLine: k, column: column)
+            guard !pipes.isEmpty else { return p }
             for _ in 0..<64 {
-                let next = min(end, p0 + escapedBefore(p))
+                let next = offset(onLine: k, column: column + escapedPipes(before: p))
                 if next == p { break }
                 p = next
             }
             return p
+        }
+
+        /// The escaped pipes before `p` in the table cell `p` is in (a bare `|` starts a cell; `\` escapes the next character).
+        private func escapedPipes(before p: Int) -> Int {
+            guard p >= 0, p < source.length else { return 0 }
+            let li = source.lineIndex(containing: p)
+            let k = li - firstLine
+            guard k >= 0, k < pipes.count, pipes[k] else { return 0 }
+            let u = source.units
+            let start = source.lineStarts[li], end = source.lineContentEnds[li]
+            guard p <= end else { return 0 }
+            var count = 0, i = start
+            while i < p {
+                if u[i] == 92, i + 1 < end {
+                    if u[i + 1] == 124 { count += 1 }
+                    i += 2
+                } else {
+                    if u[i] == 124 { count = 0 }
+                    i += 1
+                }
+            }
+            return count
         }
     }
 
