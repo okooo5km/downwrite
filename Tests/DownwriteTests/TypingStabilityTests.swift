@@ -136,7 +136,9 @@ final class TypingStabilityTests: XCTestCase {
     private let everyMark = """
     # Top
 
-    Intro with **bold**, ==marked==, `code` and a [link](https://example.com).
+    Intro with **bold**, ==marked==, `code` and a [link](https://example.com), with a note[^1].
+
+    [^1]: The note.
 
     - bullet one
     - [ ] a task
@@ -164,7 +166,7 @@ final class TypingStabilityTests: XCTestCase {
     """
 
     /// The attribute keys a document with every kind of mark must carry, so that the no-op test cannot pass on a plain document.
-    private let everyKey: [NSAttributedString.Key] = [.dwBullet, .dwCheckbox, .dwCallout, .dwCalloutBar, .dwFold, .dwFoldChip, .dwPill, .dwRule,
+    private let everyKey: [NSAttributedString.Key] = [.dwBullet, .dwCheckbox, .dwCallout, .dwCalloutBar, .dwFootnote, .dwFold, .dwFoldChip, .dwPill, .dwRule,
                                                       .dwQuoteDepth, .dwQuoteBarColor, .dwBlockBackground, .kern, .strikethroughStyle, .underlineStyle]
 
     func testRestylingAnUnchangedDocumentWritesNothing() throws {

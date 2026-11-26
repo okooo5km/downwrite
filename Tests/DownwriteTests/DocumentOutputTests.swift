@@ -80,6 +80,33 @@ final class PrintRendererTests: XCTestCase {
         XCTAssertTrue(out.pageTexts.joined().contains("Text inside the details."), "a <details> is open on paper (R20)")
     }
 
+    /// Footnotes on paper (spec R13, R14, R16): the references are numbers, the notes come after the last block, the definitions are not
+    /// where they were written.
+    func testFootnotesPrintAsNumbersAndEndnotes() async throws {
+        let markdown = "# Notes\n\nFirst claim[^a] and second claim[^b].\n\n[^b]: Bravo note text.\n\n[^a]: Alpha note text.\n\nClosing paragraph.\n"
+        let (html, _) = Self.page(of: markdown, folder: nil, target: .print)
+        let renderer = PrintRenderer()
+        try await renderer.load(html)
+        let window = Self.hostWindow()
+        defer { window.close() }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("dw-footnotes-\(UUID().uuidString).pdf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await renderer.writePDF(to: url, in: window, jobTitle: "footnotes")
+        let document = try XCTUnwrap(PDFDocument(url: url))
+        let text = (0..<document.pageCount).map { document.page(at: $0)?.string ?? "" }.joined(separator: "\n")
+        XCTAssertFalse(text.contains("[^"), "no footnote syntax on paper: \(text)")
+        let closing = try XCTUnwrap(text.range(of: "Closing paragraph."))
+        let alpha = try XCTUnwrap(text.range(of: "Alpha note text."), text)
+        let bravo = try XCTUnwrap(text.range(of: "Bravo note text."), text)
+        XCTAssertLessThan(closing.lowerBound, alpha.lowerBound, "the notes come after the last block")
+        XCTAssertLessThan(alpha.lowerBound, bravo.lowerBound, "in number order: a is referenced first")
+        // PDFKit reads raised numbers out of line order, so compare without white space and look at the notes' own numbers and back-links.
+        let compact = String(text.filter { !$0.isWhitespace })
+        XCTAssertTrue(compact.contains("1.Alphanotetext.↩"), "note 1 with its back-link: \(compact)")
+        XCTAssertTrue(compact.contains("2.Bravonotetext.↩"), "note 2 with its back-link: \(compact)")
+        XCTAssertTrue(compact.contains("Firstclaimandsecondclaim."), "the references leave no label text in the paragraph: \(compact)")
+    }
+
     func testNoPageIsBlank() async throws {
         let out = try await Self.fixtureOutput()
         for (i, text) in out.pageTexts.enumerated() { XCTAssertFalse(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "page \(i + 1) is blank") }

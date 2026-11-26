@@ -746,4 +746,41 @@ final class DrawingTests: XCTestCase {
             }
         }
     }
+
+    // MARK: Footnotes (R7, R8)
+
+    /// A hidden reference is drawn as its number where the reference was, in the link colour; the definition's token as `1.` in the
+    /// footnote colour. Told apart from the text colour by which one the ink is closer to (an offscreen bitmap shifts every colour).
+    func testAHiddenReferenceAndItsTokenAreDrawnAsTheNumber() throws {
+        let h = EditorHarness(text: "Hello[^1] world\n\n[^1]: The note.\n\nend\n", size: NSSize(width: 900, height: 500))
+        makeKey(h)
+        h.select(h.textView.string.utf16.count)
+        let p = h.coordinator.styler.palette
+        let o = h.textView.textContainerOrigin
+        let ref = h.index(of: "[^1]")
+        let box = try XCTUnwrap(lm(h).footnoteRect(forCharacterAt: ref)).offsetBy(dx: o.x, dy: o.y)
+        let line = fragment(h, at: ref)
+        let token0 = try XCTUnwrap(lm(h).footnoteRect(forCharacterAt: h.index(of: "[^1]:")))
+        XCTAssertLessThan(box.minY - line.minY, token0.offsetBy(dx: o.x, dy: o.y).minY - fragment(h, at: h.index(of: "[^1]:")).minY,
+                          "the reference's number sits higher in its line than the token's")
+        addTeardownBlock { @MainActor in h.window.isReleasedWhenClosed = false; h.window.close() }
+        let rep = render(h)
+        let page = renderedPageColour(rep, h, y: line.midY)
+        let number = ink(rep, in: box, page: page, h)
+        XCTAssertGreaterThan(number.count, 6, "the number leaves ink")
+        XCTAssertLessThan(distance(number.mean, p.link.nsColor), distance(number.mean, p.text.nsColor), "in the link colour (\(number.mean))")
+
+        let token = h.index(of: "[^1]:")
+        let tokenBox = try XCTUnwrap(lm(h).footnoteRect(forCharacterAt: token)).offsetBy(dx: o.x, dy: o.y)
+        let label = ink(rep, in: tokenBox, page: renderedPageColour(rep, h, y: tokenBox.midY), h)
+        XCTAssertGreaterThan(label.count, 6, "the token is drawn as its number")
+        XCTAssertLessThan(distance(label.mean, p.accent.nsColor), distance(label.mean, p.secondaryText.nsColor), "in the footnote colour (\(label.mean))")
+
+        // Revealed: the literal text, in the footnote colour, and no number.
+        h.select(ref + 1)
+        XCTAssertNil(lm(h).footnoteRect(forCharacterAt: ref))
+        let literal = rect(of: NSRange(location: ref, length: 4), in: h)
+        let text = ink(render(h), in: literal, page: page, h)
+        XCTAssertGreaterThan(text.count, number.count, "the four characters leave more ink than the number did")
+    }
 }

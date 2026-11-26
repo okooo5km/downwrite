@@ -72,7 +72,7 @@ Docs: `CLAUDE.md` architecture paragraph for footnotes; `docs/changes/2026-10-10
 - [x] 2. `definitions(in:…)` and `number(…)` with their unit tests, from hand-built block lists.
 - [x] 3. Analyzer: masking, block list, walk skip, sub-builders, references, markers; `AnalyzerTests` and `FootnotesTests` green; `scripts/linux-test.sh` (or the per-test Docker loop) green.
 - [x] 4. Export: `HeadingAnchor.reserved`, definition removal, renderer references and notes, `PrintStyle`; `DocumentHTMLTests` replaced and green.
-- [ ] 5. App styling and drawing (`FootnoteMark`, layout manager), `FootnoteEditorTests` attribute and drawing cases.
+- [x] 5. App styling and drawing (`FootnoteMark`, layout manager), `FootnoteEditorTests` attribute and drawing cases.
 - [ ] 6. App interaction: ⌘-click, menu, accessibility, popover; remaining app tests.
 - [ ] 7. Docs (`CLAUDE.md`, export spec pointer); `swift test` and `scripts/ci-local.sh --no-e2e` green; review.
 
@@ -108,3 +108,9 @@ Recorded while building steps 1 to 4 (Core). Each was checked by experiment or b
 - **Found and fixed while building the oracle:** `heading()` marked `ls.upperBound` as a setext underline, but cmark's range runs over the line after it, so `Title\n===\nmore` dimmed `more` as an underline. It now uses `headingLines` (as the folds already did). `FootnotesTests.testTheLineAfterASetextUnderlineIsNotTheUnderline`.
 - **Cost.** The 200-note document costs about 4.5× the same document with its definitions blank (two parses of the text plus one per note body against one parse); the test asserts below 6.5× and that 400 notes cost below 3× 200 notes (linear; measured 2.2).
 - **Known limitations (editor and export agree; GFM differs).** A candidate line that cmark reads as a lazy continuation of a list item or a quote (`- a\n[^1]: x`) is not a definition. Text indented one to three spaces after a definition that follows a list can join the list in the blanked parse (`- a\n\n[^1]: x\n\n  more`).
+
+Recorded while building step 5 (app styling and drawing).
+
+- **Per-line lookups are app-side.** `FootnoteTable.referenceIndex(touching:)` needs the selection to touch a reference, so the styler finds a line's references with its own binary search (`FootnoteTable.referenceIndices(in:)`, an extension in `MarkdownStyler.swift`); Core is unchanged. Which lines belong to a definition and which note's token sits on a line are built once per styling entry point (`FootnoteLines`).
+- **Colours.** A revealed reference or numbered token has `.footnote | .marker`; `runAttributes` now checks `.footnote` (without `.dim`) before `.marker`, so it is the footnote colour (accent), and an unused or duplicate token (`.footnote | .dim`) takes the dim branch (marker colour). Definition lines tint only `.body` lines secondary: a code block inside a note keeps its code look.
+- **Tests.** `TypingStabilityTests.everyMark` carries a footnote and `.dwFootnote` is in `everyKey`, so the no-op restyle test covers the mark's value equality. The PDF case reads the notes' numbers and back-links: PDFKit returns raised reference numbers out of line order, so the references themselves are checked as "no label text left in the paragraph".
