@@ -79,6 +79,16 @@ extension TableTails {
         /// The line of the input that a line of `text` is. An inserted line has no counterpart: it answers with the input line that follows it.
         func originalLine(ofParsed parsedLine: Int) -> Int { parsedLine - firstIndex(notBelow: parsedLine) }
 
+        /// An offset in `parsed` (the line table of `text`) as an offset in `source` (the input's). A position on an inserted line is the
+        /// start of the line that follows it, which is where cmark ends a node that a blank line follows.
+        func original(_ parsedOffset: Int, parsed: SourceText, source: SourceText) -> Int {
+            guard !inserted.isEmpty else { return parsedOffset }
+            let line = parsed.lineIndex(containing: parsedOffset)
+            let target = min(originalLine(ofParsed: line), source.lineCount - 1)
+            if isInserted(line) { return source.lineStarts[target] }
+            return min(source.lineStarts[target] + parsedOffset - parsed.lineStarts[line], source.length)
+        }
+
         /// The number of inserted lines before `parsedLine`.
         private func firstIndex(notBelow parsedLine: Int) -> Int {
             var lo = 0, hi = inserted.count

@@ -1,5 +1,6 @@
 import AppKit
 import CoreText
+import DownwriteCore
 import SwiftMath
 
 /// The one place that talks to the vendored SwiftMath (`Vendor/SwiftMath`, `PATCHES.md`): it typesets a LaTeX source into a
@@ -22,8 +23,12 @@ enum MathRenderer {
     /// layout whose `failure` says why.
     static func typeset(_ source: String, display: Bool, size: CGFloat) -> MathLayout {
         configure()
-        // D8 hook: `MathLimits.check(source)` (Core, step 2) runs here, before SwiftMath sees the source, and its
-        // `.tooLong` / `.tooDeep` come back as a failure without parsing.
+        // D8: a source over the limits never reaches SwiftMath (deep nesting makes it slow without bound).
+        switch MathLimits.check(source) {
+        case .tooLong?: return MathLayout(failure: MathFailure(kind: .tooLong, message: "", detail: ""))
+        case .tooDeep?: return MathLayout(failure: MathFailure(kind: .tooDeep, message: "", detail: ""))
+        case nil: break
+        }
         guard let font = MTFontManager.manager.latinModernFont(withSize: size) else {
             return MathLayout(failure: MathFailure(kind: .fontMissing, message: "", detail: ""))
         }
@@ -50,6 +55,10 @@ struct MathFailure: Equatable, Sendable {
         case parse(code: Int)
         /// The math font or its table could not be loaded (a broken bundle).
         case fontMissing
+        /// Over `MathLimits.maxLength` UTF-16 units (D8).
+        case tooLong
+        /// Nested deeper than `MathLimits.maxDepth` (D8).
+        case tooDeep
     }
 
     /// SwiftMath's `MTParseErrors.internalError`.

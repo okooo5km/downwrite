@@ -54,6 +54,17 @@ final class MathRendererTests: XCTestCase {
         XCTAssertEqual(command.failure?.detail, #"\foo"#)
     }
 
+    /// D8: a source over `MathLimits` comes back as a failure without reaching SwiftMath (1,000 nested `\sqrt{` took 9 s there, 200 took 0.1 s).
+    func testSourcesOverTheLimitsAreNotTypeset() {
+        let deep = MathRenderer.typeset(String(repeating: #"\sqrt{"#, count: 500) + "x" + String(repeating: "}", count: 500),
+                                        display: false, size: 20)
+        XCTAssertEqual(deep.failure?.kind, .tooDeep)
+        let long = MathRenderer.typeset(String(repeating: "x+", count: 2_100), display: false, size: 20)
+        XCTAssertEqual(long.failure?.kind, .tooLong)
+        XCTAssertNil(MathRenderer.typeset(String(repeating: "{", count: 32) + "x" + String(repeating: "}", count: 32),
+                                          display: false, size: 20).failure)
+    }
+
     func testConcurrentTypesettingSucceeds() {
         let sources = (0..<100).map { i in [quadratic, sum, #"e^{i\pi}+1=0"#, #"\sqrt[3]{x+\#(i)}"#][i % 4] + "+x_{\(i)}" }
         let sizes: [CGFloat] = [13, 17, 20, 24]

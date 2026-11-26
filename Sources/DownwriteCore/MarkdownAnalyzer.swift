@@ -233,11 +233,7 @@ private struct Builder {
     /// An offset in the text cmark parsed as an offset in the document. A position on an inserted line is the start of the line that
     /// follows it, which is where cmark ends a node that a blank line follows.
     private func original(_ parsedOffset: Int) -> Int {
-        guard let tails else { return parsedOffset }
-        let line = parsedSrc.lineIndex(containing: parsedOffset)
-        let target = min(tails.originalLine(ofParsed: line), src.lineCount - 1)
-        if tails.isInserted(line) { return src.lineStarts[target] }
-        return min(src.lineStarts[target] + parsedOffset - parsedSrc.lineStarts[line], src.length)
+        tails?.original(parsedOffset, parsed: parsedSrc, source: src) ?? parsedOffset
     }
 
     /// A callout match read from the parsed text, put back into the document's coordinates.
