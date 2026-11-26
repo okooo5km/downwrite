@@ -53,6 +53,21 @@ final class HighlightInvariantTests: XCTestCase {
         "<<EOF\n",          // heredoc openers, one per line
         "$(\"",             // shell command substitutions inside strings
         "#{\"",             // Ruby interpolations inside strings
+        "<![CDATA[",        // CDATA openers
+        "<a ",              // tags that never close
+        "&#x",              // entities that never end
+        "\"a\".",           // TOML dotted keys with no `=`
+        "[[",               // TOML table headers
+        "k: |\n",           // YAML block scalars
+        "- &a *b !c ",      // YAML sequences, anchors, aliases, tags
+        "a{",               // CSS blocks opened and never closed
+        "a:b ",             // one CSS statement that never ends
+        "}",                // CSS blocks closed that were never opened
+        "](",               // Markdown link destinations with no `)`
+        "*_~",              // Markdown emphasis runs
+        "```\n",            // Markdown fences
+        "> ",               // Markdown quotes
+        "@@ -1 +1 @@\n",    // diff hunk headers
     ]
 
     /// Inputs that open one construct and then fill it: `prefix` once, then `body` repeated.
@@ -71,6 +86,15 @@ final class HighlightInvariantTests: XCTestCase {
         ("\"", "$(\""),                     // ever deeper command substitutions in one string
         ("\"", "#{\""),                     // ever deeper Ruby interpolations
         ("'''", "\\'"),                     // one Python triple-quoted string full of escaped quotes
+        ("<!--", "-- -"),                    // one HTML comment full of near-closers
+        ("<![CDATA[", "]] >"),               // one CDATA section full of near-closers
+        ("<a ", "b=\"c\" "),                 // one tag with ever more attributes
+        ("k: |\n", "  block line\n"),       // one long YAML block scalar
+        ("k: \"", "\\a"),                    // one YAML double-quoted string spanning everything
+        ("t = \"\"\"", "\\\""),               // one TOML multi-line string
+        ("a { b: ", "c "),                   // one CSS value that never ends
+        ("```\n", "code\n"),                // one unclosed Markdown fence
+        ("@@ -1,99999 +1,99999 @@\n", " x\n"),  // one long counted diff hunk
     ]
 
     /// Inputs built whole for one length: a heredoc whose label is half the input, over a body line ten units short of it,
@@ -81,6 +105,13 @@ final class HighlightInvariantTests: XCTestCase {
         }),
         ("Ruby heredoc with a long label", { n in
             "x = <<~" + String(repeating: "E", count: n / 2) + "\n" + String(repeating: "E", count: n / 2 - 10)
+        }),
+        ("backtick runs of every length", { n in
+            // Runs of 1 to 20 backticks, none closed, on one line: each length's code span is looked for at most once.
+            var s = ""
+            var k = 1, count = 0
+            while count < n - 24 { s += String(repeating: "`", count: k) + " x "; count += k + 3; k = k % 20 + 1 }
+            return s
         }),
     ]
 
@@ -121,25 +152,37 @@ final class HighlightInvariantTests: XCTestCase {
         return String(scalars)
     }
 
+    /// What the fuzz, hostile and scaling tests lex: every language, and the dialects an info word selects (`scss`).
+    struct Target: CustomStringConvertible {
+        var language: CodeLanguage
+        var infoWord: String?
+        var description: String { infoWord ?? language.rawValue }
+        func tokens(_ code: String) -> [CodeToken] {
+            infoWord.map { Highlighter.tokens(code, infoWord: $0) } ?? Highlighter.tokens(code, language: language)
+        }
+    }
+
+    static let targets: [Target] = CodeLanguage.allCases.map { Target(language: $0) } + [Target(language: .css, infoWord: "scss")]
+
     private func seedCode(_ language: CodeLanguage) -> String {
         let code = HighlightFixtures.allCode(for: language)
         return code.isEmpty ? Self.fallbackSeed : code
     }
 
-    private func assertInvariants(_ code: String, _ language: CodeLanguage, _ what: @autoclosure () -> String,
+    private func assertInvariants(_ code: String, _ target: Target, _ what: @autoclosure () -> String,
                                   file: StaticString = #filePath, line: UInt = #line) {
-        let tokens = Highlighter.tokens(code, language: language)
+        let tokens = target.tokens(code)
         let problems = highlightInvariantViolations(tokens, in: code)
         if !problems.isEmpty {
-            XCTFail("\(language) \(what()): \(problems.prefix(5))", file: file, line: line)
+            XCTFail("\(target) \(what()): \(problems.prefix(5))", file: file, line: line)
         }
     }
 
     func testRandomMutationsKeepTheInvariants() {
         let alphabet = Array("\"'`/*#<>{}$@\n\t\\ (){}[]=:;.,-+!?%&|xyz019".map(String.init)) + ["😀", "𝒳", "\u{301}", "字"]
-        for language in CodeLanguage.allCases {
-            var rng = SeededGenerator(seed: 0x51A7 &+ UInt64(language.rawValue.hashValueStable))
-            let seed = Array(seedCode(language))
+        for target in Self.targets {
+            var rng = SeededGenerator(seed: 0x51A7 &+ UInt64(target.description.hashValueStable))
+            let seed = Array(seedCode(target.language))
             for round in 0..<200 {
                 var chars = seed
                 let edits = Int.random(in: 1...8, using: &rng)
@@ -154,20 +197,20 @@ final class HighlightInvariantTests: XCTestCase {
                 }
                 // Cut at a random point too, as half-typed code is.
                 if round % 4 == 0, !chars.isEmpty { chars = Array(chars.prefix(Int.random(in: 0...chars.count, using: &rng))) }
-                assertInvariants(String(chars), language, "mutation \(round)")
+                assertInvariants(String(chars), target, "mutation \(round)")
             }
         }
     }
 
     func testHostileInputsFinish() {
         let hostileFull = Self.hostileInputs(length: Highlighter.maxLength)
-        for language in CodeLanguage.allCases {
+        for target in Self.targets {
             for (name, code) in hostileFull {
-                assertInvariants(code, language, "hostile \(name)")
+                assertInvariants(code, target, "hostile \(name)")
             }
-            assertInvariants(Self.rubbish(length: Highlighter.maxLength - 1, seed: 7), language, "rubbish")
+            assertInvariants(Self.rubbish(length: Highlighter.maxLength - 1, seed: 7), target, "rubbish")
             for n in 0..<20 {
-                assertInvariants(Self.rubbish(length: 200, seed: UInt64(n)), language, "short rubbish \(n)")
+                assertInvariants(Self.rubbish(length: 200, seed: UInt64(n)), target, "short rubbish \(n)")
             }
         }
     }
@@ -198,10 +241,10 @@ final class HighlightInvariantTests: XCTestCase {
         return now() - start
     }
 
-    private func medianCPU(_ code: String, _ language: CodeLanguage, runs: Int = 5) -> Double {
+    private func medianCPU(_ code: String, _ target: Target, runs: Int = 5) -> Double {
         var times: [Double] = []
         for _ in 0..<runs {
-            times.append(cpuSeconds { _ = Highlighter.tokens(code, language: language) })
+            times.append(cpuSeconds { _ = target.tokens(code) })
         }
         return times.sorted()[runs / 2]
     }
@@ -212,11 +255,12 @@ final class HighlightInvariantTests: XCTestCase {
         let floor = 0.002
         var worst = (ratio: 0.0, what: "")
         let hostile = zip(Self.hostileInputs(length: 25_000), Self.hostileInputs(length: 100_000)).map { ($0.name, $0.code, $1.code) }
-        for language in CodeLanguage.allCases {
-            let code = seedCode(language) + "\n"
+        for target in Self.targets {
+            let language = target
+            let code = seedCode(target.language) + "\n"
             let inputs = [("fixture", Self.hostile(code, length: 20_000), Self.hostile(code, length: 80_000))] + hostile
             for (what, small, big) in inputs {
-                let a = medianCPU(small, language), b = medianCPU(big, language)
+                let a = medianCPU(small, target), b = medianCPU(big, target)
                 let ratio = b / max(a, floor)
                 if ratio > worst.ratio { worst = (ratio, "\(language) \(what): \(a) s → \(b) s") }
                 XCTAssertLessThanOrEqual(ratio, 8, "\(language) \(what): \(a) s for the small input, \(b) s for 4×")

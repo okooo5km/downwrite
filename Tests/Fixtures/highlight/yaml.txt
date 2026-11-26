@@ -1,0 +1,185 @@
+YAML fixtures: see HighlightFixtureTests for the format.
+
+### comments at a word start only
+~~~ code
+# a comment
+key: value # trailing
+url: http://example.com/#anchor
+~~~ tokens
+comment   "# a comment"
+property  "key"
+comment   "# trailing"
+property  "url"
+
+### keys, nested keys and keys with spaces
+~~~ code
+server:
+  host name: localhost
+  port: 8080
+  "quoted key": 1
+  'single': 2
+~~~ tokens
+property  "server"
+property  "host name"
+property  "port"
+number    "8080"
+property  "\"quoted key\""
+number    "1"
+property  "'single'"
+number    "2"
+
+### quoted strings
+~~~ code
+a: "double \"escaped\" string"
+b: 'it''s single'
+c: "spans
+  two lines"
+~~~ tokens
+property  "a"
+string    "\"double \\\"escaped\\\" string\""
+property  "b"
+string    "'it''s single'"
+property  "c"
+string    "\"spans\n  two lines\""
+
+### numbers and booleans as plain scalars
+~~~ code
+int: 42
+neg: -17
+float: 3.14
+exp: 1.0e+3
+hex: 0x1F
+oct: 0o17
+inf: .inf
+on: true
+off: False
+none: null
+tilde: ~
+yes: yes
+version: 1.2.3
+text: 12 monkeys
+~~~ tokens
+property  "int"
+number    "42"
+property  "neg"
+number    "-17"
+property  "float"
+number    "3.14"
+property  "exp"
+number    "1.0e+3"
+property  "hex"
+number    "0x1F"
+property  "oct"
+number    "0o17"
+property  "inf"
+number    ".inf"
+property  "on"
+constant  "true"
+property  "off"
+constant  "False"
+property  "none"
+constant  "null"
+property  "tilde"
+constant  "~"
+property  "yes"
+constant  "yes"
+property  "version"
+property  "text"
+
+### sequences
+~~~ code
+- one
+- 2
+- - nested
+  - true
+- key: value
+~~~ tokens
+number    "2"
+constant  "true"
+property  "key"
+
+### document markers and directives
+~~~ code
+%YAML 1.2
+---
+a: 1
+...
+--- !tag
+~~~ tokens
+meta      "%YAML 1.2"
+meta      "---"
+property  "a"
+number    "1"
+meta      "..."
+meta      "---"
+meta      "!tag"
+
+### anchors, aliases and tags
+~~~ code
+base: &base
+  size: 1
+copy: *base
+<<: *base
+typed: !!str 123
+custom: !Thing {x: 1}
+~~~ tokens
+property  "base"
+meta      "&base"
+property  "size"
+number    "1"
+property  "copy"
+meta      "*base"
+property  "<<"
+meta      "*base"
+property  "typed"
+meta      "!!str"
+number    "123"
+property  "custom"
+meta      "!Thing"
+property  "x"
+number    "1"
+
+### block scalars by indentation
+~~~ code
+literal: |
+  line one: not a key
+  # not a comment
+
+  line three
+folded: >-
+  folded text
+next: 1
+- |
+  item text
+~~~ tokens
+property  "literal"
+string    "line one: not a key"
+string    "# not a comment"
+string    "line three"
+property  "folded"
+string    "folded text"
+property  "next"
+number    "1"
+string    "item text"
+
+### flow collections
+~~~ code
+list: [a, 1, "two", true]
+map: {name: x, size: 3}
+~~~ tokens
+property  "list"
+number    "1"
+string    "\"two\""
+constant  "true"
+property  "map"
+property  "name"
+property  "size"
+number    "3"
+
+### half-typed: an unterminated quote runs to the end
+~~~ code
+key: "never closed
+other: 1
+~~~ tokens
+property  "key"
+string    "\"never closed\nother: 1"

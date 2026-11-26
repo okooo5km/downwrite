@@ -1,0 +1,180 @@
+CSS fixtures: see HighlightFixtureTests for the format. `~~~ code scss` cases are lexed as SCSS.
+
+### comments
+~~~ code
+/* a comment */
+p { /* inside */ color: red; }
+~~~ tokens
+comment   "/* a comment */"
+tag       "p"
+comment   "/* inside */"
+property  "color"
+
+### selectors: elements, classes, ids, pseudo-classes and attributes
+~~~ code
+h1, .title > a:hover, #main::before, input[type="text"] {}
+~~~ tokens
+tag       "h1"
+attribute ".title"
+tag       "a"
+attribute "#main"
+tag       "input"
+string    "\"text\""
+
+### properties, values and strings
+~~~ code
+.card {
+  font-family: "Helvetica Neue", sans-serif;
+  margin: 0 auto;
+  -webkit-transition: none;
+  --accent: blue;
+}
+~~~ tokens
+attribute ".card"
+property  "font-family"
+string    "\"Helvetica Neue\""
+property  "margin"
+number    "0"
+property  "-webkit-transition"
+property  "--accent"
+
+### numbers with units and hex colours
+~~~ code
+a { width: 50%; height: 1.5em; margin: -2px .5rem; color: #fff; background: #00000080; z-index: 10; }
+~~~ tokens
+tag       "a"
+property  "width"
+number    "50%"
+property  "height"
+number    "1.5em"
+property  "margin"
+number    "-2px"
+number    ".5rem"
+property  "color"
+number    "#fff"
+property  "background"
+number    "#00000080"
+property  "z-index"
+number    "10"
+
+### functions, url and !important
+~~~ code
+a { color: rgb(0 0 0 / 50%) !important; background: url(img/bg.png) no-repeat, url("q.png"); width: calc(100% - 10px); }
+~~~ tokens
+tag       "a"
+property  "color"
+function  "rgb"
+number    "0"
+number    "0"
+number    "0"
+number    "50%"
+keyword   "!important"
+property  "background"
+function  "url"
+string    "img/bg.png"
+function  "url"
+string    "\"q.png\""
+property  "width"
+function  "calc"
+number    "100%"
+number    "10px"
+
+### at-rules
+~~~ code
+@import url("theme.css");
+@media screen and (min-width: 600px) {
+  .grid { display: grid; }
+}
+@font-face { font-family: X; src: url(x.woff2); }
+~~~ tokens
+keyword   "@import"
+function  "url"
+string    "\"theme.css\""
+keyword   "@media"
+number    "600px"
+attribute ".grid"
+property  "display"
+keyword   "@font-face"
+property  "font-family"
+property  "src"
+function  "url"
+string    "x.woff2"
+
+### keyframes
+~~~ code
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  50% { opacity: .5; }
+  to { transform: rotate(360deg); }
+}
+~~~ tokens
+keyword   "@keyframes"
+keyword   "from"
+property  "transform"
+function  "rotate"
+number    "0deg"
+number    "50%"
+property  "opacity"
+number    ".5"
+keyword   "to"
+property  "transform"
+function  "rotate"
+number    "360deg"
+
+### a // is not a comment in CSS
+~~~ code
+a { background: url(//cdn.example.com/x.png); margin: 0 // not a comment
+}
+~~~ tokens
+tag       "a"
+property  "background"
+function  "url"
+string    "//cdn.example.com/x.png"
+property  "margin"
+number    "0"
+
+### SCSS: line comments, variables and nesting
+~~~ code scss
+// a line comment
+$gap: 8px;
+.nav {
+  padding: $gap; // trailing
+  &:hover { color: red; }
+  li a { margin: 0; }
+}
+~~~ tokens
+comment   "// a line comment"
+meta      "$gap"
+number    "8px"
+attribute ".nav"
+property  "padding"
+meta      "$gap"
+comment   "// trailing"
+property  "color"
+tag       "li"
+tag       "a"
+property  "margin"
+number    "0"
+
+### LESS: line comments
+~~~ code less
+// a line comment
+@base: #f04615;
+.box { color: @base; }
+~~~ tokens
+comment   "// a line comment"
+keyword   "@base"
+number    "#f04615"
+attribute ".box"
+property  "color"
+keyword   "@base"
+
+### half-typed: an unterminated comment runs to the end
+~~~ code
+p { color: red; }
+/* never closed
+a { color: blue; }
+~~~ tokens
+tag       "p"
+property  "color"
+comment   "/* never closed\na { color: blue; }"

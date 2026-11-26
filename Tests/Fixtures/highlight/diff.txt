@@ -1,0 +1,95 @@
+diff fixtures: see HighlightFixtureTests for the format.
+
+### a git diff
+~~~ code
+diff --git a/main.swift b/main.swift
+index 3b18e51..a1c2d3f 100644
+--- a/main.swift
++++ b/main.swift
+@@ -1,3 +1,3 @@ func main() {
+ let a = 1
+-let b = 2
++let b = 3
+ print(a + b)
+~~~ tokens
+meta      "diff --git a/main.swift b/main.swift"
+meta      "index 3b18e51..a1c2d3f 100644"
+meta      "--- a/main.swift"
+meta      "+++ b/main.swift"
+meta      "@@ -1,3 +1,3 @@"
+deleted   "-let b = 2"
+inserted  "+let b = 3"
+
+### lines that look like headers inside a counted hunk
+~~~ code
+@@ -1,2 +1,2 @@
+--- removed SQL comment
++++ added counter
+--- b/next.txt
++++ b/next.txt
+~~~ tokens
+meta      "@@ -1,2 +1,2 @@"
+deleted   "--- removed SQL comment"
+inserted  "+++ added counter"
+deleted   "--- b/next.txt"
+inserted  "+++ b/next.txt"
+
+### an uncounted hunk header
+~~~ code
+@@ @@
+-old
++new
+--- a/file
+~~~ tokens
+meta      "@@ @@"
+deleted   "-old"
+inserted  "+new"
+meta      "--- a/file"
+
+### no newline at end of file
+~~~ code
+@@ -1 +1 @@
+-a
+\ No newline at end of file
++b
+~~~ tokens
+meta      "@@ -1 +1 @@"
+deleted   "-a"
+comment   "\\ No newline at end of file"
+inserted  "+b"
+
+### git file headers
+~~~ code
+new file mode 100644
+deleted file mode 100644
+similarity index 90%
+rename from old.txt
+rename to new.txt
+Binary files a/x.png and b/x.png differ
+~~~ tokens
+meta      "new file mode 100644"
+meta      "deleted file mode 100644"
+meta      "similarity index 90%"
+meta      "rename from old.txt"
+meta      "rename to new.txt"
+meta      "Binary files a/x.png and b/x.png differ"
+
+### an empty line is context
+~~~ code
+@@ -1,3 +1,3 @@
+ a
+
+-b
++c
+~~~ tokens
+meta      "@@ -1,3 +1,3 @@"
+deleted   "-b"
+inserted  "+c"
+
+### half-typed: a header with no closing @@
+~~~ code
+@@ -1,2 +1,2
++added
+~~~ tokens
+meta      "@@ -1,2 +1,2"
+inserted  "+added"

@@ -5,7 +5,7 @@ import XCTest
 /// The per-language fixtures in `Tests/Fixtures/highlight/<language>.txt` (plan D5). Each case is
 ///
 ///     ### name
-///     ~~~ code
+///     ~~~ code            (or `~~~ code scss`: the info-string word, for a dialect)
 ///     <the code, any number of lines>
 ///     ~~~ tokens
 ///     keyword   "let"
@@ -20,11 +20,18 @@ enum HighlightFixtures {
         /// The expected list, one `kind "text"` line per token, as written in the file (re-rendered canonically).
         var expected: [String]
         var line: Int
+        /// The info-string word the case is lexed with (a dialect: `scss`), or nil for the file's language.
+        var infoWord: String? = nil
+
+        func tokens(_ language: CodeLanguage) -> [CodeToken] {
+            infoWord.map { Highlighter.tokens(code, infoWord: $0) } ?? Highlighter.tokens(code, language: language)
+        }
     }
 
     /// The languages whose lexer is written (the build adds them step by step); their fixture must have cases.
     static let implemented: [CodeLanguage] = [.swift, .objc, .c, .cpp, .java, .kotlin, .go, .rust, .javascript, .typescript, .php,
-                                                .python, .ruby, .shell]
+                                                .python, .ruby, .shell, .json, .yaml, .toml, .html, .xml, .css,
+                                                .sql, .markdown, .diff]
 
     static func folder(file: StaticString = #filePath) -> URL {
         URL(fileURLWithPath: "\(file)").deletingLastPathComponent().deletingLastPathComponent()
@@ -61,9 +68,10 @@ enum HighlightFixtures {
             let name = String(lines[n].dropFirst(4)).trimmingCharacters(in: .whitespaces)
             let headerLine = n + 1
             n += 1
-            guard n < lines.count, lines[n] == "~~~ code" else {
+            guard n < lines.count, lines[n] == "~~~ code" || lines[n].hasPrefix("~~~ code ") else {
                 throw ParseError.malformed(line: n + 1, "expected `~~~ code` after `### \(name)`")
             }
+            let word = lines[n].dropFirst("~~~ code".count).trimmingCharacters(in: .whitespaces)
             n += 1
             var code: [String] = []
             while n < lines.count, lines[n] != "~~~ tokens" {
@@ -86,7 +94,8 @@ enum HighlightFixtures {
                 }
                 n += 1
             }
-            cases.append(Case(name: name, code: code.joined(separator: "\n"), expected: expected, line: headerLine))
+            cases.append(Case(name: name, code: code.joined(separator: "\n"), expected: expected, line: headerLine,
+                              infoWord: word.isEmpty ? nil : word))
         }
         return cases
     }
@@ -190,7 +199,10 @@ final class HighlightFixtureTests: XCTestCase {
         var names = Set<String>()
         for c in cases {
             XCTAssertTrue(names.insert(c.name).inserted, "\(language): case name `\(c.name)` is unique", file: file, line: line)
-            let tokens = Highlighter.tokens(c.code, language: language)
+            if let w = c.infoWord {
+                XCTAssertEqual(CodeLanguage(infoWord: w), language, "`\(c.name)`: \(w) is a \(language) word", file: file, line: line)
+            }
+            let tokens = c.tokens(language)
             let got = HighlightFixtures.render(tokens, in: c.code)
             if got != c.expected {
                 XCTFail("""
@@ -220,6 +232,15 @@ final class HighlightFixtureTests: XCTestCase {
     func testPython() throws { try check(.python) }
     func testRuby() throws { try check(.ruby) }
     func testShell() throws { try check(.shell) }
+    func testJSON() throws { try check(.json) }
+    func testYAML() throws { try check(.yaml) }
+    func testTOML() throws { try check(.toml) }
+    func testHTML() throws { try check(.html) }
+    func testXML() throws { try check(.xml) }
+    func testCSS() throws { try check(.css) }
+    func testSQL() throws { try check(.sql) }
+    func testMarkdown() throws { try check(.markdown) }
+    func testDiff() throws { try check(.diff) }
 
     func testTheReaderReadsTheFormat() throws {
         let text = """
@@ -234,7 +255,7 @@ final class HighlightFixtureTests: XCTestCase {
         string "\\"a\\\\tb\\""
 
         ### second
-        ~~~ code
+        ~~~ code scss
 
         ~~~ tokens
         """
@@ -242,6 +263,8 @@ final class HighlightFixtureTests: XCTestCase {
         XCTAssertEqual(cases.map(\.name), ["first case", "second"])
         XCTAssertEqual(cases[0].code, "let s = \"a\\tb\"\n```")
         XCTAssertEqual(cases[0].expected, ["keyword   \"let\"", "string    \"\\\"a\\\\tb\\\"\""])
+        XCTAssertNil(cases[0].infoWord)
+        XCTAssertEqual(cases[1].infoWord, "scss")
         XCTAssertEqual(cases[1].code, "")
         XCTAssertEqual(cases[1].expected, [])
         XCTAssertThrowsError(try HighlightFixtures.parse("### x\n~~~ code\na\n~~~ tokens\nbogus \"a\"\n"))

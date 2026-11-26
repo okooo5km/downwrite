@@ -1,0 +1,108 @@
+SQL fixtures: see HighlightFixtureTests for the format.
+
+### comments
+~~~ code
+-- a line comment
+SELECT 1; /* a block
+comment */ -- trailing
+~~~ tokens
+comment   "-- a line comment"
+keyword   "SELECT"
+number    "1"
+comment   "/* a block\ncomment */"
+comment   "-- trailing"
+
+### strings with doubled quotes
+~~~ code
+SELECT 'it''s', 'plain', '' FROM t;
+~~~ tokens
+keyword   "SELECT"
+string    "'it''s'"
+string    "'plain'"
+string    "''"
+keyword   "FROM"
+
+### quoted identifiers are plain
+~~~ code
+SELECT "Order", `select`, "a""b" FROM "My Table";
+~~~ tokens
+keyword   "SELECT"
+keyword   "FROM"
+
+### numbers
+~~~ code
+SELECT 42, 3.14, .5, 1e10, 2.5E-3, t1.col2 FROM t1;
+~~~ tokens
+keyword   "SELECT"
+number    "42"
+number    "3.14"
+number    ".5"
+number    "1e10"
+number    "2.5E-3"
+keyword   "FROM"
+
+### keywords in any case, types, constants and calls
+~~~ code
+select count(*), max(price) from orders o
+  left join users u on u.id = o.user_id
+ where o.total is not null and deleted = false
+ group by u.id order by 2 desc limit 10;
+~~~ tokens
+keyword   "select"
+function  "count"
+function  "max"
+keyword   "from"
+keyword   "left"
+keyword   "join"
+keyword   "on"
+keyword   "where"
+keyword   "is"
+keyword   "not"
+constant  "null"
+keyword   "and"
+constant  "false"
+keyword   "group"
+keyword   "by"
+keyword   "order"
+keyword   "by"
+number    "2"
+keyword   "desc"
+keyword   "limit"
+number    "10"
+
+### DDL
+~~~ code
+CREATE TABLE users (
+  id BIGSERIAL PRIMARY KEY,
+  email VARCHAR(255) UNIQUE NOT NULL,
+  created_at TIMESTAMP DEFAULT now()
+);
+~~~ tokens
+keyword   "CREATE"
+keyword   "TABLE"
+type      "BIGSERIAL"
+keyword   "PRIMARY"
+keyword   "KEY"
+type      "VARCHAR"
+number    "255"
+keyword   "UNIQUE"
+keyword   "NOT"
+constant  "NULL"
+type      "TIMESTAMP"
+keyword   "DEFAULT"
+function  "now"
+
+### a word after a dot is a name, not a keyword
+~~~ code
+SELECT t.select, t.from FROM t;
+~~~ tokens
+keyword   "SELECT"
+keyword   "FROM"
+
+### half-typed: an unterminated string runs to the end
+~~~ code
+SELECT 'never closed
+FROM t;
+~~~ tokens
+keyword   "SELECT"
+string    "'never closed\nFROM t;"

@@ -39,8 +39,15 @@ public enum Highlighter {
             case .python: PythonLexer.lex(units, into: &sink)
             case .ruby: RubyLexer.lex(units, into: &sink)
             case .shell: ShellLexer.lex(units, into: &sink)
-            case .json, .yaml, .toml, .html, .xml, .css, .sql, .markdown, .diff:
-                _ = cssLineComments
+            case .json: JSONLexer.lex(units, into: &sink)
+            case .yaml: YAMLLexer.lex(units, into: &sink)
+            case .toml: TOMLLexer.lex(units, into: &sink)
+            case .html: MarkupLexer.lex(units, html: true, into: &sink)
+            case .xml: MarkupLexer.lex(units, html: false, into: &sink)
+            case .css: CSSLexer.lex(units, lineComments: cssLineComments, into: &sink)
+            case .sql: SQLLexer.lex(units, into: &sink)
+            case .markdown: MarkdownLexer.lex(units, into: &sink)
+            case .diff: DiffLexer.lex(units, into: &sink)
             }
             return sink.tokens
         }

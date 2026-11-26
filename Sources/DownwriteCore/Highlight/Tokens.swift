@@ -98,4 +98,10 @@ public enum CodeLanguage: String, CaseIterable, Sendable {
         for i in units.indices where units[i] >= 0x41 && units[i] <= 0x5A { units[i] += 0x20 }
         return String(decoding: units, as: UTF16.self)
     }
+
+    static func asciiUppercased(_ s: String) -> String {
+        var units = Array(s.utf16)
+        for i in units.indices where units[i] >= 0x61 && units[i] <= 0x7A { units[i] -= 0x20 }
+        return String(decoding: units, as: UTF16.self)
+    }
 }
