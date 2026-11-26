@@ -53,7 +53,7 @@ public enum DocumentHTML {
         // Smart punctuation off: the text is shown as typed (the editor's own parse turns it on because only ranges are used there).
         // Through `TableTails`, as the editor's analysis is: a table ends at its last row, and the renderer reads the text that was parsed.
         let parsed = TableTails.parse(markdown, options: [.disableSmartOpts])
-        let renderer = DocumentRenderer(headingIDs: ids, source: SourceText(parsed.text))
+        let renderer = DocumentRenderer(headingIDs: ids, source: SourceText(parsed.text), ledger: FootnoteLedger(footnotes))
         renderer.render(parsed.document)
         renderer.renderNotes(footnotes)
 

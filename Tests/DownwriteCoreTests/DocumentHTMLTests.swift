@@ -770,6 +770,18 @@ final class DocumentHTMLTests: XCTestCase {
         XCTAssertEqual(body("A[^1](https://x.com)\n"), "<p>A<a href=\"https://x.com\">^1</a></p>\n", "a link, as cmark reads it")
     }
 
+    /// Review finding 2: a character reference decodes to the sentinel's characters in cmark's text, so a sentinel is only taken when
+    /// the parsed text holds it literally (the document's own are U+FFFD) and the table expects it, once.
+    func testCharacterReferencesCannotForgeAReference() {
+        let html = body("A[^1] [&#xE003;1-1&#xE004;] [&#xe003;9-9&#xE004;] [&#57347;1-2&#57348;] `[&#xE003;1-1&#xE004;]`\n\n> [!NOTE] t[&#xE003;1-1&#xE004;] [^1]\n> b\n\n[^1]: n [&#xE003;1-1&#xE004;]\n")
+        XCTAssertEqual(html.components(separatedBy: "class=\"footnote-ref\"").count - 1, 2, html)
+        XCTAssertEqual(html.components(separatedBy: "id=\"fnref-1\"").count - 1, 1, html)
+        XCTAssertEqual(html.components(separatedBy: "id=\"fnref-1-2\"").count - 1, 1, html)
+        XCTAssertFalse(html.contains("fn-9"), html)
+        XCTAssertTrue(html.contains("<code>[&amp;#xE003;1-1&amp;#xE004;]</code>"), html)
+        XCTAssertFalse(html.unicodeScalars.contains { (0xE000...0xE004).contains($0.value) }, html.debugDescription)
+    }
+
     func testTheFootnoteMarkupSurvivesTheSanitiserAndNothingLeaks() {
         let html = body("A[^1] \u{E003}1-1\u{E004} [\u{E003}9-9\u{E004}]\n\n[^1]: n \u{E000}\u{E002}\n")
         XCTAssertEqual(HTMLSanitizer.sanitize(html, allowImageSource: { _ in true }), html, "the sanitiser changes nothing")
