@@ -137,3 +137,25 @@ const r = /never closed
 ~~~ tokens
 keyword   "const"
 string    "`open ${a\nconst r = /never closed"
+
+### a regex literal after an arrow
+~~~ code
+const ok = xs.filter(x => /^\d+$/.test(x)); const half = n => n / 2;
+~~~ tokens
+keyword   "const"
+function  "filter"
+string    "/^\\d+$/"
+function  "test"
+keyword   "const"
+number    "2"
+
+### constant case is not a type
+~~~ code
+const MAX_RETRIES = 3, URL = new URL(BASE_URL); if (code === HTTP_OK) {}
+~~~ tokens
+keyword   "const"
+number    "3"
+type      "URL"
+keyword   "new"
+type      "URL"
+keyword   "if"

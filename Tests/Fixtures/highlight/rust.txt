@@ -142,3 +142,20 @@ closed "
 ~~~ tokens
 keyword   "let"
 string    "r#\"never\nclosed \""
+
+### constant case is not a type
+~~~ code
+const MAX_SIZE: usize = 10; static HTTP_OK: u16 = 200; let s: HashMap<K, V> = HashMap::new();
+~~~ tokens
+keyword   "const"
+type      "usize"
+number    "10"
+keyword   "static"
+type      "u16"
+number    "200"
+keyword   "let"
+type      "HashMap"
+type      "K"
+type      "V"
+type      "HashMap"
+function  "new"

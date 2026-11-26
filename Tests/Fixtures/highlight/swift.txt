@@ -224,3 +224,15 @@ let b = 2
 keyword   "let"
 number    "1"
 comment   "/* not closed\nlet b = 2"
+
+### constant case is not a type
+~~~ code
+#if DEBUG
+let LOG_LEVEL_2 = URL(string: API_ROOT)
+#endif
+~~~ tokens
+meta      "#if"
+type      "DEBUG"
+keyword   "let"
+type      "URL"
+meta      "#endif"

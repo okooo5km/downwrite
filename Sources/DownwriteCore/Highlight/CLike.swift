@@ -178,7 +178,8 @@ struct CLikeLexer {
             }
             // Punctuation and operators: plain.
             s.i += 1
-            if spec.regexLiterals { last = Self.regexMayFollow(u) ? .regexAllowed : .value }
+            // `=>` ends with `>`, but a value starts after an arrow too (`x => /re/.test(x)`).
+            if spec.regexLiterals { last = Self.regexMayFollow(u) || (u == U.gt && s.before(start) == U.equals) ? .regexAllowed : .value }
             if u != U.dot { pending = nil }
         }
     }
@@ -646,7 +647,11 @@ struct CLikeLexer {
         var j = s.i
         while j < units.count, U.isBlank(units[j]) { j += 1 }
         let isCall = j < units.count && units[j] == U.lparen
-        if spec.capitalisedIsType, U.isUpper(units[start]), !(isCall && spec.callBeatsCapital) { sink.add(range, .type); return }
+        // Constant case (`MAX_VALUE`, `HTTP_OK`) is a constant's name by convention, not a type's; `URL` still is a type.
+        if spec.capitalisedIsType, U.isUpper(units[start]), !s.isConstantCase(range), !(isCall && spec.callBeatsCapital) {
+            sink.add(range, .type)
+            return
+        }
         if isCall { sink.add(range, .function) }
     }
 

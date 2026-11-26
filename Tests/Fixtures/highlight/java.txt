@@ -96,3 +96,15 @@ String s = """
 ~~~ tokens
 type      "String"
 string    "\"\"\"\n  open"
+
+### constant case is not a type
+~~~ code
+static final int MAX_VALUE = Integer.MAX_VALUE; UUID id = UUID.randomUUID();
+~~~ tokens
+keyword   "static"
+keyword   "final"
+type      "int"
+type      "Integer"
+type      "UUID"
+type      "UUID"
+function  "randomUUID"

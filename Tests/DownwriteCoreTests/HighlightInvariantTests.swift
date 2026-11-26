@@ -241,7 +241,7 @@ final class HighlightInvariantTests: XCTestCase {
         return now() - start
     }
 
-    private func medianCPU(_ code: String, _ target: Target, runs: Int = 5) -> Double {
+    private func medianCPU(_ code: String, _ target: Target, runs: Int) -> Double {
         var times: [Double] = []
         for _ in 0..<runs {
             times.append(cpuSeconds { _ = target.tokens(code) })
@@ -249,27 +249,36 @@ final class HighlightInvariantTests: XCTestCase {
         return times.sorted()[runs / 2]
     }
 
-    /// R5: four times the input costs at most eight times the CPU time. Too small a time cannot be divided meaningfully,
-    /// so the smaller input's time counts as at least `floor`; a quadratic lexer is far over the bound anyway.
+    /// The scaling test's sizes. Small enough that 24 targets and every hostile input cost about 20 s of CPU in a debug
+    /// build, large enough that a quadratic lexer's small run is far above `scalingFloor` (M1 takes about 0.1 s at 10,000
+    /// units), so its ratio stays near 16 (see the Deviations of the plan for the mutations run against these sizes).
+    static let scalingSizes = (small: 10_000, big: 40_000)
+    static let scalingRuns = 3
+    /// Too small a time cannot be divided meaningfully, so the smaller input's time counts as at least this much.
+    static let scalingFloor = 0.002
+
+    /// R5: four times the input costs at most eight times the CPU time; a quadratic lexer is far over the bound.
     func testFourTimesTheInputCostsAtMostEightTimes() {
-        let floor = 0.002
+        let (smallSize, bigSize) = Self.scalingSizes
         var worst = (ratio: 0.0, what: "")
-        let hostile = zip(Self.hostileInputs(length: 25_000), Self.hostileInputs(length: 100_000)).map { ($0.name, $0.code, $1.code) }
+        var total = 0.0
+        let hostile = zip(Self.hostileInputs(length: smallSize), Self.hostileInputs(length: bigSize)).map { ($0.name, $0.code, $1.code) }
         for target in Self.targets {
-            let language = target
             let code = seedCode(target.language) + "\n"
-            let inputs = [("fixture", Self.hostile(code, length: 20_000), Self.hostile(code, length: 80_000))] + hostile
+            let inputs = [("fixture", Self.hostile(code, length: smallSize), Self.hostile(code, length: bigSize))] + hostile
             for (what, small, big) in inputs {
-                let a = medianCPU(small, target), b = medianCPU(big, target)
-                let ratio = b / max(a, floor)
-                if ratio > worst.ratio { worst = (ratio, "\(language) \(what): \(a) s → \(b) s") }
-                XCTAssertLessThanOrEqual(ratio, 8, "\(language) \(what): \(a) s for the small input, \(b) s for 4×")
+                let a = medianCPU(small, target, runs: Self.scalingRuns), b = medianCPU(big, target, runs: Self.scalingRuns)
+                total += Double(Self.scalingRuns) * (a + b)
+                let ratio = b / max(a, Self.scalingFloor)
+                if ratio > worst.ratio { worst = (ratio, "\(target) \(what): \(a) s → \(b) s") }
+                XCTAssertLessThanOrEqual(ratio, 8, "\(target) \(what): \(a) s for the small input, \(b) s for 4×")
                 if ProcessInfo.processInfo.environment["CI"] == nil {
-                    XCTAssertLessThan(b, 1, "on a developer machine, \(language) \(what) lexes 100,000 units in under a second")
+                    XCTAssertLessThan(b, 0.5, "on a developer machine, \(target) \(what) lexes \(bigSize) units in under half a second")
                 }
             }
         }
-        print("TIMING: highlight scaling worst ratio \(String(format: "%.2f", worst.ratio)) (\(worst.what))")
+        print("TIMING: highlight scaling worst ratio \(String(format: "%.2f", worst.ratio)) (\(worst.what)); "
+              + "about \(String(format: "%.1f", total)) s of lexing")
     }
 }
 
