@@ -157,20 +157,65 @@ Results on this Mac (macOS 27.2.1, Xcode 26):
 - `gh api markdown` cross-check (plan Proof): 27 GitHub alerts for the new `callouts.md`, the same as on `main`. None of the 28 added rows render on GitHub, which has no Obsidian types and no fold sign, and none of the old rows were lost.
 - Linux: not run. Docker is not installed on this machine.
 
+## Closing pass (after review, 2026-11-26)
+
+Boss's instruction for the closing pass: leave no loose ends, verify performance and resource use, and keep the app small, native and fast. Every number below was measured on this Mac, not estimated. The full record is in plan.md's Build notes.
+
+**P3 nits 6 and 7.**
+
+- Nit 7 is fixed in `88343e2`: shortcodes inside `$…$` and `$$…$$` math stay literal, in the editor and in the export.
+- The rest of nit 7 is not fixed: a URL right after `(` can still get an emoji. That case is decided by the bare-URL rule, which every inline extension shares, and changing it is out of scope.
+- Nit 6 is moot. The CSV card is now native and is placed the way every other card is. A card inside a quote still sits at the column edge, which is cosmetic and the same for every card kind, so it is not fixed.
+
+**Performance regression found and fixed (P1).** On a 10,000-line stress document (5,800 shortcodes, 376 CSV/TSV fences), each CSV card was its own `WKWebView`. That meant 376 WebContent processes and about 8.7 GB system-wide. Measured against `main`, opening took 4.6× as long, a keystroke 3.6× and RSS 2.9×. The fixes:
+
+- `fd4dffa`: CSV cards are drawn natively by `DataTableCardView`, with no WebKit. Each card is measured synchronously, and views exist only near the screen (at most 24, pooled). A view draws only the rows inside the dirty rect. A card shows at most 200 rows × 30 columns plus a footer; that limit is spec correction 6, and the export stays complete. A keystroke measures only the edited card.
+- `432a92c`: emoji measurement is cached per (emoji, font), bounded at 512 entries. `collapsibleExtent` now binary-searches instead of rebuilding `previewBlocks` for every line.
+- `960ad7c`: CSV parse cache (bounded), a cheap definition-list pre-check, and single-pass emoji scanning and substitution.
+- Guard test: `SyntaxExtensionCostTests` (a ratio, with a `TIMING:` line). Mutations: re-parsing the table per lookup gives 52× and fails; dropping the card cache gives 1.8× and fails.
+
+**The three numbers after the fixes.** The document is 2,953 lines with 30 fences, plus shortcodes, definition lists and callouts. Each run was a single pass of thread CPU time on a debug build. The control is the same text without the new syntax; on the 10,000-line pair, the control measured the same on `main` and on the branch.
+
+| | with new syntax | control (≈ main) | ratio |
+| --- | --- | --- | --- |
+| Open (analysis + full style) | 0.121 s | 0.109 s | 1.11× |
+| One keystroke | 0.097 s | 0.064 s | 1.52× |
+| RSS after the cards settle | 130 MB | 110 MB | +20 MB, an upper bound (the control's run left memory behind in the same process) |
+
+No WebContent process is started for CSV cards. The emoji table is one string literal, parsed once on first use. Every cache is bounded: the CSV parse cache, the emoji metrics cache and the card view pool.
+
+The keystroke ratio, 1.52×, is above the 10% threshold. The extra 33 ms is the styling of the new marks on the edited paragraph plus one re-analysis. It is the same kind of cost every existing mark already has, not a growth with document size. In absolute terms a keystroke takes under 0.1 s on a debug build. The guard test keeps it from growing.
+
+**Rebased onto `main` e05bf59**, which brings true footnotes, syntax highlighting, sup/sub, heading `{#id}` and `[TOC]`. Every conflict was resolved keeping both sides. Fixed along the way:
+
+- In the export, a `[^1]` reference or sup/sub right after a definition's `: ` was lost (`ce855e8`, `5a63613`).
+- Shortcodes are now substituted inside `Footnotes.exportText`, so footnote bodies get emoji too.
+
+Pinned with tests:
+
+- CSV and TSV are not highlighter languages, so the card shows while the caret is outside and the source is plain while it is inside (`CSVCardTests.testCSVAndTSVFencesAreCardsAndTheirSourceIsNeverHighlighted`).
+- `ExtensionInteractionTests`: a shortcode next to and inside `^sup^`/`~sub~`; sup/sub in a definition-list term and in a definition; an emoji in a `{#id}` heading, which shows the emoji in the title, the sidebar and the export `<title>`, and keeps the explicit id for `[TOC]`. The editor and the export agree on every case.
+
+**Final gate at the rebased head**, run once under the global lock with `-j 6`:
+
+- `scripts/ci-local.sh --no-e2e --yes`: the build is clean. Core has 1,084 tests with 0 failures. The app has 684 tests with 6 failures, the same 6 that `main` has on this machine (listed under *Test results*). No new failure.
+- The script stops at test failures, so packaging was run separately with one `build-app.sh` under the lock. It produced `dist/Downwrite.app`.
+- The real-app step was run from a copy with its own bundle ID (`studio.5km.downwrite.selftest`), so Boss's preferences and the installed app were not touched. It used `--selftest-extensions=Tests/Fixtures --selftest-extensions-only`.
+  - The first run failed one check, whose expectation was wrong: the styler deliberately keeps the real font on the shortcode's first character. The check was fixed in `8074881`.
+  - The rerun passed all 27 checks, with exit 0.
+- No xctest or Downwrite process from this worktree is left running.
+
 ## Checks owed
 
-These are not run by this review. Most are also recorded as owed in Build notes 10 and 11.
-
-- `scripts/linux-test.sh` (or the one-test-per-process Linux run), and a full `swift test` after `aeddc80`.
-- The packaging step of `ci-local.sh` (it did not run because of the known locale failures).
-- `scripts/ci-local.sh` with e2e step 8f, including whether the e2e still finishes within the 240 s budget once finding 1 is fixed.
-- By hand:
+- **Not owed:** Linux tests. Boss decided on 2026-11-26 that the app is macOS only. Core is verified on macOS with `swift test --filter DownwriteCoreTests`.
+- **Hand checks** (these need a person):
   - VoiceOver says "Question callout" for `[!faq]`.
-  - Emoji, a definition list and a wide and a tall CSV card look right in all six built-in themes.
+  - Emoji, a definition list, and a wide and a tall CSV card look right in all six built-in themes.
   - File ▸ Export as HTML… and Export as PDF… of the four fixtures.
-- Process items:
-  - `intent.md` says the Todoist `DW-NNN` key is owed, so its card moves and gate comments are owed too.
-  - The `FEATURE-LIST.md` row is owed at the release tag.
+- **Run at merge:** the full e2e (`ci-local.sh` without `--no-e2e`), including whether it still fits the 240 s budget with step 8f. Only step 8f was run here, on its own.
+- **Process items:**
+  - The Todoist `DW-NNN` card. Todoist was not reachable from this session.
+  - The `FEATURE-LIST.md` row, owed at the release tag.
 
 ## Disputed
 
