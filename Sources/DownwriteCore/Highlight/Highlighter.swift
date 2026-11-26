@@ -33,8 +33,10 @@ public enum Highlighter {
             case .kotlin: CLikeLexer.lex(units, .kotlin, into: &sink)
             case .go: CLikeLexer.lex(units, .go, into: &sink)
             case .rust: CLikeLexer.lex(units, .rust, into: &sink)
-            case .javascript, .typescript, .php,
-                 .python, .ruby, .shell, .json, .yaml, .toml, .html, .xml, .css, .sql, .markdown, .diff:
+            case .javascript: CLikeLexer.lex(units, .javascript, into: &sink)
+            case .typescript: CLikeLexer.lex(units, .typescript, into: &sink)
+            case .php: CLikeLexer.lex(units, .php, into: &sink)
+            case .python, .ruby, .shell, .json, .yaml, .toml, .html, .xml, .css, .sql, .markdown, .diff:
                 _ = cssLineComments
             }
             return sink.tokens

@@ -6,7 +6,8 @@ import Foundation
 /// A class, not a struct: the lexer reads a dozen of these switches per unit, and a debug build copied a struct with all its
 /// sets on every read. Specs are built once (`Languages.swift`) and never changed afterwards.
 final class CLikeSpec: @unchecked Sendable {
-    enum Interpolation { case none, swift, dollarBrace }
+    /// What opens an interpolation inside a string: Swift `\(…)`, Kotlin and JavaScript templates `${…}`, PHP `{$…}` and `${…}`.
+    enum Interpolation { case none, swift, dollarBrace, php }
     enum SingleQuote { case none, character, string(multiline: Bool) }
     enum Backtick { case none, rawString, template, identifier, string }
     enum Declares { case function, type }
@@ -17,6 +18,8 @@ final class CLikeSpec: @unchecked Sendable {
     /// Keywords that stay keywords after a `.` (`x.await` in Rust, `.self` and `.init` in Swift); every other word after a
     /// single `.` is a member name and is never a keyword or constant.
     var memberKeywords: Set<String> = []
+    /// PHP: a word after `->` is a member too (`$q->list()`).
+    var arrowMembers = false
     /// PHP: words are looked up lower-cased (the sets hold lower-case words).
     var caseInsensitiveWords = false
     /// Words that name the next identifier: `func foo` makes `foo` a function, `struct foo` makes it a type.
@@ -71,7 +74,7 @@ final class CLikeSpec: @unchecked Sendable {
     /// A spec that starts as a copy of `other` (C++ and Objective-C start from C).
     init(copying other: CLikeSpec) {
         keywords = other.keywords; types = other.types; constants = other.constants
-        memberKeywords = other.memberKeywords; caseInsensitiveWords = other.caseInsensitiveWords; declarers = other.declarers
+        memberKeywords = other.memberKeywords; arrowMembers = other.arrowMembers; caseInsensitiveWords = other.caseInsensitiveWords; declarers = other.declarers
         nestedBlockComments = other.nestedBlockComments; hashLineComments = other.hashLineComments
         doubleQuoteMultiline = other.doubleQuoteMultiline; interpolation = other.interpolation
         singleQuote = other.singleQuote; backtick = other.backtick; tripleQuotes = other.tripleQuotes
@@ -294,7 +297,12 @@ struct CLikeLexer {
                 s.i = min(s.i + 2, s.end)
                 continue
             }
-            if interpolation == .dollarBrace, u == U.dollar, s.peek(1) == U.lbrace {
+            if interpolation == .dollarBrace || interpolation == .php, u == U.dollar, s.peek(1) == U.lbrace {
+                s.i += 2
+                skipInterpolation(open: U.lbrace, close: U.rbrace, multiline: multiline, style: interpolation)
+                continue
+            }
+            if interpolation == .php, u == U.lbrace, s.peek(1) == U.dollar {
                 s.i += 2
                 skipInterpolation(open: U.lbrace, close: U.rbrace, multiline: multiline, style: interpolation)
                 continue
@@ -318,7 +326,7 @@ struct CLikeLexer {
                 if depth == 0 { return }
                 continue
             }
-            if u == U.dquote || (style == .dollarBrace && (u == U.squote || (u == U.backtick && spec.backtick == .template))) {
+            if u == U.dquote || (style != .swift && (u == U.squote || (u == U.backtick && spec.backtick == .template))) {
                 s.i += 1
                 quoted(u, escapes: true, multiline: u == U.backtick || multiline, interpolation: .none)
                 continue
@@ -612,17 +620,17 @@ struct CLikeLexer {
             return
         }
 
-        let isMember = start > 0 && units[start - 1] == U.dot && !(start > 1 && units[start - 2] == U.dot)
+        let isMember = (start > 0 && units[start - 1] == U.dot && !(start > 1 && units[start - 2] == U.dot))
+            || (spec.arrowMembers && start > 1 && units[start - 1] == U.gt && units[start - 2] == U.minus)
         let word = s.word(range, lowercased: spec.caseInsensitiveWords)
         last = .value
-        if let w = word, spec.keywords.contains(w), !isMember || spec.memberKeywords.contains(w) {
+        // After `function`, `fun`, `fn` or `func` the next word is the function's name even when it is also a keyword
+        // (PHP `function list()`); after a type declarer a keyword keeps it waiting (`enum class Color`).
+        let isKeyword = word.map { spec.keywords.contains($0) && (!isMember || spec.memberKeywords.contains($0)) } ?? false
+        if let w = word, isKeyword, !(pending == .function && spec.isDeclarer(w) == nil) {
             sink.add(range, .keyword)
             if spec.regexLiterals, w == "return" { last = .regexAllowed }
-            if let d = spec.isDeclarer(w) {
-                pending = d
-            } else if pending == .function {
-                pending = nil
-            }
+            if let d = spec.isDeclarer(w) { pending = d }
             return
         }
         if let d = pending {

@@ -1,0 +1,116 @@
+PHP fixtures: see HighlightFixtureTests for the format.
+
+### outside the PHP tags nothing is lexed
+~~~ code
+<h1>if "x" // not code</h1>
+<?php echo "hi"; ?>
+<p>function()</p>
+<?= $title ?>
+~~~ tokens
+meta      "<?php"
+keyword   "echo"
+string    "\"hi\""
+meta      "?>"
+meta      "<?="
+meta      "?>"
+
+### a snippet without any opening tag is all PHP
+~~~ code
+$x = strlen("abc"); // count
+~~~ tokens
+function  "strlen"
+string    "\"abc\""
+comment   "// count"
+
+### the three comment forms, and a line comment ends at the closing tag
+~~~ code
+<?php # hash
+// slashes ?> plain text
+<?php /* block ?> still comment */
+~~~ tokens
+meta      "<?php"
+comment   "# hash"
+comment   "// slashes "
+meta      "?>"
+meta      "<?php"
+comment   "/* block ?> still comment */"
+
+### attributes are not comments
+~~~ code
+#[Route('/home', methods: ['GET'])]
+function home(): Response {}
+~~~ tokens
+meta      "#[Route('/home', methods: ['GET'])]"
+keyword   "function"
+function  "home"
+type      "Response"
+
+### strings span lines and keep their interpolations
+~~~ code
+$s = "Hello {$user["name"]}
+and ${count} more"; $t = 'it\'s';
+~~~ tokens
+string    "\"Hello {$user[\"name\"]}\nand ${count} more\""
+string    "'it\\'s'"
+
+### heredoc and nowdoc
+~~~ code
+$a = <<<EOT
+  Name: $name
+  EOTX is not the end
+  EOT;
+$b = <<<'RAW'
+raw $text
+RAW;
+~~~ tokens
+string    "<<<EOT\n  Name: $name\n  EOTX is not the end\n  EOT"
+string    "<<<'RAW'\nraw $text\nRAW"
+
+### keywords and constants in any case
+~~~ code
+IF ($a === TRUE) { Return NULL; } elseif ($b) { echo __LINE__; }
+~~~ tokens
+keyword   "IF"
+constant  "TRUE"
+keyword   "Return"
+constant  "NULL"
+keyword   "elseif"
+keyword   "echo"
+constant  "__LINE__"
+
+### classes, members and arrow functions
+~~~ code
+final class Repo extends Base { public function list(): array { return array_map(fn($r) => $r->list(), $this->rows); } }
+~~~ tokens
+keyword   "final"
+keyword   "class"
+type      "Repo"
+keyword   "extends"
+type      "Base"
+keyword   "public"
+keyword   "function"
+function  "list"
+type      "array"
+keyword   "return"
+function  "array_map"
+keyword   "fn"
+function  "list"
+
+### numbers
+~~~ code
+$n = 0x1A + 0b11 + 0o17 + 1_000 + 1.5e3;
+~~~ tokens
+number    "0x1A"
+number    "0b11"
+number    "0o17"
+number    "1_000"
+number    "1.5e3"
+
+### half-typed string runs to the end
+~~~ code
+<?php
+$msg = 'unfinished
+echo $msg;
+~~~ tokens
+meta      "<?php"
+string    "'unfinished\necho $msg;"

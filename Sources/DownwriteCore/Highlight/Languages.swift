@@ -185,4 +185,68 @@ extension CLikeSpec {
         s.dollarIdentifiers = true
         return s
     }()
+
+    // MARK: JavaScript, TypeScript, PHP
+
+    private static let jsKeywords = words("""
+    break case catch class const continue debugger default delete do else export extends finally for function if import
+    in instanceof new return super switch this throw try typeof var void while with yield let static implements
+    interface package private protected public enum await async of from as
+    """)
+
+    static let javascript: CLikeSpec = {
+        let s = CLikeSpec()
+        s.keywords = jsKeywords
+        s.constants = words("true false null undefined NaN Infinity")
+        s.declarers = ["function": .function, "class": .type]
+        s.singleQuote = .string(multiline: false)
+        s.backtick = .template
+        s.attributes = true
+        s.regexLiterals = true
+        s.hashbang = true
+        s.capitalisedIsType = true
+        s.dollarIdentifiers = true
+        return s
+    }()
+
+    static let typescript: CLikeSpec = {
+        let s = CLikeSpec(copying: javascript)
+        s.keywords = jsKeywords.union(words("""
+        abstract asserts declare infer is keyof module namespace override readonly satisfies type unique accessor
+        """))
+        s.types = words("any bigint boolean never number object string symbol unknown")
+        s.declarers = ["function": .function, "class": .type, "interface": .type, "type": .type, "enum": .type]
+        return s
+    }()
+
+    static let php: CLikeSpec = {
+        let s = CLikeSpec()
+        s.keywords = words("""
+        __halt_compiler abstract and as break callable case catch class clone const continue declare default do echo
+        else elseif empty enddeclare endfor endforeach endif endswitch endwhile enum eval exit extends final finally fn
+        for foreach function global goto if implements include include_once instanceof insteadof interface isset list
+        match namespace new or print private protected public readonly require require_once return static switch throw
+        trait try unset use var while xor yield self parent die
+        """)
+        s.types = words("array bool float int iterable mixed never object string void")
+        s.constants = words("""
+        true false null __class__ __dir__ __file__ __function__ __line__ __method__ __namespace__ __trait__
+        __property__
+        """)
+        s.caseInsensitiveWords = true
+        s.declarers = ["function": .function, "fn": .function, "class": .type, "interface": .type, "trait": .type,
+                       "enum": .type]
+        s.hashLineComments = true
+        s.hashBracketAttributes = true
+        s.doubleQuoteMultiline = true
+        s.interpolation = .php
+        s.arrowMembers = true
+        s.singleQuote = .string(multiline: true)
+        s.backtick = .string
+        s.capitalisedIsType = true
+        s.dollarIdentifiers = true
+        s.phpMode = true
+        s.phpHeredocs = true
+        return s
+    }()
 }
