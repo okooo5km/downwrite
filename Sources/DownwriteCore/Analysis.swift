@@ -265,6 +265,8 @@ public struct LineStyle: Equatable, Sendable {
     public var listPrefixLength = 0
     public var listDepth = 0
     public var isListStart = false
+    /// The line's part in a definition list (a term or a definition), `.none` elsewhere.
+    public var definition: DefinitionRole = .none
 
     public var contentRange: NSRange { NSRange(location: range.location, length: contentEnd - range.location) }
 }
@@ -302,6 +304,8 @@ public struct MarkdownAnalysis: Sendable {
     public internal(set) var tocBlocks: [TOCBlock] = []
     /// `:shortcode:` emoji in document order (ascending location; ranges never overlap). Each has a marker with the same range.
     public internal(set) var emoji: [EmojiSpan] = []
+    /// Paragraphs that are definition lists, in document order.
+    public internal(set) var definitionLists: [DefinitionListInfo] = []
 
     /// Mermaid diagrams, standalone images and HTML blocks in document order.
     public var previewBlocks: [PreviewBlock] {

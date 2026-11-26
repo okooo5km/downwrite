@@ -44,6 +44,7 @@ public enum PrintStyle {
             "ul,ol{padding-left:1.6em}li{margin:.15em 0}li>ul,li>ol{margin-bottom:0}",
             // A `[TOC]` placeholder: a plain nested list of links, indented per level.
             "nav.toc{margin:0 0 .8em}nav.toc ul{list-style:none;padding-left:0;margin:0}nav.toc ul ul{padding-left:1.4em}nav.toc a[href]{text-decoration:none}",
+            "dt{font-weight:700}dd{margin:0 0 .3em 1.6em}",
             "summary{font-weight:600}",
             "a[href]{color:\(p.link.css);text-decoration:underline}",
             "mark{background:\(p.highlightBackground.css);color:inherit;border-radius:3px;padding:0 .1em}",

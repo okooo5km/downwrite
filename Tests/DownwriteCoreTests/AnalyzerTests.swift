@@ -654,6 +654,16 @@ final class AnalyzerTests: XCTestCase {
                 XCTAssertTrue(a.markers.contains { $0.range == e.range }, "each emoji has its marker: \(s)")
                 previousEmojiEnd = NSMaxRange(e.range)
             }
+            for dl in a.definitionLists {
+                XCTAssertFalse(dl.terms.isEmpty || dl.definitions.isEmpty, s)
+                XCTAssertEqual(dl.markers.count, dl.definitions.count, s)
+                for r in dl.terms + dl.definitions { XCTAssertTrue(a.lines.indices.contains(r.lowerBound) && a.lines.indices.contains(r.upperBound), s) }
+                for (m, d) in zip(dl.markers, dl.definitions) {
+                    let line = a.lines[d.lowerBound]
+                    XCTAssertTrue(m.location >= line.range.location && NSMaxRange(m) <= line.contentEnd, "a marker lies on its definition's first line: \(s)")
+                    XCTAssertTrue(a.markers.contains { $0.range == m }, s)
+                }
+            }
             var previousCalloutEnd = -1
             for (i, c) in a.callouts.enumerated() {
                 XCTAssertGreaterThan(c.range.location, previousCalloutEnd, "callouts are in order and do not overlap: \(s)")

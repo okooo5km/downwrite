@@ -178,19 +178,69 @@ final class DocumentRenderer {
     /// block is raw HTML, which may open a tag that closes several blocks later.
     private func blocks(of parent: Markup) { blocks(Array(parent.children)) }
 
+    /// One block, or a run of sibling paragraphs that are definition lists (D4: one `<dl>`, kept with a heading before it as a whole).
+    private enum Unit {
+        case node(Markup)
+        case definitions([(Paragraph, DefinitionListMatch)])
+    }
+
+    private func units(_ kids: [Markup]) -> [Unit] {
+        var out: [Unit] = []
+        var group: [(Paragraph, DefinitionListMatch)] = []
+        for kid in kids {
+            if let p = kid as? Paragraph, let m = DefinitionListSyntax.match(p, in: source) { group.append((p, m)); continue }
+            if !group.isEmpty { out.append(.definitions(group)); group = [] }
+            out.append(.node(kid))
+        }
+        if !group.isEmpty { out.append(.definitions(group)) }
+        return out
+    }
+
+    private func unit(_ u: Unit) {
+        switch u {
+        case .node(let n): block(n)
+        case .definitions(let group): definitionList(group)
+        }
+    }
+
     private func blocks(_ kids: [Markup]) {
+        let us = units(kids)
+        func isHeading(_ u: Unit) -> Bool { if case .node(let n) = u { return n is Heading }; return false }
+        func mayJoin(_ u: Unit) -> Bool { if case .node(let n) = u { return Self.mayJoinAHeading(n) }; return true }
         var i = 0
-        while i < kids.count {
-            guard kids[i] is Heading else { block(kids[i]); i += 1; continue }
+        while i < us.count {
+            guard isHeading(us[i]) else { unit(us[i]); i += 1; continue }
             var j = i
-            while j < kids.count, kids[j] is Heading { j += 1 }
-            let end = (j < kids.count && Self.mayJoinAHeading(kids[j])) ? j + 1 : j
+            while j < us.count, isHeading(us[j]) { j += 1 }
+            let end = (j < us.count && mayJoin(us[j])) ? j + 1 : j
             let wrap = end - i > 1
             if wrap { html += "<div class=\"keep\">\n" }
-            for k in i..<end { block(kids[k]) }
+            for k in i..<end { unit(us[k]) }
             if wrap { html += "</div>\n"; endBlock() }
             i = end
         }
+    }
+
+    /// A `<dl>` from definition-list paragraphs (decided by `DefinitionListSyntax`, the editor's own rule): a `<dt>` per term and a `<dd>`
+    /// per definition, with the inline content a paragraph would get; a definition's first text loses its `:` and the whitespace after it.
+    private func definitionList(_ group: [(Paragraph, DefinitionListMatch)]) {
+        html += "<dl>\n"
+        for (paragraph, match) in group {
+            let kids = Array(paragraph.inlineChildren)
+            for item in match.items {
+                var part = Array(kids[item.children])
+                if !item.isTerm, let marker = part.first as? Text {
+                    let rest = String(marker.string.dropFirst().drop(while: { $0 == " " || $0 == "\t" }))
+                    part.removeFirst()
+                    if !rest.isEmpty { part.insert(Text(rest), at: 0) }
+                }
+                let tag = item.isTerm ? "dt" : "dd"
+                html += "<\(tag)>" + inlines(of: Paragraph(part)) + "</\(tag)>\n"
+                endBlock()
+            }
+        }
+        html += "</dl>\n"
+        endBlock()
     }
 
     /// Whether a block can be wrapped together with the heading before it: anything but raw HTML that is not self-contained (a `<details>`
@@ -233,8 +283,12 @@ final class DocumentRenderer {
                 if !tocHTML.isEmpty { html += tocHTML; endBlock() }
                 return
             }
-            html += "<p>" + inlines(of: p) + "</p>\n"
-            endBlock()
+            if let m = DefinitionListSyntax.match(p, in: source) {
+                definitionList([(p, m)])
+            } else {
+                html += "<p>" + inlines(of: p) + "</p>\n"
+                endBlock()
+            }
         case let q as BlockQuote:
             if allowsCallouts, let match = CalloutSyntax.match(q, in: source) {
                 callout(q, match)
@@ -354,16 +408,17 @@ final class DocumentRenderer {
         html += task == nil ? "<li>" : (task == .checked ? "<li class=\"task done\">" : "<li class=\"task\">")
         var rest = kids[...]
         if task != nil { html += "<span class=\"box\"></span>" }
-        if let first = kids.first as? Paragraph, tight || task != nil {
+        let firstIsList = (kids.first as? Paragraph).map { DefinitionListSyntax.match($0, in: source) != nil } ?? false
+        if let first = kids.first as? Paragraph, !firstIsList, tight || task != nil {
             // The item's own text, without a paragraph around it: a tight list, or the line a task box belongs to.
             html += (task != nil ? "<span class=\"t\">" : "") + inlines(of: first) + (task != nil ? "</span>" : "")
             rest = kids.dropFirst()
-        } else if !tight {
+        } else if !tight || firstIsList {
             html += "\n"
         }
-        for child in rest {
-            if tight || task != nil, !(child is Paragraph) { html += "\n" }
-            block(child)
+        for u in units(Array(rest)) {
+            if tight || task != nil, case .node(let child) = u, !(child is Paragraph) { html += "\n" }
+            unit(u)
         }
         html += "</li>\n"
         endBlock()

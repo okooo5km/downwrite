@@ -85,6 +85,7 @@ private struct Builder {
     var callouts: [CalloutInfo] = []
     var tocBlocks: [TOCBlock] = []
     var emoji: [EmojiSpan] = []
+    var definitionLists: [DefinitionListInfo] = []
     /// Top-level headings in document order, with every line each one occupies (`finish` turns them into fold regions).
     var foldHeadings: [(level: Int, lines: ClosedRange<Int>)] = []
     /// List items with content after their first paragraph: the header lines (the paragraph) and the item's last line.
@@ -353,6 +354,7 @@ private struct Builder {
             footnotes: footnotes, tocBlocks: tocBlocks
         )
         analysis.emoji = sortedEmoji
+        analysis.definitionLists = definitionLists
         return analysis
     }
 
@@ -668,6 +670,31 @@ private struct Builder {
             if ls.count == 1 { tocBlocks.append(TOCBlock(line: ls.lowerBound, range: lines[ls.lowerBound].contentRange)) }
         }
         inlineContent(of: p)
+        definitionList(p)
+    }
+
+    /// Records the paragraph as a definition list when `DefinitionListSyntax` says it is one: a role per line, and per definition a plain
+    /// marker (the `:` and its whitespace) that reveals with its line. Lines and offsets are read from the parsed text and mapped back.
+    private mutating func definitionList(_ p: Paragraph) {
+        guard !cellMode, let found = DefinitionListSyntax.match(p, in: parsedSrc) else { return }
+        func line(_ parsed: Int) -> Int { min(tails.map { $0.originalLine(ofParsed: parsed) } ?? parsed, src.lineCount - 1) }
+        var info = DefinitionListInfo(terms: [], definitions: [], markers: [])
+        for item in found.items {
+            let lines = line(item.lines.lowerBound)...max(line(item.lines.lowerBound), line(item.lines.upperBound))
+            for l in lines { self.lines[l].definition = item.isTerm ? .term : .definition }
+            if item.isTerm {
+                info.terms.append(lines)
+            } else {
+                info.definitions.append(lines)
+                if let m = item.marker {
+                    let start = original(m.location)
+                    let r = NSRange(location: start, length: original(NSMaxRange(m)) - start)
+                    info.markers.append(r)
+                    addMarker(r, reveal: lineReveal(lines.lowerBound))
+                }
+            }
+        }
+        definitionLists.append(info)
     }
 
     private mutating func blockQuote(_ q: BlockQuote, _ ctx: Context) {
