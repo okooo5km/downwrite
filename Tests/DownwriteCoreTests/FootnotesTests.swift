@@ -552,6 +552,49 @@ final class FootnotesTests: XCTestCase {
         XCTAssertGreaterThan(withNotes, 50, "the corpus exercises notes")
     }
 
+    /// The single-parse path (the first parse walked without the definitions' blocks) gives exactly what parsing again with the definitions
+    /// blank gives, over random documents built so that the fast path is often taken (notes and blocks set apart by blank lines) and often
+    /// refused (lists, indented code, lazy lines, interrupted paragraphs).
+    func testOneParseGivesWhatTheSecondParseGives() {
+        let pieces = ["A[^1] text", "[^1]: note", "[^2]: two *em*", "    continued [^1]", "lazy *x*", "# Head[^2]", "---", "===",
+                      "> quote [^1]", "- item[^2]", "1. one", "```", "code [^1]", "| a | b |", "| - | - |", "[^1]: dup", "B[^3] **bold**",
+                      "<div>", "    indented code", "[^3]:", "[^Ä]: umlaut", "C[^ä] `[^1]`", "[a]: https://u", "see [a] and [x][a]",
+                      "> [!NOTE] t[^2]", "==hi [^2]==", "Title", "***", "~~~"]
+        var rng = SplitMix(seed: 0x0E_9A_25E)
+        var fast = 0
+        for round in 0..<600 {
+            let count = 3 + Int(rng.next() % 14)
+            var doc = ""
+            for i in 0..<count {
+                if i > 0 { doc += rng.next() % 3 == 0 ? "\n" : "\n\n" }
+                doc += pieces[Int(rng.next() % UInt64(pieces.count))]
+            }
+            if rng.next() % 2 == 0 { doc += "\n" }
+            var a = MarkdownAnalyzer.analyze(doc), b = MarkdownAnalyzer.analyzeReparsingDefinitions(doc)
+            XCTAssertEqual(a.footnotes, b.footnotes, "round \(round): \(doc.debugDescription)")
+            // (The table holds a dictionary, whose dump order is not stable; everything else is compared through its dump.)
+            if !a.footnotes.allDefinitions.isEmpty { fast += 1 }
+            a.footnotes = .empty
+            b.footnotes = .empty
+            var one = "", two = ""
+            dump(a, to: &one)
+            dump(b, to: &two)
+            XCTAssertEqual(one, two, "round \(round): \(doc.debugDescription)")
+            if one != two { return }
+        }
+        XCTAssertGreaterThan(fast, 150, "the corpus has definitions")
+        // The usual document takes the single-parse path: it costs clearly less than parsing twice. (Prose ahead of the notes, as in a
+        // real document: the second parse costs as much as the text it reads, the notes' own analyses are paid on both paths.)
+        let prose = (0..<1500).map { "Paragraph \($0) with *emphasis*, `code` and a [link](https://x.y/\($0)).\n\n" }.joined()
+        let text = prose + noteDocument(200).notes
+        func best(_ f: () -> Void) -> Double { (0..<5).map { _ in cpuSeconds(f) }.min()! }
+        _ = MarkdownAnalyzer.analyze(text)
+        let single = best { _ = MarkdownAnalyzer.analyze(text) }, double = best { _ = MarkdownAnalyzer.analyzeReparsingDefinitions(text) }
+        print("TIMING: footnotes one parse \(String(format: "%.1f", single * 1000)) ms, two parses \(String(format: "%.1f", double * 1000)) ms "
+              + "(ratio \(String(format: "%.2f", single / double)))")
+        XCTAssertLessThan(single / double, 0.85, "a document whose notes are set apart by blank lines is parsed once")
+    }
+
     // MARK: Cost
 
     /// A 200-note document costs a small multiple of the same document with its definitions blanked (one more parse, and one parse of

@@ -13,6 +13,15 @@ public enum MarkdownAnalyzer {
         return b.finish()
     }
 
+    /// `analyze` that always parses a second time with the definitions blanked, never walking the first parse: the reference the
+    /// single-parse path is tested against (`FootnotesTests.testOneParseGivesWhatTheSecondParseGives`).
+    static func analyzeReparsingDefinitions(_ text: String) -> MarkdownAnalysis {
+        var b = Builder(text)
+        b.alwaysReparse = true
+        b.run()
+        return b.finish()
+    }
+
     /// Inline analysis of one table cell's source text, as if it were rendered inside a table: spans, markers (which
     /// hide and reveal like anywhere else) and links, all relative to `text`. Block syntax (`#`, `-`, `>`) is not
     /// interpreted, and a bare `|` cannot split the cell (it is masked before parsing; offsets are unchanged).
@@ -78,6 +87,8 @@ private struct Builder {
     var foldItems: [(header: ClosedRange<Int>, last: Int)] = []
     /// Analysing a single table cell: inline markers keep their real reveal ranges instead of staying visible.
     var cellMode = false
+    /// Tests only: never walk the first parse when the document has definitions (see `blocksOutsideDefinitions`).
+    var alwaysReparse = false
     /// Analysing the body of a footnote definition (see `analyzeDefinitions`): no front matter, no definitions of its own, nothing that
     /// only a top-level block of the document can be (callouts, grids, HTML cards, folds, contents entries).
     let subMode: Bool
@@ -127,21 +138,28 @@ private struct Builder {
             hasMasks = !candidates.isEmpty
         }
         var parsed = parse(units)
+        var walked: [Markup] = Array(parsed.document.children)
         // Footnote definitions are decided from the top-level blocks of the masked parse; their lines are then blanked and the text parsed
         // again, so the walk reads the document exactly as the export does (which leaves those lines blank). A definition that interrupts
-        // a paragraph cuts it, as in GFM.
+        // a paragraph cuts it, as in GFM. When blanking provably changes nothing but the definitions' own blocks, the first parse is
+        // walked without them instead (one parse instead of two: the usual document, notes set apart by blank lines).
         if !subMode, candidates.contains(where: \.isPlain) {
             definitions = Footnotes.definitions(in: src, candidates: candidates, blocks: topLevelBlocks(parsed.document))
             if !definitions.isEmpty {
                 isDefinitionLine = [Bool](repeating: false, count: src.lineCount)
                 for d in definitions { for l in d.firstLine...d.lastLine { isDefinitionLine[l] = true } }
-                for d in definitions {
-                    for l in d.firstLine...d.lastLine { for p in src.lineStarts[l]..<src.lineContentEnds[l] { units[p] = 32 } }
+                if !alwaysReparse, let kept = blocksOutsideDefinitions(walked) {
+                    walked = kept
+                } else {
+                    for d in definitions {
+                        for l in d.firstLine...d.lastLine { for p in src.lineStarts[l]..<src.lineContentEnds[l] { units[p] = 32 } }
+                    }
+                    parsed = parse(units)
+                    walked = Array(parsed.document.children)
                 }
-                parsed = parse(units)
             }
         }
-        for child in parsed.document.children { walk(child, Context()) }
+        for child in walked { walk(child, Context()) }
         guard !definitions.isEmpty else { return }
         analyzeDefinitions()
         resolveFootnotes()
@@ -155,6 +173,54 @@ private struct Builder {
         // cmark's columns count UTF-8 bytes of what it parsed: a mask (three bytes for one `[`) or a blanked line changes them.
         parsedSrc = parsed.inserted.isEmpty && !hasMasks && definitions.isEmpty ? src : SourceText(parsed.text)
         return parsed
+    }
+
+    /// The first parse's top-level blocks without the definitions' blocks, when parsing the text again with the definitions' lines blank
+    /// would give exactly these blocks; nil when it might not. That holds when every block lies wholly inside or wholly outside the
+    /// definitions (none interrupted a paragraph or took a lazy line), every run of definition lines has a blank line (or the document's
+    /// edge) on both sides, and the block before each run is one that a blank line ends and that nothing after blank lines can join (a
+    /// list item could take an indented line after them, two lists or two indented code blocks would merge, an HTML block can run on).
+    private func blocksOutsideDefinitions(_ children: [Markup]) -> [Markup]? {
+        func isBlank(_ l: Int) -> Bool { firstNonSpace(line: l) == src.lineContentEnds[l] }
+        for d in definitions {
+            if d.firstLine > 0, !isDefinitionLine[d.firstLine - 1], !isBlank(d.firstLine - 1) { return nil }
+            if d.lastLine + 1 < src.lineCount, !isDefinitionLine[d.lastLine + 1], !isBlank(d.lastLine + 1) { return nil }
+        }
+        var kept: [Markup] = []
+        var previous: Markup?
+        var inRun = false
+        for child in children {
+            guard let r = range(of: child) else { return nil }
+            let a = src.lineIndex(containing: r.location), b = max(a, src.lineIndex(containing: max(r.location, NSMaxRange(r) - 1)))
+            var inside = 0, content = 0
+            for l in a...b where !isBlank(l) {
+                content += 1
+                if isDefinitionLine[l] { inside += 1 }
+            }
+            if inside == 0 {
+                kept.append(child)
+                previous = child
+                inRun = false
+            } else if inside == content {
+                if !inRun, let p = previous {
+                    switch p {
+                    case is Paragraph, is Heading, is BlockQuote, is ThematicBreak, is Table: break
+                    case is CodeBlock:
+                        // Fenced only (as `topLevelBlocks` tells them apart): an indented code block would take the indented lines of a
+                        // block after the blank lines.
+                        guard let pr = range(of: p) else { return nil }
+                        let start = src.lineStarts[src.lineIndex(containing: pr.location)]
+                        let u = pr.location < src.length ? src.units[pr.location] : 0
+                        if !(pr.location - start <= 3 && (u == 96 || u == 126)) { return nil }
+                    default: return nil
+                    }
+                }
+                inRun = true
+            } else {
+                return nil
+            }
+        }
+        return kept
     }
 
     /// The document's top-level blocks, as `Footnotes.definitions` needs them.
