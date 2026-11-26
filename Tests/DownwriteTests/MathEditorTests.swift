@@ -400,6 +400,49 @@ final class MathEditorTests: XCTestCase {
             XCTAssertNil(value, "no formula drawn in code at \(range)")
         }
     }
+
+    // MARK: Cost
+
+    /// A document of `paragraphs` paragraphs, every other one holding an inline formula (40 distinct sources) and a display block
+    /// after every sixteenth; `plain` writes every `$` as `D`, so the same text holds no math at all.
+    static func formulaHeavyDocument(paragraphs: Int = 1_000, plain: Bool = false) -> String {
+        let sources = (0..<40).map { "x_{\($0)}^2 + \\frac{a}{b_\($0)}" }
+        let filler = "lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua"
+        var out = "# Formulas\n\n"
+        for i in 0..<paragraphs {
+            if i % 2 == 0 { out += "Plain paragraph \(i) no formulas here, \(filler) \(filler)\n\n" }
+            else { out += "Paragraph \(i) \(filler) $\(sources[i % 40])$ and more text.\n\n" }
+            if i % 16 == 15 { out += "$$\n\\int_0^{\(i)} e^{-x^2}\\,dx\n$$\n\n" }
+        }
+        return plain ? out.replacingOccurrences(of: "$", with: "D") : out
+    }
+
+    /// A keystroke in a paragraph without a formula must not pay for the formulas elsewhere: it is timed in a document with 500
+    /// inline formulas and 62 display blocks against the same keystroke in the same text with every `$` written as `D` (no math,
+    /// the same lines, spans and layout work), in this thread's CPU time. What is left is the second parse of the mask-and-reparse
+    /// (about a quarter of the analysis) and the formulas' own lines; a restyle that made every line pay for every block (building
+    /// `previewBlocks` once per line in `collapsibleExtent`) measured about 2.4.
+    func testAKeystrokeOutsideAFormulaCostsLittleMoreThanInTheSameTextWithoutMath() {
+        let math = EditorHarness(text: Self.formulaHeavyDocument()), plain = EditorHarness(text: Self.formulaHeavyDocument(plain: true))
+        XCTAssertEqual(math.storage.length, plain.storage.length)
+        XCTAssertGreaterThan(math.coordinator.analysis.math.count, 500, "precondition: the formulas are found")
+        XCTAssertTrue(plain.coordinator.analysis.math.isEmpty, "precondition: the baseline has no math")
+        for h in [math, plain] {
+            h.placeCaret(at: h.index(of: "Plain paragraph 500 ") + 6)
+            h.type("a")                                                // (one-off set-up on neither side)
+        }
+        var withMath: [Double] = [], without: [Double] = []
+        for _ in 0..<5 {
+            withMath.append(cpuSeconds { math.type("a") }.seconds)
+            without.append(cpuSeconds { plain.type("a") }.seconds)
+        }
+        let a = withMath.sorted()[2], b = without.sorted()[2]
+        let timing = String(format: "keystroke with %d formulas=%.4fs without=%.4fs ratio=%.3f",
+                            math.coordinator.analysis.math.count, a, b, a / max(b, 0.0001))
+        print("TIMING: \(timing)")
+        XCTAssertLessThanOrEqual(a, b * 1.7, "a keystroke outside a formula should not pay for the formulas: \(timing)")
+    }
+
 }
 
 /// What the math tests share.

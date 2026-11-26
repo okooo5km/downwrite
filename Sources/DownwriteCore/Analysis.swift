@@ -470,7 +470,13 @@ public struct MarkdownAnalysis: Sendable {
 
     /// First and last source line of whichever collapsible block (preview, grid table or `[TOC]` placeholder) contains `line`.
     public func collapsibleExtent(containingLine line: Int) -> (first: Int, last: Int)? {
-        if let b = previewBlocks.first(where: { line >= $0.firstLine && line <= $0.lastLine }) { return (b.firstLine, b.lastLine) }
+        // Asked once per line by every full restyle, so it reads the block lists in place: building `previewBlocks` here (a map,
+        // a filter of every formula and a sort) made each line pay for every block in the document. Blocks never overlap, so the
+        // order of the checks does not matter; display formulas are found by binary search.
+        if let b = mermaid.first(where: { line >= $0.firstLine && line <= $0.lastLine }) { return (b.firstLine, b.lastLine) }
+        if let b = imageBlocks.first(where: { $0.line == line }) { return (b.line, b.line) }
+        if let b = htmlBlocks.first(where: { line >= $0.firstLine && line <= $0.lastLine }) { return (b.firstLine, b.lastLine) }
+        if !math.isEmpty, let b = math(onLine: line).first(where: \.isBlock) { return (b.firstLine, b.lastLine) }
         if let t = tables.first(where: { $0.isGrid && line >= $0.firstLine && line <= $0.lastLine }) { return (t.firstLine, t.lastLine) }
         if let b = tocBlocks.first(where: { $0.line == line }) { return (b.line, b.line) }
         return nil
