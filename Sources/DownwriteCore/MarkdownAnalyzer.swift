@@ -567,7 +567,7 @@ private struct Builder {
            let attributes = HeadingAttributes.parse(src.string(NSRange(location: c.start, length: c.end - c.start))) {
             // The block and the blanks before it are one marker that shows with the rest of the heading's syntax.
             let block = NSRange(location: c.end - attributes.strippedLength, length: attributes.strippedLength)
-            addMarker(block, reveal: lineReveal(l0))
+            addMarker(block, reveal: lineReveal(c.line))
             id = attributes.id
             classes = attributes.classes
             attributeLength = attributes.strippedLength

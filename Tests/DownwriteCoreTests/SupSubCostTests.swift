@@ -51,6 +51,21 @@ final class SupSubCostTests: XCTestCase {
         }
     }
 
+    /// A line of backslash escapes holding carets (review, fifth pass, finding 2): every escape is read where it stands, so the caret
+    /// alignment never searches the source for one. Before escapes were read as escapes, `\^` repeated cost about 70× its baseline.
+    func testALineOfEscapesCostsLittle() {
+        for (shape, line) in [("escaped carets", String(repeating: "\\^", count: 8000)),
+                              ("escaped stars then a caret", String(repeating: "\\*", count: 8000) + "^"),
+                              ("escapes around carets", String(repeating: "\\^^\\^", count: 4000))] {
+            let base = analysis(line.replacingOccurrences(of: "^", with: "x"))
+            let with = analysis(line)
+            let r = with / max(base, 0.0005)
+            let timing = String(format: "supsub %@ base=%.3fs carets=%.3fs ratio=%.2f", shape, base, with, r)
+            print("TIMING: \(timing)")
+            XCTAssertLessThanOrEqual(r, 4, "a line of escapes with carets should cost little more than one without: \(timing)")
+        }
+    }
+
     func testALongParagraphCostsInProportionToItsLength() {
         let small = analysis(document(lines: 1000, runs: true, separator: "\\\n"))
         let big = analysis(document(lines: 4000, runs: true, separator: "\\\n"))

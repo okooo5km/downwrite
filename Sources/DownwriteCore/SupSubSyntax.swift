@@ -227,19 +227,23 @@ enum SupSubSyntax {
                 let text = Array(string.utf16)
                 var p = window.location
                 let stop = NSMaxRange(window)
-                // The source lengths that read the text's character `c` at `q`: the character itself, or an entity that stands for it
-                // (a caret entity only for a caret); 0 for none.
+                // The source lengths that read the text's character `c` at `q`: the character itself, or a backslash escape or an
+                // entity that stands for it (a caret entity only for a caret; an escaped caret is never a delimiter, its length being
+                // 2); 0 for none.
                 func reads(_ q: Int, _ c: UInt16) -> (Int, Int) {
                     guard q < stop else { return (0, 0) }
+                    // A backslash before ASCII punctuation is always an escape (cmark reads it so): it reads only the character after it.
+                    if u[q] == 92, q + 1 < stop, isASCIIPunctuation(u[q + 1]) { return (0, u[q + 1] == c ? 2 : 0) }
                     let direct = u[q] == c ? 1 : 0
                     guard u[q] == 38 else { return (direct, 0) }
                     if let n = caretEntityLength(u, at: q, end: stop) { return (direct, c == 94 ? n : 0) }
                     return (direct, c != 94 ? entityLength(u, at: q, end: stop) ?? 0 : 0)
                 }
-                // Whether the next `n` characters of the text from `k` read off the source from `q` (running out of source does
-                // not refute it: the window can end before the text does).
+                // Whether the next `n` characters of the text from `k` read off the source from `q`. Running out of source refutes
+                // it unless the text runs out too.
                 func aligns(_ q: Int, _ k: Int, _ n: Int) -> Bool {
-                    if n == 0 || k == text.count || q >= stop { return true }
+                    if n == 0 || k == text.count { return true }
+                    if q >= stop { return false }
                     let (a, b) = reads(q, text[k])
                     return (a > 0 && aligns(q + a, k + 1, n - 1)) || (b > 0 && aligns(q + b, k + 1, n - 1))
                 }
@@ -254,8 +258,8 @@ enum SupSubSyntax {
                     let c = text[k]
                     let last = k + 1 == text.count
                     var match: (at: Int, length: Int)?
-                    if p < stop, u[p] == c, c != 38 {
-                        // The character itself at the cursor, and no entity it could be part of: nothing to weigh.
+                    if p < stop, u[p] == c, c != 38, c != 92 {
+                        // The character itself at the cursor, and no entity or escape it could be part of: nothing to weigh.
                         if c == 94 { out[p] = ordinal; ordinal += 1 }
                         p += 1
                         continue
@@ -351,6 +355,11 @@ enum SupSubSyntax {
         }
         guard digits > 0, q < end, u[q] == 59 else { return nil }
         return q + 1 - p
+    }
+
+    /// ASCII punctuation, the characters a backslash escapes.
+    private static func isASCIIPunctuation(_ c: UInt16) -> Bool {
+        (33...47).contains(c) || (58...64).contains(c) || (91...96).contains(c) || (123...126).contains(c)
     }
 
     /// The characters a regular expression's `\s` means.

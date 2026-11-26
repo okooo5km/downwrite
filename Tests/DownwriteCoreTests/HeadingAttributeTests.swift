@@ -87,6 +87,17 @@ final class HeadingAttributeTests: XCTestCase {
         for caret in [6, 12, 20, 25] { XCTAssertFalse(a.hiddenMarkerIndices(selection: NSRange(location: caret, length: 0)).contains(index), "caret \(caret)") }
     }
 
+    /// In a setext heading over several lines the block shows with the line that holds it (first review, finding 3).
+    func testTheBlockOfAMultiLineSetextHeadingRevealsOnItsOwnLine() {
+        let text = "a\nb {#x}\n---"
+        let a = analysis(text)
+        let block = a.markers.first { NSString(string: text).substring(with: $0.range) == " {#x}" }
+        XCTAssertEqual(block?.reveal, NSRange(location: 2, length: 6))
+        let index = a.markers.firstIndex { $0 == block }!
+        XCTAssertFalse(a.hiddenMarkerIndices(selection: NSRange(location: 3, length: 0)).contains(index))
+        XCTAssertTrue(a.hiddenMarkerIndices(selection: NSRange(location: 0, length: 0)).contains(index))
+    }
+
     func testClosingHashesAndTheBlockBothHide() {
         let text = "## Install {#setup} ##"
         let a = analysis(text)

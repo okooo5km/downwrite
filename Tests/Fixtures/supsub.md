@@ -482,3 +482,27 @@ x^2^[^1][^2] &lt; y^3^ < z
 
 | p\|😀~3~ |
 | --- |
+
+## sup-between-double-escapes sup:"2"
+
+\*\*x^2^\*\*
+
+## sup-between-single-escapes sup:"2"
+
+\_^2^\_
+
+## sup-after-escaped-carets sup:"2"
+
+\^\^x^2^
+
+## sup-after-double-escape-line-end sup:"2"
+
+Use \*\*kwargs for O(n^2^) and \*args\*
+
+## sup-after-escaped-angle-brackets sup:"2"
+
+\<div\> x^2^ \<
+
+## sup-emphasis-after-escaped-caret sup:"2"
+
+\_^\_ x^*2*^
