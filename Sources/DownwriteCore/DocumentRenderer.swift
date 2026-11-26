@@ -269,26 +269,31 @@ final class DocumentRenderer {
         html += "<blockquote class=\"callout callout-\(match.kind.rawValue)\">\n"
         var title = ""
         var body: Paragraph?
-        if let first = quote.child(at: 0) as? Paragraph {
-            var kids = Array(first.inlineChildren)
+        var first: Paragraph?
+        var bodyCarets = 0
+        if let paragraph = quote.child(at: 0) as? Paragraph {
+            first = paragraph
+            var kids = Array(paragraph.inlineChildren)
+            var lead = 0
             if let marker = kids.first as? Text {               // `[!NOTE] My title` is one text node: drop the marker and the space
                 calloutTitleSentinels = sentinels(inSourceOf: marker)
                 var rest = Substring(marker.string)
                 rest = rest.firstIndex(of: "]").map { rest[rest.index(after: $0)...] } ?? ""
                 rest = rest.drop(while: { $0 == " " || $0 == "\t" })
-                kids.removeFirst()
-                if !rest.isEmpty { kids.insert(Text(String(rest)), at: 0) }
+                // The node itself stays (cut at the front when written), so its place in the source is still known.
+                if rest.isEmpty { kids.removeFirst() } else { lead = marker.string.utf16.count - rest.utf16.count }
             }
             let end = kids.firstIndex { $0 is SoftBreak || $0 is LineBreak }
             let titleKids = end.map { Array(kids[..<$0]) } ?? kids
             let bodyKids = end.map { Array(kids[($0 + 1)...]) } ?? []
-            if !titleKids.isEmpty { title = inlines(of: Paragraph(titleKids)) }
+            if !titleKids.isEmpty { title = inlines(of: Paragraph(titleKids), dropLeading: lead, runsOf: paragraph) }
             if !bodyKids.isEmpty { body = Paragraph(bodyKids) }
+            bodyCarets = Self.carets(in: titleKids)
         }
         html += "<p class=\"callout-title\"><span class=\"callout-type\">" + match.kind.title + "</span>" + (title.isEmpty ? "" : " " + title) + "</p>\n"
         endBlock()
         if let body {
-            html += "<p>" + inlines(of: body) + "</p>\n"
+            html += "<p>" + inlines(of: body, runsOf: first, caretBase: bodyCarets) + "</p>\n"
             endBlock()
         }
         blocks(Array(quote.children.dropFirst()))
@@ -418,63 +423,58 @@ final class DocumentRenderer {
 
     // MARK: Inline content
 
-    /// What the container's text says beyond cmark: which units are `==highlighted==` or `^superscript^`, and which are the delimiters
-    /// (written as nothing). Offsets are UTF-16 offsets in `flatten`'s text.
+    /// What the container's text says beyond cmark: which units are `==highlighted==` and which are its delimiters (UTF-16 offsets in
+    /// `flatten`'s text), and where the superscripts' delimiters stand (offsets in `source`, from `SupSubSyntax`, the editor's rule).
     private struct Marks {
         var marked: [Range<Int>] = []
-        var sup: [Range<Int>] = []
         var delimiters: [Range<Int>] = []
         var offsets: [Int] = []
         /// Text nodes at the end of a heading and how many units to cut off each (its attribute block).
         var trims: [(text: Text, units: Int)] = []
-        /// Offsets of a `^` that had a backslash before it in the source (the tree has dropped the backslash).
-        var escapedCarets: Set<Int> = []
-        var isEmpty: Bool { marked.isEmpty && sup.isEmpty }
+        /// How many units to cut off the front of the container's first child, a text node (a callout's `[!TYPE]` marker).
+        var lead = 0
+        /// The superscript delimiters, by which caret of the text nodes each is (`SupSubRun.openCaret`): true opens, false closes.
+        var supCarets: [Int: Bool] = [:]
+        /// The strikethrough nodes that are subscripts (`SupSubSyntax`), decided in the paragraph the container's children come from.
+        var subscripts: [Strikethrough] = []
+        var isEmpty: Bool { marked.isEmpty && supCarets.isEmpty }
         func isMarked(_ offset: Int) -> Bool { marked.contains { $0.contains(offset) } }
     }
 
-    /// The inline children of `container` as HTML. `==highlight==` and `^superscript^` are found on the container's text as a whole (so
-    /// they may span emphasis and links, as in the editor) and written as `<mark>` / `<sup>` around the text inside each element they
-    /// touch, which keeps the markup well nested. A bare URL in a text run outside a link becomes a link.
-    private func inlines(of container: Markup, dropTrailing: Int = 0) -> String {
+    /// Where `render` is in the container: the next text unit (`Marks.offsets`), the next caret of the text nodes, and whether it is
+    /// inside a superscript.
+    private struct InlineState {
+        var unit = 0
+        var caret = 0
+        var inSup = false
+    }
+
+    /// The inline children of `container` as HTML. `==highlight==` is found on the container's text as a whole and `^superscript^` by
+    /// `SupSubSyntax` on its source (run on `runsOf` when the container was rebuilt from that paragraph's children, as a callout's
+    /// title is, `caretBase` being the carets of that paragraph's text before the container's first child); both may span emphasis and are written as `<mark>` / `<sup>` around the text inside each element they touch, which
+    /// keeps the markup well nested. A bare URL in a text run outside a link becomes a link.
+    private func inlines(of container: Markup, dropTrailing: Int = 0, dropLeading: Int = 0, runsOf: Markup? = nil,
+                         caretBase: Int = 0) -> String {
         var marks = Marks()
         if dropTrailing > 0 { marks.trims = Self.trailingTrims(of: container, units: dropTrailing) }
+        marks.lead = dropLeading
+        marks.subscripts = subscripts(in: runsOf ?? container)
         // The patterns only matter where the text has `==` or `^`, so everything else skips the flattening.
         if Self.containsMarker(container) {
             var flat = ""
-            var linked: [Range<Int>] = []
-            var exempt: [Range<Int>] = []
-            var escaped: Set<Int> = []
-            Self.flatten(container, into: &flat, offsets: &marks.offsets, linked: &linked, exempt: &exempt, escaped: &escaped, source: source)
-            let whole = NSRange(location: 0, length: flat.utf16.count)
-            for m in InlineExtensions.highlight.matches(in: flat, range: whole) {
+            Self.flatten(container, into: &flat, offsets: &marks.offsets)
+            for m in InlineExtensions.highlight.matches(in: flat, range: NSRange(location: 0, length: flat.utf16.count)) {
                 let a = m.range.location, b = NSMaxRange(m.range)
                 marks.delimiters += [a..<(a + 2), (b - 2)..<b]
                 marks.marked.append((a + 2)..<(b - 2))
             }
-            // A bare URL (a URL in text outside any link) and an autolink's text are links whole: no superscript starts or ends in one.
-            for u in InlineExtensions.bareURL.matches(in: flat, range: whole) {
-                let r = u.range.location..<NSMaxRange(u.range)
-                if !linked.contains(where: { $0.overlaps(r) }) { exempt.append(r) }
-            }
-            // A footnote definition's first line (`[^id]: …`) holds no superscript: the editor's cmark reads it as a link reference
-            // definition, so it has none either (spec R2).
-            var definitionEnd = 0
-            if flat.hasPrefix("[^"), let close = flat.range(of: "]:"), !flat[..<close.lowerBound].contains(where: { $0 == " " || $0 == "\n" }) {
-                definitionEnd = flat.firstIndex(of: "\n").map { flat.utf16.distance(from: flat.startIndex, to: $0) } ?? flat.utf16.count
-            }
-            for r0 in InlineExtensions.superscripts(in: flat, noOpen: escaped) {
-                let a = r0.location, b = NSMaxRange(r0)
-                if a < definitionEnd { continue }
-                if exempt.contains(where: { $0.overlaps(a..<b) }) { continue }
-                // A run never spans a link boundary: it lies wholly in one link's text or wholly outside every link.
-                if linked.contains(where: { $0.overlaps(a..<b) && !($0.lowerBound <= a && b <= $0.upperBound) }) { continue }
-                marks.delimiters += [a..<(a + 1), (b - 1)..<b]
-                marks.sup.append((a + 1)..<(b - 1))
+            for run in SupSubSyntax.superscripts(in: runsOf ?? container, source: source)  {
+                marks.supCarets[run.openCaret] = true
+                marks.supCarets[run.closeCaret] = false
             }
         }
-        var unit = 0
-        return render(container, marks: marks, unit: &unit, inLink: false)
+        var state = InlineState(caret: caretBase)
+        return render(container, marks: marks, state: &state, inLink: false)
     }
 
     /// The Text nodes at the end of `container` that hold its last `units` UTF-16 units, with how many to drop from each. Empty (nothing is
@@ -495,6 +495,14 @@ final class DocumentRenderer {
         return trims
     }
 
+    /// How many `^` the text nodes of `nodes` hold, counted as `render` meets them (it does not go into an image).
+    private static func carets(in nodes: [Markup]) -> Int {
+        nodes.reduce(0) { n, node in
+            if let t = node as? Text { return n + t.string.utf16.filter { $0 == 94 }.count }
+            return node is Image ? n : n + carets(in: Array(node.children))
+        }
+    }
+
     private static func containsMarker(_ node: Markup) -> Bool {
         node.children.contains { child in
             if let t = child as? Text { return t.string.contains("==") || t.string.contains("^") }
@@ -502,57 +510,29 @@ final class DocumentRenderer {
         }
     }
 
-    /// The container's text as the patterns see it: text as written, a line break as `\n`, and one placeholder for anything that is not
-    /// text (code, an image, inline HTML). `offsets` has the UTF-16 offset of every such unit, in the order `render` meets them. `linked`
-    /// collects the ranges inside links and `exempt` those of autolinks (`<https://…>`).
-    private static func flatten(_ node: Markup, into flat: inout String, offsets: inout [Int], linked: inout [Range<Int>],
-                                exempt: inout [Range<Int>], escaped: inout Set<Int>, source: SourceText) {
+    /// The container's text as the highlight pattern sees it: text as written, a line break as `\n`, and one placeholder for anything
+    /// that is not text (code, an image, inline HTML). `offsets` has the UTF-16 offset of every such unit, in the order `render` meets them.
+    private static func flatten(_ node: Markup, into flat: inout String, offsets: inout [Int]) {
         for child in node.children {
             switch child {
-            case let t as Text:
-                offsets.append(flat.utf16.count)
-                if t.string.contains("^"), let r = t.range {
-                    // The tree drops the backslash of `\^`; the source still has it.
-                    let from = source.offset(line: r.lowerBound.line, column: r.lowerBound.column)
-                    let to = source.offset(line: r.upperBound.line, column: r.upperBound.column)
-                    if from >= 0, to <= source.length, to > from {
-                        let slice = Array(source.units[from..<to])
-                        let carets = slice.indices.filter { slice[$0] == 94 }
-                        let units = Array(t.string.utf16)
-                        let inString = units.indices.filter { units[$0] == 94 }
-                        if carets.count == inString.count {
-                            for (k, c) in carets.enumerated() where c > 0 && slice[c - 1] == 92 { escaped.insert(flat.utf16.count + inString[k]) }
-                        }
-                    }
-                }
-                flat += t.string
+            case let t as Text: offsets.append(flat.utf16.count); flat += t.string
             case is SoftBreak, is LineBreak: offsets.append(flat.utf16.count); flat += "\n"
             case is InlineCode, is Image, is InlineHTML, is SymbolLink: offsets.append(flat.utf16.count); flat += "\u{1}"
-            case is Link:
-                let start = flat.utf16.count
-                flatten(child, into: &flat, offsets: &offsets, linked: &linked, exempt: &exempt, escaped: &escaped, source: source)
-                linked.append(start..<flat.utf16.count)
-                if let r = child.range, source.units.indices.contains(source.offset(line: r.lowerBound.line, column: r.lowerBound.column)),
-                   source.units[source.offset(line: r.lowerBound.line, column: r.lowerBound.column)] == 60 {
-                    exempt.append(start..<flat.utf16.count)
-                }
-            default: flatten(child, into: &flat, offsets: &offsets, linked: &linked, exempt: &exempt, escaped: &escaped, source: source)
+            default: flatten(child, into: &flat, offsets: &offsets)
             }
         }
     }
 
-    /// Whether a strikethrough node is a subscript (`SupSubSyntax`), read from the text the tree was parsed from.
-    private func isSubscript(_ node: Strikethrough) -> Bool {
-        guard let r = node.range else { return false }
-        let start = source.offset(line: r.lowerBound.line, column: r.lowerBound.column)
-        let end = source.offset(line: r.upperBound.line, column: r.upperBound.column)
-        guard start >= 0, end <= source.length, end > start else { return false }
-        var open = 0
-        while start + open < end, source.units[start + open] == 126, open < 2 { open += 1 }
-        return SupSubSyntax.isSubscript(in: source, range: NSRange(location: start, length: end - start), open: open)
+    /// The strikethrough nodes in `node` that are subscripts (`SupSubSyntax`, read from the text the tree was parsed from).
+    private func subscripts(in node: Markup) -> [Strikethrough] {
+        node.children.flatMap { child -> [Strikethrough] in
+            let inner = subscripts(in: child)
+            if let s = child as? Strikethrough, SupSubSyntax.isSubscript(s, in: source) { return [s] + inner }
+            return inner
+        }
     }
 
-    private func render(_ node: Markup, marks: Marks, unit: inout Int, inLink: Bool) -> String {
+    private func render(_ node: Markup, marks: Marks, state: inout InlineState, inLink: Bool) -> String {
         let tracking = !marks.isEmpty
         let offsets = marks.offsets
         func isMarked(_ offset: Int) -> Bool { marks.isMarked(offset) }
@@ -560,41 +540,44 @@ final class DocumentRenderer {
         for child in node.children {
             switch child {
             case let t as Text:
-                let start = tracking && unit < offsets.count ? offsets[unit] : 0
-                unit += 1
-                var string = t.string
-                if let cut = marks.trims.first(where: { $0.text.isIdentical(to: t) }) {
-                    string = String(decoding: Array(string.utf16).dropLast(cut.units), as: UTF16.self)
-                }
-                if string.unicodeScalars.contains(Footnotes.sentinelOpen) {
+                let start = tracking && state.unit < offsets.count ? offsets[state.unit] : 0
+                state.unit += 1
+                let cut = marks.trims.first(where: { $0.text.isIdentical(to: t) })?.units ?? 0
+                let lead = state.unit == 1 ? marks.lead : 0          // the first leaf: the callout marker's text node
+                if t.string.unicodeScalars.contains(Footnotes.sentinelOpen) {
                     if t.range == nil { literalSentinels = calloutTitleSentinels; calloutTitleSentinels = [:] } else { literalSentinels = sentinels(inSourceOf: t) }
                 }
-                out += tracking ? highlightedRuns(string, start: start, marks: marks, linkify: !inLink) : textRun(string, linkify: !inLink)
+                if tracking {
+                    out += highlightedRuns(t, start: start, marks: marks, drop: (lead, cut), state: &state, linkify: !inLink)
+                } else {
+                    let u = Array(t.string.utf16)
+                    out += textRun(String(decoding: u[min(lead, u.count)..<max(min(lead, u.count), u.count - cut)], as: UTF16.self), linkify: !inLink)
+                }
                 literalSentinels = [:]
             case is SoftBreak:
-                unit += 1
+                state.unit += 1
                 out += "\n"
             case is LineBreak:
-                unit += 1
+                state.unit += 1
                 out += "<br />\n"
             case let c as InlineCode:
-                let at = tracking && unit < offsets.count ? offsets[unit] : -1
-                unit += 1
+                let at = tracking && state.unit < offsets.count ? offsets[state.unit] : -1
+                state.unit += 1
                 let code = "<code>" + Self.escapeText(c.code) + "</code>"
                 out += at >= 0 && isMarked(at) ? "<mark>" + code + "</mark>" : code
             case let s as SymbolLink:
-                unit += 1
+                state.unit += 1
                 out += "<code>" + Self.escapeText(s.destination ?? "") + "</code>"
             case let i as Image:
-                let at = tracking && unit < offsets.count ? offsets[unit] : -1
-                unit += 1
+                let at = tracking && state.unit < offsets.count ? offsets[state.unit] : -1
+                state.unit += 1
                 let image = self.image(i)
                 out += at >= 0 && isMarked(at) ? "<mark>" + image + "</mark>" : image
             case let h as InlineHTML:
-                unit += 1
+                state.unit += 1
                 out += Self.raw(h.rawHTML)
             case let l as Link:
-                let inner = render(l, marks: marks, unit: &unit, inLink: true)
+                let inner = render(l, marks: marks, state: &state, inLink: true)
                 let destination = l.destination ?? ""
                 if !destination.isEmpty, LinkPolicy.isAllowedLinkDestination(destination) {
                     // A fragment goes to the heading's anchor (`HeadingAnchor.resolve`, as in the editor); one that matches no heading is
@@ -609,38 +592,53 @@ final class DocumentRenderer {
                     out += inner
                 }
             case is Emphasis:
-                out += "<em>" + render(child, marks: marks, unit: &unit, inLink: inLink) + "</em>"
+                out += "<em>" + render(child, marks: marks, state: &state, inLink: inLink) + "</em>"
             case is Strong:
-                out += "<strong>" + render(child, marks: marks, unit: &unit, inLink: inLink) + "</strong>"
+                out += "<strong>" + render(child, marks: marks, state: &state, inLink: inLink) + "</strong>"
             case let s as Strikethrough:
-                let tag = isSubscript(s) ? "sub" : "del"
-                out += "<\(tag)>" + render(child, marks: marks, unit: &unit, inLink: inLink) + "</\(tag)>"
+                // By range: a callout's title and body are rebuilt from the paragraph's children, which keep their ranges, not their identity.
+                let tag = marks.subscripts.contains { $0.range != nil && $0.range == s.range } ? "sub" : "del"
+                out += "<\(tag)>" + render(child, marks: marks, state: &state, inLink: inLink) + "</\(tag)>"
             default:
-                out += render(child, marks: marks, unit: &unit, inLink: inLink)
+                out += render(child, marks: marks, state: &state, inLink: inLink)
             }
         }
         return out
     }
 
     /// One text node with the `==` and `^` delimiters taken out and `<mark>` / `<sup>` around the parts inside a highlight / superscript
-    /// (`<mark>` outermost).
-    private func highlightedRuns(_ text: String, start: Int, marks: Marks, linkify: Bool) -> String {
-        let units = Array(text.utf16)
+    /// (`<mark>` outermost). `state` carries the caret count and "inside a superscript" from one text node to the next; `drop` cuts units off the front and
+    /// the end (a callout's marker, a heading's attribute block) after the delimiters are known.
+    private func highlightedRuns(_ t: Text, start: Int, marks: Marks, drop: (lead: Int, trail: Int), state: inout InlineState, linkify: Bool) -> String {
+        let units = Array(t.string.utf16)
         enum Kind: Equatable { case delimiter, text(mark: Bool, sup: Bool) }
-        func kind(at i: Int) -> Kind {
+        var kinds: [Kind] = []
+        kinds.reserveCapacity(units.count)
+        for i in units.indices {
             let o = start + i
-            if marks.delimiters.contains(where: { $0.contains(o) }) { return .delimiter }
-            return .text(mark: marks.marked.contains { $0.contains(o) }, sup: marks.sup.contains { $0.contains(o) })
+            var opens: Bool?
+            if units[i] == 94 {
+                opens = marks.supCarets[state.caret]
+                state.caret += 1
+            }
+            if let opens {
+                state.inSup = opens
+                kinds.append(.delimiter)
+            } else if marks.delimiters.contains(where: { $0.contains(o) }) {
+                kinds.append(.delimiter)
+            } else {
+                kinds.append(.text(mark: marks.marked.contains { $0.contains(o) }, sup: state.inSup))
+            }
         }
+        let lo = min(drop.lead, units.count), hi = max(lo, units.count - drop.trail)
         var out = ""
-        var i = 0
-        while i < units.count {
-            let k = kind(at: i)
+        var i = lo
+        while i < hi {
+            let k = kinds[i]
             var j = i + 1
-            while j < units.count, kind(at: j) == k { j += 1 }
-            let run = String(decoding: units[i..<j], as: UTF16.self)
+            while j < hi, kinds[j] == k { j += 1 }
             if case .text(let mark, let sup) = k {
-                var piece = textRun(run, linkify: linkify)
+                var piece = textRun(String(decoding: units[i..<j], as: UTF16.self), linkify: linkify)
                 if sup { piece = "<sup>" + piece + "</sup>" }
                 if mark { piece = "<mark>" + piece + "</mark>" }
                 out += piece

@@ -52,6 +52,22 @@ struct SourceText {
         return min(p, length)
     }
 
+    /// The UTF-16 offset `bytes` UTF-8 bytes after `start` on its line (the line's end when it runs past the content, as `offset` does).
+    func offset(from start: Int, utf8 bytes: Int) -> Int {
+        let li = lineIndex(containing: start)
+        var remaining = bytes
+        var p = start
+        while remaining > 0 && p < lineContentEnds[li] {
+            let u = units[p]
+            if u < 0x80 { remaining -= 1; p += 1 }
+            else if u < 0x800 { remaining -= 2; p += 1 }
+            else if u >= 0xD800 && u < 0xDC00 { remaining -= 4; p += 2 }
+            else { remaining -= 3; p += 1 }
+        }
+        if remaining > 0 { p = lineEnds[li] }
+        return min(p, length)
+    }
+
     func lineIndex(containing offset: Int) -> Int {
         var lo = 0, hi = lineCount - 1
         while lo < hi {

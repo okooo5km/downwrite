@@ -442,9 +442,9 @@ private struct Builder {
     // MARK: Helpers
 
     private func range(of node: Markup) -> NSRange? {
-        guard let r = node.range else { return nil }
-        let s = original(parsedSrc.offset(line: r.lowerBound.line, column: r.lowerBound.column))
-        let e = original(parsedSrc.offset(line: r.upperBound.line, column: r.upperBound.column))
+        // Inline positions are put right where cmark's are not (`InlinePositions`: later lines of a paragraph, hard breaks).
+        guard let r = InlinePositions.range(of: node, in: parsedSrc) else { return nil }
+        let s = original(r.location), e = original(NSMaxRange(r))
         return NSRange(location: s, length: max(0, e - s))
     }
 
@@ -458,17 +458,20 @@ private struct Builder {
         return min(src.lineStarts[target] + parsedOffset - parsedSrc.lineStarts[line], src.length)
     }
 
+    /// A range in the text cmark parsed as a range in the document.
+    private func original(_ r: NSRange) -> NSRange {
+        guard tails != nil else { return r }
+        let start = original(r.location)
+        return NSRange(location: start, length: max(0, original(NSMaxRange(r)) - start))
+    }
+
     /// A callout match read from the parsed text, put back into the document's coordinates.
     private func original(_ match: CalloutMatch) -> CalloutMatch {
         guard let tails else { return match }
-        func map(_ r: NSRange) -> NSRange {
-            let start = original(r.location)
-            return NSRange(location: start, length: original(NSMaxRange(r)) - start)
-        }
         var out = match
         out.markerLine = tails.originalLine(ofParsed: match.markerLine)
-        out.markerRange = map(match.markerRange)
-        out.titleRange = match.titleRange.map(map)
+        out.markerRange = original(match.markerRange)
+        out.titleRange = match.titleRange.map { original($0) }
         return out
     }
 
@@ -918,6 +921,13 @@ private struct Builder {
         inline(container, &protected, parent: nil)
         guard let cr = range(of: container), cr.length > 0 else { return }
         extensions(in: cr, protected: protected)
+        // Superscripts come from the one recogniser the export uses too, run on the tree and the text cmark parsed.
+        for run in SupSubSyntax.superscripts(in: container, source: parsedSrc) {
+            let r = original(run.range), open = original(run.open), close = original(run.close)
+            addSpan(r, .sup)
+            addMarker(open, reveal: r)
+            addMarker(close, reveal: r)
+        }
     }
 
     /// A delimited parent (emphasis/strong/strike): cmark reports wrong ranges when nested nodes share a delimiter
@@ -952,7 +962,7 @@ private struct Builder {
                     open = 0
                     while eff.location + open < NSMaxRange(eff), src.units[eff.location + open] == 126, open < 2 { open += 1 }
                     open = max(1, open)
-                    if SupSubSyntax.isSubscript(in: src, range: eff, open: open) { flags = .sub }
+                    if let s = child as? Strikethrough, SupSubSyntax.isSubscript(s, in: parsedSrc) { flags = .sub }
                 }
                 delimited(eff, openLen: open, flags: flags, reveal: eff)
                 inline(child, &protected, parent: Parent(reported: reported, effective: eff, open: open))
@@ -1049,20 +1059,13 @@ private struct Builder {
         addMarker(NSRange(location: NSMaxRange(r) - openLen, length: openLen), reveal: reveal)
     }
 
-    /// Opening `[`/`![` and closing `](dest)` of a link or image, derived from its children.
+    /// Opening `[`/`![` and closing `](dest)` of a link or image (`InlinePositions.linkParts`, the rule the superscripts use too).
     private func linkDelimiters(_ node: Markup, _ r: NSRange) -> (NSRange, NSRange) {
-        var firstStart = r.location, lastEnd = NSMaxRange(r)
-        let kids = Array(node.children)
-        if let f = kids.first, let fr = range(of: f), let l = kids.last, let lr = range(of: l) {
-            firstStart = fr.location; lastEnd = NSMaxRange(lr)
-        } else {
-            // Empty text: `[]( … )` — opening bracket is 1 (or 2 for images) chars.
-            firstStart = r.location + (node is Image ? 2 : 1); lastEnd = firstStart
+        guard let pr = InlinePositions.range(of: node, in: parsedSrc) else {
+            return (NSRange(location: r.location, length: 0), NSRange(location: NSMaxRange(r), length: 0))
         }
-        firstStart = max(r.location, min(firstStart, NSMaxRange(r)))
-        lastEnd = max(firstStart, min(lastEnd, NSMaxRange(r)))
-        return (NSRange(location: r.location, length: firstStart - r.location),
-                NSRange(location: lastEnd, length: NSMaxRange(r) - lastEnd))
+        let parts = InlinePositions.linkParts(of: node, range: pr, in: parsedSrc)
+        return (original(parts.head), original(parts.tail))
     }
 
     private mutating func link(_ l: Link, _ r: NSRange, _ protected: inout [NSRange]) {
@@ -1080,13 +1083,7 @@ private struct Builder {
         linkDepth -= 1
     }
 
-    // MARK: Extensions (highlight, math)
-
-    /// A link whose whole text is its destination: a bare URL or a `<…>` autolink. A superscript never starts or ends inside one.
-    private func isAutolinkOrBare(_ l: LinkSpan) -> Bool {
-        if l.textRange == l.range { return true }
-        return l.textRange.location == l.range.location + 1 && l.textRange.length == l.range.length - 2 && src.units[l.range.location] == 60
-    }
+    // MARK: Extensions (highlight, bare URLs, math)
 
     private mutating func extensions(in container: NSRange, protected: [NSRange]) {
         var units = Array(src.units[container.location..<NSMaxRange(container)])
@@ -1112,13 +1109,6 @@ private struct Builder {
             let text = src.string(r)
             addSpan(r, .link)
             links.append(LinkSpan(range: r, textRange: r, destination: InlineExtensions.destination(forBareURL: text)))
-        }
-        for r0 in InlineExtensions.superscripts(in: s) {
-            let r = shift(r0)
-            guard !links.contains(where: { isAutolinkOrBare($0) && NSIntersectionRange($0.textRange, r).length > 0 }) else { continue }
-            addSpan(r, .sup)
-            addMarker(NSRange(location: r.location, length: 1), reveal: r)
-            addMarker(NSRange(location: NSMaxRange(r) - 1, length: 1), reveal: r)
         }
         for m in InlineExtensions.mathBlock.matches(in: s, range: whole) { addSpan(shift(m.range), .math) }
         for m in InlineExtensions.mathInline.matches(in: s, range: whole) { addSpan(shift(m.range), .math) }

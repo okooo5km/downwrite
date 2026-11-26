@@ -1,4 +1,5 @@
 import XCTest
+import Markdown
 @testable import DownwriteCore
 
 /// Subscript (`H~2~O`) and superscript (`x^2^`) shorthand: one rule in Core that the editor and the export both ask. The corpus is
@@ -113,21 +114,140 @@ final class SupSubTests: XCTestCase {
         XCTAssertFalse(SupSubSyntax.isSubscript(open: 1, content: ""))
     }
 
+    /// The superscript texts the one recogniser finds in the first block of `s` (parsed as both sides parse it).
+    private static func superscripts(_ s: String) -> [String] {
+        let source = SourceText(s)
+        let document = Document(parsing: s)
+        guard let first = document.child(at: 0) else { return [] }
+        return SupSubSyntax.superscripts(in: first, source: source).map { source.string($0.range) }
+    }
+
     func testSuperscriptRule() {
-        func runs(_ s: String) -> [String] {
-            let ns = NSString(string: s)
-            return InlineExtensions.superscripts(in: s).map { ns.substring(with: $0) }
+        XCTAssertEqual(Self.superscripts("x^2^"), ["^2^"])
+        XCTAssertEqual(Self.superscripts("a^b^c^d^"), ["^b^", "^d^"])
+        XCTAssertEqual(Self.superscripts("a^^b"), [])
+        XCTAssertEqual(Self.superscripts("[^1] [^note]:"), [])
+        XCTAssertEqual(Self.superscripts("\\^x^"), [])
+        XCTAssertEqual(Self.superscripts("x^a b^"), [])
+        XCTAssertEqual(Self.superscripts("x^a`b`c^"), [])
+        XCTAssertEqual(Self.superscripts("$x^2^$"), [])
+        XCTAssertEqual(Self.superscripts("^²^ and ^日本^"), ["^²^", "^日本^"])
+        // The link boundary (R2): wholly inside one link's text, or wholly outside every link.
+        XCTAssertEqual(Self.superscripts("[a^2^](u)"), ["^2^"])
+        XCTAssertEqual(Self.superscripts("x^a[b^c](u)"), [])
+        XCTAssertEqual(Self.superscripts("[a^b](u)c^"), [])
+        XCTAssertEqual(Self.superscripts("[x](u^2^)"), [])
+    }
+
+    func testRunsListSubscriptsAndSuperscriptsInOrder() {
+        let s = "H~2~O and x^2^ and ~~gone~~"
+        let source = SourceText(s)
+        let runs = SupSubSyntax.runs(in: Document(parsing: s).child(at: 0)!, source: source)
+        XCTAssertEqual(runs.map(\.kind), [.sub, .sup])
+        XCTAssertEqual(runs.map { source.string($0.range) }, ["~2~", "^2^"])
+        XCTAssertEqual(runs.map { source.string($0.open) + source.string($0.close) }, ["~~", "^^"])
+    }
+
+    /// Known exception (P3, the footnotes branch settles it): cmark reads a single-token `[^note]: E=mc^2^` as a link reference definition,
+    /// so the editor has no paragraph there and draws no superscript, while the export's footnote protection
+    /// (`DocumentHTML.protectFootnoteDefinitions`) turns the line into a paragraph, which the same recogniser then reads. The two trees
+    /// differ, not the rule. A definition written as prose is a paragraph to both and agrees (corpus `sup-footnote-definition-prose`).
+    func testSingleTokenFootnoteDefinitionIsTheKnownException() {
+        let source = "[^note]: E=mc^2^\n\nBody[^note]."
+        XCTAssertEqual(Self.editorReading(source), [])
+        XCTAssertEqual(Self.exportReading(source), [Run(kind: "sup", text: "2")])
+    }
+
+    // MARK: Editor and export agree on random documents
+
+    /// What a reader sees as subscript and as superscript, in document order: the letters and digits only. A run that crosses other
+    /// syntax (a strikethrough, a link) shows that syntax's punctuation differently in the editor (markers hidden or not) and in the
+    /// export (tags), and the export writes such a run as several pieces, so the oracle compares what tells the runs apart: which
+    /// letters and digits are raised or lowered, and in which order.
+    private struct Reading: Equatable, CustomStringConvertible {
+        var sub = "", sup = ""
+        var description: String { "sub:\(sub.debugDescription) sup:\(sup.debugDescription)" }
+    }
+
+    private static func alphanumerics(_ s: String) -> String {
+        String(String.UnicodeScalarView(s.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }))
+    }
+
+    private static func reading(editor source: String) -> Reading {
+        let analysis = MarkdownAnalyzer.analyze(source)
+        let units = Array(source.utf16)
+        var hidden = [Bool](repeating: false, count: units.count)
+        for m in analysis.markers { for p in m.range.location..<NSMaxRange(m.range) where p < units.count { hidden[p] = true } }
+        // Raw HTML is dim source in the editor and a tag in the export: not text on either side.
+        for span in analysis.spans where span.flags == .html { for p in span.range.location..<NSMaxRange(span.range) where p < units.count { hidden[p] = true } }
+        var inSub = [Bool](repeating: false, count: units.count), inSup = inSub
+        for span in analysis.spans where span.flags == .sub || span.flags == .sup {
+            for p in span.range.location..<NSMaxRange(span.range) where p < units.count {
+                if span.flags == .sub { inSub[p] = true } else { inSup[p] = true }
+            }
         }
-        XCTAssertEqual(runs("x^2^"), ["^2^"])
-        XCTAssertEqual(runs("a^b^c^d^"), ["^b^", "^d^"])
-        XCTAssertEqual(runs("a^^b"), [])
-        XCTAssertEqual(runs("[^1] [^note]:"), [])
-        XCTAssertEqual(runs("\\^x^"), [])
-        XCTAssertEqual(runs("x^a b^"), [])
-        XCTAssertEqual(runs("x^a\u{1}b^"), [])
-        XCTAssertEqual(runs("$x^2^$"), [])
-        XCTAssertEqual(runs("^²^ and ^日本^"), ["^²^", "^日本^"])
-        XCTAssertEqual(InlineExtensions.superscripts(in: "a^b^", noOpen: [1]), [])
+        // The editor shows an entity as typed (`&#94;` has letters and digits the export does not).
+        var entity = [Bool](repeating: false, count: units.count)
+        let ns = NSString(string: source)
+        for m in try! NSRegularExpression(pattern: "(?<!\\\\)&#94;").matches(in: source, range: NSRange(location: 0, length: ns.length)) {
+            for p in m.range.location..<NSMaxRange(m.range) { entity[p] = true }
+        }
+        var sub: [UInt16] = [], sup: [UInt16] = []
+        for p in units.indices where !hidden[p] && !entity[p] {
+            if inSub[p] { sub.append(units[p]) }
+            if inSup[p] { sup.append(units[p]) }
+        }
+        return Reading(sub: alphanumerics(String(decoding: sub, as: UTF16.self)), sup: alphanumerics(String(decoding: sup, as: UTF16.self)))
+    }
+
+    private static func reading(export source: String) -> Reading {
+        let body = DocumentHTML.prepare(source, options: .init(target: .screen, documentName: "doc.md")).body
+        // Walk the body: text inside <sub>/<sup> (at any depth) is lowered/raised; tags and entities are not text.
+        var sub = "", sup = ""
+        var subDepth = 0, supDepth = 0
+        let tag = try! NSRegularExpression(pattern: "<(/?)([a-zA-Z0-9]+)[^>]*>|&[#a-zA-Z0-9]+;|[^<&]+")
+        let ns = NSString(string: body)
+        for m in tag.matches(in: body, range: NSRange(location: 0, length: ns.length)) {
+            let piece = ns.substring(with: m.range)
+            if m.range(at: 2).location != NSNotFound {
+                let name = ns.substring(with: m.range(at: 2)).lowercased(), closing = m.range(at: 1).length > 0
+                if name == "sub" { subDepth += closing ? -1 : 1 }
+                if name == "sup" { supDepth += closing ? -1 : 1 }
+            } else if !piece.hasPrefix("&") {
+                if subDepth > 0 { sub += piece }
+                if supDepth > 0 { sup += piece }
+            }
+        }
+        return Reading(sub: alphanumerics(sub), sup: alphanumerics(sup))
+    }
+
+    private static func hasInlineAttributes(_ node: Markup) -> Bool {
+        node.children.contains { $0 is InlineAttributes || hasInlineAttributes($0) }
+    }
+
+    func testEditorAndExportAgreeOnRandomDocuments() {
+        // Every piece the spec names, plus whole runs so that most documents have some to agree or disagree about.
+        let fragments = ["^", "^", "^", "^", "~", "~", "[", "](u)", "]", "[^1]", "`", "$", "\\", "*", "**", " ", " ", "x", "2", "ab", "n",
+                         "\n", "\n| a | b |\n| --- | --- |\n| ", " | ", "\n> ", "\n- ", "\n  ", "\\\n", "<b>x</b>", "https://e.com/", "_",
+                         "&#94;", "x^2^", "^ab^", "H~2~O", "[a^2^](u)", "x^a[b", "^c](u)", "[^1]^x^"]
+        var seed: UInt64 = 0x5EED_5B5B_0000_0201
+        func next(_ n: Int) -> Int { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Int((seed >> 33) % UInt64(n)) }
+        var disagreements: [String] = []
+        var withRuns = 0, skipped = 0
+        for _ in 0..<200 {
+            var doc = ""
+            for _ in 0..<(6 + next(30)) { doc += fragments[next(fragments.count)] }
+            // `^[text](attrs)` is swift-markdown's inline attributes, which the export writes and the editor shows as typed
+            // (review P3-4, not this rule): such documents are left out, and counted.
+            if Self.hasInlineAttributes(Document(parsing: doc)) { skipped += 1; continue }
+            let editor = Self.reading(editor: doc), export = Self.reading(export: doc)
+            if !editor.sub.isEmpty || !editor.sup.isEmpty { withRuns += 1 }
+            if editor != export { disagreements.append("\(doc.debugDescription): editor \(editor) export \(export)"); print("DISAGREE", doc.debugDescription, editor, export) }
+        }
+        XCTAssertEqual(disagreements, [], "\(disagreements.count) of 200 documents read differently")
+        XCTAssertGreaterThan(withRuns, 120, "the generator should make documents with runs")
+        XCTAssertLessThan(skipped, 40)
+        print("ORACLE: 200 documents, \(skipped) skipped (inline attributes), \(withRuns) with sub/sup runs, \(disagreements.count) disagreements")
     }
 
     // MARK: Editor look

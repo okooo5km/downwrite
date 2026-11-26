@@ -206,8 +206,153 @@ a^b[^1]c^ d
 
 Body[^note].
 
-## sup-footnote-definition-tail none
+## sup-footnote-definition-prose sup:"2"
 
-[^note]: E=mc^2^
+[^note]: The formula E=mc^2^ holds.
 
 Body[^note].
+
+## sup-footnote-definition-prose-short sup:"2"
+
+[^note]: E=mc^2^ holds
+
+## sup-footnote-definition-list sup:"2"
+
+- [^note]: The formula E=mc^2^ holds.
+
+## sup-footnote-definition-quote sup:"2"
+
+> [^note]: The formula E=mc^2^ holds.
+
+## sup-starting-before-link none
+
+x^a[b^c](u) y
+
+## sup-ending-inside-link none
+
+x^a[b^](u) y
+
+## sup-starting-inside-link none
+
+x [a^b](u)c^ y
+
+## sup-across-two-links none
+
+[a^b](u) [c^d](v)
+
+## sup-after-link sup:"2"
+
+[a](u) x^2^
+
+## sup-starting-before-reference none
+
+x^a[b^c][r] y
+
+[r]: u
+
+## sup-starting-before-shortcut none
+
+x^a[b^c] y
+
+[b^c]: u
+
+## sup-inside-reference sup:"2"
+
+x [a^2^][r] y
+
+[r]: u
+
+## sup-inside-shortcut sup:"2"
+
+x [a^2^] y
+
+[a^2^]: u
+
+## sup-inside-collapsed-reference sup:"2"
+
+x [a^2^][] y
+
+[a^2^]: u
+
+## sup-in-image-alt none
+
+![x^2^](a.png)
+
+## sup-entity-caret none
+
+a&#94;x^ b
+
+## sup-escaped-closer-only none
+
+x^a\^ b
+
+## sup-escaped-backslash sup:"x"
+
+a\\^x^ b
+
+## sup-code-after sup:"2"
+
+x^2^ `y^3^`
+
+## sup-in-table-cell sup:"2" sup:"3"
+
+| a^2^ | b |
+| --- | --- |
+| c | d^3^ |
+
+## sup-table-pipeless sup:"2"
+
+a | b
+--- | ---
+x^2^ | y
+
+## sup-bold-inside sup:"a"
+
+^**a**^
+
+## sup-in-callout-title sup:"2"
+
+> [!NOTE] E=mc^2^
+> body
+
+## sup-in-callout-body sup:"2"
+
+> [!NOTE]
+> E=mc^2^
+
+## sup-in-list-item sup:"2"
+
+- x^2^
+
+## sup-in-quote sup:"2"
+
+> x^2^
+
+## sup-in-heading-with-id sup:"2"
+
+### Area m^2^ {#area}
+
+## sup-lazy-line sup:"2"
+
+> a
+b x^2^ `c^d^`
+
+## sup-after-hard-break sup:"2"
+
+a\
+b `c^d^` x^2^
+
+## sup-indented-continuation sup:"2"
+
+foo
+   bar `c^d^` x^2^
+
+## sup-text-cmark-drops sup:"ab"
+
+x^ab^[^1][a^2^](u)
+
+## sup-and-sub-in-table sup:"2" sub:"y"
+
+| a | b |
+| --- | --- |
+| x^2^ ~y~ | z |
