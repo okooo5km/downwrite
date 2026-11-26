@@ -73,6 +73,13 @@ public enum PrintStyle {
             rules.append(".callout-\(kind.rawValue) .callout-title{color:\(colour);font-weight:700;margin:0 0 .35em}")
         }
 
+        // Highlighted code (`HighlightMarkup`): the light theme's token colours whatever the window uses; comments are also italic here,
+        // where wrapping is not the editor's to keep.
+        let tokens = p.tokens
+        for kind in TokenKind.allCases {
+            rules.append(".\(HighlightMarkup.className(kind)){color:\(tokens[kind].css)" + (kind == .comment ? ";font-style:italic}" : "}"))
+        }
+
         // What the page may not do across a page break. A heading's `break-after: avoid` is only honoured by some engines, so a heading
         // is also wrapped with the block after it in `.keep` (R19).
         var paper = [

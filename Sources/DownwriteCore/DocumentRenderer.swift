@@ -277,7 +277,8 @@ final class DocumentRenderer {
             diagrams.append(c.code.hasSuffix("\n") ? String(c.code.dropLast()) : c.code)
             html += Self.slot(firstDiagram + diagrams.count - 1) + "\n"
         } else {
-            html += "<pre><code>" + Self.escapeText(c.code) + "</code></pre>\n"
+            let cls = HighlightMarkup.languageClass(language).map { " class=\"language-\($0)\"" } ?? ""
+            html += "<pre><code" + cls + ">" + HighlightMarkup.code(c.code, infoWord: language) + "</code></pre>\n"
         }
         endBlock()
     }

@@ -217,10 +217,12 @@ final class CodeBlockTests: XCTestCase {
     /// The text of each `<pre><code>` the export produces, unescaped, in document order.
     private func exportedCode(_ markdown: String) -> [String] {
         let body = DocumentHTML.prepare(markdown, options: .init(documentName: "t.md")).body
-        let regex = try! NSRegularExpression(pattern: "<pre><code>(.*?)</code></pre>", options: [.dotMatchesLineSeparators])
+        let regex = try! NSRegularExpression(pattern: "<pre><code[^>]*>(.*?)</code></pre>", options: [.dotMatchesLineSeparators])
         let ns = NSString(string: body)
         return regex.matches(in: body, range: NSRange(location: 0, length: ns.length)).map { m in
             ns.substring(with: m.range(at: 1))
+                .replacingOccurrences(of: "<span class=\"tok-[a-z]+\">", with: "", options: .regularExpression)
+                .replacingOccurrences(of: "</span>", with: "")
                 .replacingOccurrences(of: "&lt;", with: "<")
                 .replacingOccurrences(of: "&gt;", with: ">")
                 .replacingOccurrences(of: "&amp;", with: "&")

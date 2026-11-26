@@ -417,10 +417,12 @@ final class DocumentHTMLTests: XCTestCase {
         XCTAssertEqual(body("```\n```\n"), "<pre><code></code></pre>\n")
     }
 
-    func testTheInfoStringIsNotShown() {
+    /// The info string's first word is a class (spec R20), never text: with the tags stripped, `swift` is nowhere.
+    func testTheInfoStringIsAClassNotText() {
         let html = body("```swift {highlight: [1]}\nlet x = 1\n```\n")
-        XCTAssertEqual(html, "<pre><code>let x = 1\n</code></pre>\n")
-        XCTAssertFalse(html.contains("swift"))
+        XCTAssertEqual(html, "<pre><code class=\"language-swift\"><span class=\"tok-keyword\">let</span> x = <span class=\"tok-number\">1</span>\n</code></pre>\n")
+        let text = html.replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression)
+        XCTAssertFalse(text.contains("swift"))
     }
 
     func testIndentedCode() {
