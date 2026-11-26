@@ -173,7 +173,8 @@ private struct Builder {
     /// Parses `units` (the document with masks, the same UTF-16 length) through `TableTails` and points `range(of:)` at the result.
     private mutating func parse(_ units: [UInt16]) -> TableTails.Parsed {
         maskedUnits = units
-        let parsed = TableTails.parse(String(decoding: units, as: UTF16.self))
+        // Smart punctuation off, as in the export: both hand `SupSubSyntax` the same text, and every tree string reads as typed.
+        let parsed = TableTails.parse(String(decoding: units, as: UTF16.self), options: [.disableSmartOpts])
         tails = parsed.inserted.isEmpty ? nil : parsed
         // cmark's columns count UTF-8 bytes of what it parsed: a mask (three bytes for one `[`) or a blanked line changes them.
         parsedSrc = parsed.inserted.isEmpty && !hasMasks && definitions.isEmpty ? src : SourceText(parsed.text)

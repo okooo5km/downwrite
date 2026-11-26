@@ -506,3 +506,19 @@ Use \*\*kwargs for O(n^2^) and \*args\*
 ## sup-emphasis-after-escaped-caret sup:"2"
 
 \_^\_ x^*2*^
+
+## sup-smart-apostrophe-quote sup:"2"
+
+it's "x^2^"
+
+## sup-smart-single-quotes sup:"2" sup:"3"
+
+the 'm^2^' unit isn't 'm^3^'
+
+## sup-smart-dashes sup:"2"
+
+He wrote -- "x^2^" -- and more
+
+## sup-smart-ellipsis sup:"2"
+
+so... "x^2^" holds
