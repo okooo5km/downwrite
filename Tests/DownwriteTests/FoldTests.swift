@@ -1196,4 +1196,22 @@ final class FoldTests: XCTestCase {
         XCTAssertNotNil(h.attrs(at: h.index(of: "body"))[.dwCalloutBar])
         XCTAssertTrue(NSAttributedString(attributedString: reference.storage).isEqual(to: h.storage), "never folded and unfolded look the same")
     }
+
+    // MARK: Emoji (X4)
+
+    func testAFoldedLineDrawsNoEmojiAndUnfoldingBringsItBack() throws {
+        let h = EditorHarness(text: "# Head\n\nParty :tada: here\n\n# Next\n")
+        closeWhenDone(h)
+        h.select(h.textView.string.utf16.count)
+        let at = h.index(of: ":tada:")
+        let layout = h.textView.layoutManager as! DWLayoutManager
+        XCTAssertNotNil(h.attrs(at: at)[.dwEmoji], "precondition: the emoji shows")
+        let region = try XCTUnwrap(h.coordinator.analysis.foldRegions.first { $0.headerLines.lowerBound == 0 })
+        h.coordinator.setFoldState(FoldState().toggled(region))
+        XCTAssertNil(h.attrs(at: at)[.dwEmoji], "a hidden line carries no emoji")
+        XCTAssertNil(layout.emojiRect(forCharacterAt: at), "…so none is drawn")
+        h.coordinator.setFoldState(FoldState())
+        XCTAssertNotNil(h.attrs(at: at)[.dwEmoji], "unfolded, it is back")
+        XCTAssertNotNil(layout.emojiRect(forCharacterAt: at))
+    }
 }

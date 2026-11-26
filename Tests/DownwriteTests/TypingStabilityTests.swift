@@ -15,14 +15,14 @@ final class TypingStabilityTests: XCTestCase {
     /// Points a value may wander outside the interval between where it started and where it settled.
     private let tolerance: CGFloat = 0.5
 
-    /// A long document of headings, lists, a task, quotes, a callout and a code fence (no table, diagram or image card: those load web
+    /// A long document of headings, lists, a task, quotes, a callout, an emoji shortcode and a code fence (no table, diagram or image card: those load web
     /// content), ending in a plain paragraph to type at.
     private var mixedDocument: String {
         let section = { (i: Int) in
             """
             ## Section \(i)
 
-            Some text with **bold**, *italic* and `code` in it, long enough to wrap across the column at least once or twice here.
+            Some text with **bold**, *italic*, :tada: and `code` in it, long enough to wrap across the column at least once or twice here.
 
             - item one
             - item two
@@ -136,7 +136,7 @@ final class TypingStabilityTests: XCTestCase {
     private let everyMark = """
     # Top
 
-    Intro with **bold**, ==marked==, `code` and a [link](https://example.com), with a note[^1].
+    Intro with **bold**, ==marked==, `code`, :rocket: and a [link](https://example.com), with a note[^1].
 
     [^1]: The note.
 
@@ -166,7 +166,7 @@ final class TypingStabilityTests: XCTestCase {
     """
 
     /// The attribute keys a document with every kind of mark must carry, so that the no-op test cannot pass on a plain document.
-    private let everyKey: [NSAttributedString.Key] = [.dwBullet, .dwCheckbox, .dwCallout, .dwCalloutBar, .dwFootnote, .dwFold, .dwFoldChip, .dwPill, .dwRule,
+    private let everyKey: [NSAttributedString.Key] = [.dwBullet, .dwCheckbox, .dwCallout, .dwCalloutBar, .dwFootnote, .dwFold, .dwFoldChip, .dwEmoji, .dwPill, .dwRule,
                                                       .dwQuoteDepth, .dwQuoteBarColor, .dwBlockBackground, .kern, .strikethroughStyle, .underlineStyle]
 
     func testRestylingAnUnchangedDocumentWritesNothing() throws {
@@ -198,6 +198,28 @@ final class TypingStabilityTests: XCTestCase {
         code.type("x")
         code.placeCaret(at: code.storage.length)
         XCTAssertEqual(code.recordEdits { code.coordinator.restyleAll() }, [], "highlighted code, after typing in a block")
+    }
+
+    /// E4: typing a shortcode shows its text while the caret is on it, and moving the caret away turns it into an emoji by restyling that
+    /// one line, nothing else.
+    func testTypingAShortcodeThenLeavingItRestylesOnlyItsLine() {
+        let h = harness(longPlainDocument(paragraphs: 40))
+        closeWhenDone(h)
+        h.type(" :tada")
+        let at = h.storage.length - ":tada".utf16.count
+        XCTAssertTrue(h.coordinator.analysis.emoji.isEmpty, "precondition: no closing colon yet")
+        h.type(":")
+        XCTAssertEqual(h.coordinator.analysis.emoji.map(\.range), [NSRange(location: at, length: 6)], "the closing colon makes it a shortcode")
+        XCTAssertNil(h.attrs(at: at)[.dwEmoji], "the caret touches it, so its text shows")
+        let text = h.textView.string as NSString
+        let paragraph = text.paragraphRange(for: NSRange(location: at, length: 0))
+        let edits = h.recordEdits { h.select(paragraph.location - 2) }
+        XCTAssertNotNil(h.attrs(at: at)[.dwEmoji], "the caret left: the emoji shows")
+        XCTAssertFalse(edits.isEmpty, "precondition: the move is reported")
+        for edit in edits {
+            XCTAssertTrue(edit.location >= paragraph.location && NSMaxRange(edit) <= NSMaxRange(paragraph),
+                          "moving the caret away edited \(edit) outside the shortcode's line \(paragraph); all edits \(edits)")
+        }
     }
 
     /// The first position where two attributed strings differ, with both sides' attributes, for a failure message.

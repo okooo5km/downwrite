@@ -193,4 +193,18 @@ final class SourceViewTests: XCTestCase {
         XCTAssertTrue(b.isHidden(at: b.index(of: "**bold**")), "the other window is still formatted")
         XCTAssertEqual(b.coordinator.tableOverlay.grids.count, 1)
     }
+
+    func testTheSourceViewShowsShortcodesAsTextAndTheFormattedViewDrawsTheEmojiAgain() {
+        let h = EditorHarness(text: "Party :tada: here\n\nlast\n")
+        closeWhenDone(h)
+        h.select(h.textView.string.utf16.count)
+        let at = h.index(of: ":tada:")
+        XCTAssertNotNil(h.attrs(at: at)[.dwEmoji], "precondition: the formatted editor draws the emoji")
+        h.coordinator.setSourceMode(true)
+        XCTAssertNil(h.attrs(at: at)[.dwEmoji], "no emoji in the source view")
+        for offset in 0..<6 { XCTAssertFalse(h.isHidden(at: at + offset), "the shortcode's text shows (+\(offset))") }
+        XCTAssertNil(h.attrs(at: at)[.kern])
+        h.coordinator.setSourceMode(false)
+        XCTAssertNotNil(h.attrs(at: at)[.dwEmoji], "back in the formatted view the emoji returns")
+    }
 }

@@ -226,10 +226,12 @@ final class MarkdownStyler {
         look.bold = header
         storage.beginEditing()
         storage.setAttributes(base, range: all)
-        for run in analysis.runs(in: all, selection: selection) {
+        let runs = analysis.runs(in: all, selection: selection)
+        for run in runs {
             let attrs = runAttributes(run.flags, line: line, look: look)
             if !attrs.isEmpty { storage.addAttributes(attrs, range: run.range) }
         }
+        applyEmoji(analysis.emoji, line: line, runs: runs, storage: storage, look: look)
         storage.endEditing()
     }
 
@@ -346,6 +348,12 @@ final class MarkdownStyler {
         }
 
         applyFootnoteMarks(onLine: index, analysis: analysis, runs: runs, storage: storage, look: look, font: font)
+        // Hidden shortcodes are drawn as their emoji (after the branches above: a line that is only `:tada:` has every character
+        // hidden, and the emoji's own advance replaces the zero one `keepLineMetrics` gave it there).
+        let shortcodes = analysis.emojiIndices(onLine: index)
+        if !shortcodes.isEmpty {
+            applyEmoji(analysis.emoji[shortcodes], line: line, runs: runs, storage: storage, look: look)
+        }
 
         if let header = preview.foldHeaders[index] {
             applyFoldMarks(header, line: line, index: index, runs: runs, storage: storage, task: task)
@@ -379,6 +387,24 @@ final class MarkdownStyler {
                                     font: typography.font(size: look.size, bold: look.bold, mono: look.mono), raise: 0, gap: 0)
             storage.addAttribute(.dwFootnote, value: mark, range: NSRange(location: token.location, length: 1))
             keepLineMetrics(storage, at: token.location, font: font, advance: mark.advance)
+        }
+    }
+
+    /// Every shortcode in `spans` whose marker is hidden (decided by the marker's reveal, through the runs: a table shown as source keeps
+    /// every marker visible) gets an `EmojiMark` on its first character. That character takes the font the shortcode would have if it
+    /// showed (heading size, bold …) and a kern that makes it advance exactly the emoji's width; the rest of the shortcode stays hidden.
+    private func applyEmoji<S: Sequence, R: Collection>(_ spans: S, line: LineStyle, runs: R, storage: NSTextStorage, look: LineLook)
+        where S.Element == EmojiSpan, R.Element == StyleRun {
+        for span in spans {
+            let at = span.range.location
+            guard span.range.length > 0, NSMaxRange(span.range) <= storage.length,
+                  let run = runs.first(where: { NSLocationInRange(at, $0.range) }), run.flags.contains(.hidden) else { continue }
+            var shown = run.flags
+            shown.remove(.hidden)
+            let font = (runAttributes(shown, line: line, look: look)[.font] as? NSFont) ?? typography.font(size: look.size, bold: look.bold, mono: look.mono)
+            let mark = EmojiMark(emoji: span.emoji, font: font)
+            storage.addAttribute(.dwEmoji, value: mark, range: NSRange(location: at, length: 1))
+            keepLineMetrics(storage, at: at, font: font, advance: mark.width)
         }
     }
 

@@ -565,4 +565,69 @@ final class StylerTests: XCTestCase {
             }
         }
     }
+
+    // MARK: Emoji shortcodes (E3, E4)
+
+    private func emojiHarness(_ text: String) -> EditorHarness {
+        let h = EditorHarness(text: text)
+        closeWhenDone(h)
+        h.select(h.textView.string.utf16.count)
+        return h
+    }
+
+    private func emojiMark(_ h: EditorHarness, at index: Int) -> EmojiMark? { h.attrs(at: index)[.dwEmoji] as? EmojiMark }
+
+    func testAHiddenShortcodeCarriesItsEmojiOnItsFirstCharacterInTheFontItWouldHave() throws {
+        let text = "# Head :tada:\n\nParty :tada: and **bold :rocket:** end\n\nlast\n"
+        let h = emojiHarness(text)
+        let head = h.index(of: ":tada:\n"), body = h.index(of: ":tada: and"), bold = h.index(of: ":rocket:")
+        let cases: [(at: Int, emoji: String, name: String, font: NSFont)] = [
+            (head, "🎉", ":tada:", h.font(at: h.index(of: "Head"))),
+            (body, "🎉", ":tada:", h.font(at: h.index(of: "Party"))),
+            (bold, "🚀", ":rocket:", h.font(at: h.index(of: "bold"))),
+        ]
+        for c in cases {
+            let mark = try XCTUnwrap(emojiMark(h, at: c.at), c.name)
+            XCTAssertEqual(mark.emoji, c.emoji)
+            XCTAssertEqual(mark.font, c.font, "\(c.name) at \(c.at): the font the shortcode would have if it showed")
+            XCTAssertEqual(h.font(at: c.at), c.font, "the mark's character keeps that font, so the line keeps its height")
+            XCTAssertEqual(h.color(at: c.at), NSColor.clear, "…but draws nothing itself")
+            XCTAssertGreaterThan(mark.width, c.font.pointSize * 0.8, "an emoji is about a square")
+            let colon = (":" as NSString).size(withAttributes: [.font: c.font]).width
+            XCTAssertEqual(CGFloat((h.attrs(at: c.at)[.kern] as? NSNumber)?.doubleValue ?? 0) + colon, mark.width, accuracy: 0.001,
+                           "the first character advances exactly the emoji's width")
+            for offset in 1..<c.name.utf16.count {
+                XCTAssertTrue(h.isHidden(at: c.at + offset), "\(c.name) character \(offset) is hidden")
+                XCTAssertNil(emojiMark(h, at: c.at + offset), "only the first character carries the mark")
+            }
+        }
+        XCTAssertGreaterThan(cases[0].font.pointSize, cases[1].font.pointSize, "precondition: the heading's emoji is larger")
+        XCTAssertTrue(cases[2].font.isBold)
+        XCTAssertEqual(h.textView.string, text, "nothing is deleted")
+        XCTAssertNil(emojiMark(h, at: h.index(of: "Party")))
+    }
+
+    func testASelectionTouchingTheShortcodeShowsItsTextAndLeavingBringsTheEmojiBack() {
+        let h = emojiHarness("Party :tada: end\n\nlast\n")
+        let at = h.index(of: ":tada:"), end = at + ":tada:".utf16.count
+        XCTAssertNotNil(emojiMark(h, at: at), "precondition: the emoji shows while the caret is away")
+        for (loc, len) in [(at, 0), (at + 3, 0), (end, 0), (0, at + 1), (at + 2, 2), (end, 3)] {
+            h.select(loc, len)
+            XCTAssertNil(emojiMark(h, at: at), "no emoji with the selection at \(loc)+\(len)")
+            for offset in 0..<(end - at) { XCTAssertFalse(h.isHidden(at: at + offset), "the literal shortcode shows (\(loc)+\(len), +\(offset))") }
+            XCTAssertEqual(h.color(at: at), palette(h).marker.nsColor, "in the marker colour")
+        }
+        for (loc, len) in [(at - 1, 0), (0, at - 1), (end + 1, 0)] {
+            h.select(loc, len)
+            XCTAssertNotNil(emojiMark(h, at: at), "the emoji is back with the selection at \(loc)+\(len)")
+        }
+    }
+
+    func testNoEmojiInATableShownAsSourceNorForAShortcodeThatIsNotOne() {
+        let h = emojiHarness("> | a | b |\n> | --- | --- |\n> | :tada: | x |\n\n`:tada:` and 10:30:45 and :nope:\n\nlast\n")
+        var marks = 0
+        h.storage.enumerateAttribute(.dwEmoji, in: NSRange(location: 0, length: h.storage.length), options: []) { v, _, _ in if v != nil { marks += 1 } }
+        XCTAssertEqual(marks, 0, "a quoted table shows its markers, and the rest are not shortcodes")
+        XCTAssertFalse(h.isHidden(at: h.index(of: ":tada: |")), "the literal shows in the source table")
+    }
 }

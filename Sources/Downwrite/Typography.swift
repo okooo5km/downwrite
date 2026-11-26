@@ -130,6 +130,44 @@ extension NSAttributedString.Key {
     /// On the first character of a hidden footnote reference (`[^label]`) or of a numbered note's hidden label token (`[^label]:`): a
     /// `FootnoteMark` for the layout manager to draw as the note's number.
     static let dwFootnote = NSAttributedString.Key("dw.footnote")
+    /// On the first character of a hidden `:shortcode:`: an `EmojiMark` for the layout manager to draw in its place.
+    static let dwEmoji = NSAttributedString.Key("dw.emoji")
+}
+
+/// What the layout manager draws in place of a hidden `:shortcode:`: the emoji, at the size of the font the shortcode would have if it
+/// showed, on the line's baseline. Attached to the shortcode's first character together with a `.kern` that makes that character advance
+/// exactly `width`. The styler measures the emoji once with CoreText (font fallback included) and the layout manager draws a `CTLine`
+/// of the same string, so the room reserved and the ink cannot disagree.
+final class EmojiMark: NSObject {
+    let emoji: String
+    let font: NSFont
+    /// Typographic advance of the emoji in `font`.
+    let width: CGFloat
+    /// Typographic ascent and descent of that line (the emoji's fallback font, not `font`'s own).
+    let ascent: CGFloat
+    let descent: CGFloat
+
+    init(emoji: String, font: NSFont) {
+        self.emoji = emoji; self.font = font
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: emoji, attributes: [.font: font]))
+        var a: CGFloat = 0, d: CGFloat = 0, l: CGFloat = 0
+        width = CGFloat(CTLineGetTypographicBounds(line, &a, &d, &l))
+        ascent = a; descent = d
+    }
+
+    /// The line the layout manager draws.
+    var line: CTLine { CTLineCreateWithAttributedString(NSAttributedString(string: emoji, attributes: [.font: font])) }
+
+    override func isEqual(_ object: Any?) -> Bool {
+        guard let o = object as? EmojiMark else { return false }
+        return emoji == o.emoji && font == o.font && width == o.width && ascent == o.ascent && descent == o.descent
+    }
+
+    override var hash: Int {
+        var h = Hasher()
+        h.combine(emoji); h.combine(width)
+        return h.finalize()
+    }
 }
 
 /// What the layout manager draws for a foldable header: a chevron (always while the region is folded, otherwise only while
