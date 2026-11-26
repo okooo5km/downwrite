@@ -21,9 +21,10 @@ final class DocumentAssembleTests: XCTestCase {
     }
 
     private func page(_ markdown: String, name: String = "doc.md", target: DocumentHTML.Target = .screen,
-                      images: [String: DocumentHTML.ImageOutcome] = [:], diagrams: [DocumentHTML.DiagramOutcome] = []) -> (html: String, omissions: [DocumentHTML.Omission]) {
+                      images: [String: DocumentHTML.ImageOutcome] = [:], diagrams: [DocumentHTML.DiagramOutcome] = [],
+                      fonts: [DocumentHTML.FontFace] = []) -> (html: String, omissions: [DocumentHTML.Omission]) {
         let p = DocumentHTML.prepare(markdown, options: .init(target: target, documentName: name))
-        return DocumentHTML.assemble(p, images: images, diagrams: diagrams)
+        return DocumentHTML.assemble(p, images: images, diagrams: diagrams, fonts: fonts)
     }
 
     private func main(_ html: String) -> String {
@@ -35,7 +36,8 @@ final class DocumentAssembleTests: XCTestCase {
 
     func testThePageStartsWithTheDoctypeThenThePolicyBeforeAnythingElseInTheHead() {
         let html = page("# T\n\ntext\n").html
-        let csp = "<meta http-equiv=\"Content-Security-Policy\" content=\"\(HTMLSupport.contentSecurityPolicy)\">"
+        let csp = "<meta http-equiv=\"Content-Security-Policy\" content=\"\(HTMLSupport.contentSecurityPolicy(allowingEmbeddedFonts: true))\">"
+        XCTAssertTrue(csp.contains("font-src data:"), "the export page allows the embedded diagram fonts")
         XCTAssertTrue(html.hasPrefix("<!doctype html>\n<html>\n<head>\n\(csp)\n<meta charset=\"utf-8\">\n"), String(html.prefix(400)))
         XCTAssertEqual(html.components(separatedBy: "<head>").count, 2)
         XCTAssertTrue(html.hasSuffix("</main>\n</body>\n</html>\n"))
@@ -162,6 +164,65 @@ final class DocumentAssembleTests: XCTestCase {
         let out = page("```mermaid\nA\n```\n\n```mermaid\nB\n```\n", diagrams: [.svg("<svg/>")])
         XCTAssertTrue(main(out.html).contains("<div class=\"dw-diagram\"><svg/></div>"))
         XCTAssertTrue(main(out.html).contains("<p class=\"dw-note\">Diagram could not be rendered: not rendered</p>\n<pre><code>B</code></pre>"))
+    }
+
+    func testAnUnsupportedDiagramIsTheNoteAboveItsSource() {
+        let out = page("```mermaid\njourney\n  title <My day>\n```\n", diagrams: [.unsupported(kind: "journey")])
+        XCTAssertEqual(main(out.html), "<p class=\"dw-note\">Downwrite cannot draw journey diagrams yet.</p>\n<pre><code>journey\n  title &lt;My day&gt;</code></pre>\n")
+        let hostile = page("```mermaid\nx\n```\n", diagrams: [.unsupported(kind: "<b>&x")])
+        XCTAssertTrue(main(hostile.html).contains("<p class=\"dw-note\">Downwrite cannot draw &lt;b&gt;&amp;x diagrams yet.</p>"), main(hostile.html))
+    }
+
+    /// The diagram slot is filled with the drawing or the note and the source as plain text: nothing (a code highlighter's spans
+    /// included) gets inside either.
+    func testADiagramSlotHoldsOnlyTheDrawingOrThePlainSource() {
+        let md = "```mermaid\ngraph TD\n  A --> B\n```\n\n```mermaid\njourney\n```\n\n```mermaid\nflowchat TD\n```\n"
+        let body = main(page(md, diagrams: [.svg("<svg viewBox=\"0 0 1 1\"><g/></svg>"), .unsupported(kind: "journey"), .failed(reason: "Unknown diagram type")]).html)
+        XCTAssertEqual(body, "<div class=\"dw-diagram\"><svg viewBox=\"0 0 1 1\"><g/></svg></div>\n"
+            + "<p class=\"dw-note\">Downwrite cannot draw journey diagrams yet.</p>\n<pre><code>journey</code></pre>\n"
+            + "<p class=\"dw-note\">Diagram could not be rendered: Unknown diagram type</p>\n<pre><code>flowchat TD</code></pre>\n")
+        XCTAssertFalse(body.contains("<span"))
+    }
+
+    // MARK: Embedded diagram fonts (plan D8)
+
+    private let fakeFonts = [
+        DocumentHTML.FontFace(family: "Inter", weight: 700, mime: "font/woff2", data: Data("bold".utf8)),
+        DocumentHTML.FontFace(family: "Inter", weight: 400, mime: "font/woff2", data: Data("regular".utf8)),
+    ]
+
+    func testTheFontsAreOneBlockInTheHeadWhenADiagramIsDrawn() {
+        let html = page("# T\n\n```mermaid\ngraph TD\n```\n", diagrams: [.svg("<svg/>")], fonts: fakeFonts).html
+        let head = String(html[..<html.range(of: "</head>")!.lowerBound])
+        let regular = "@font-face{font-family:\"Inter\";font-weight:400;font-style:normal;font-display:block;src:url(data:font/woff2;base64,\(Data("regular".utf8).base64EncodedString())) format(\"woff2\")}"
+        let bold = "@font-face{font-family:\"Inter\";font-weight:700;font-style:normal;font-display:block;src:url(data:font/woff2;base64,\(Data("bold".utf8).base64EncodedString())) format(\"woff2\")}"
+        XCTAssertTrue(head.contains("<style>" + regular + "\n" + bold + "</style>\n"), "one block, by weight: \(head)")
+        XCTAssertEqual(html.components(separatedBy: "@font-face").count - 1, 2)
+        XCTAssertEqual(html.components(separatedBy: "<style>").count, 3, "the page's style and the font block")
+        XCTAssertFalse(main(html).contains("@font-face"), "not in the body")
+        // The policy is still the first element in the head, and `<meta charset>` still within the first 1,024 bytes.
+        XCTAssertTrue(html.hasPrefix("<!doctype html>\n<html>\n<head>\n<meta http-equiv=\"Content-Security-Policy\""))
+        XCTAssertLessThan(html.utf8.distance(from: html.startIndex, to: html.range(of: "<meta charset")!.lowerBound), 1024)
+        XCTAssertLessThan(html.range(of: "<style>" + PrintStyle.css(for: .screen))!.lowerBound, html.range(of: "@font-face")!.lowerBound)
+    }
+
+    func testNoFontBlockWithoutADrawnDiagramOrWithoutFonts() {
+        let noDiagram = page("# T\n\ntext\n", fonts: fakeFonts).html
+        let failed = page("```mermaid\nx\n```\n", diagrams: [.failed(reason: "bad")], fonts: fakeFonts).html
+        let unsupported = page("```mermaid\njourney\n```\n", diagrams: [.unsupported(kind: "journey")], fonts: fakeFonts).html
+        let noFonts = page("```mermaid\nx\n```\n", diagrams: [.svg("<svg/>")]).html
+        for (name, html) in [("no diagram", noDiagram), ("failed", failed), ("unsupported", unsupported), ("no fonts", noFonts)] {
+            XCTAssertFalse(html.contains("@font-face"), name)
+            XCTAssertEqual(html.components(separatedBy: "<style>").count, 2, name)
+        }
+    }
+
+    func testTheFontBlockIsTheSameBytesWhateverOrderTheFontsComeIn() {
+        let md = "```mermaid\ngraph TD\n```\n"
+        let a = page(md, diagrams: [.svg("<svg/>")], fonts: fakeFonts).html
+        let b = page(md, diagrams: [.svg("<svg/>")], fonts: fakeFonts.reversed()).html
+        XCTAssertEqual(a, b)
+        XCTAssertEqual(a, page(md, diagrams: [.svg("<svg/>")], fonts: fakeFonts).html)
     }
 
     func testDiagramOutputThatCarriesAScriptOrAHandlerIsNotIncluded() {

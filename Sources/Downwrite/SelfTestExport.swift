@@ -84,7 +84,7 @@ extension SelfTest {
         controller.snapshot = { .init(text: "```mermaid\ngraph TD\n  A-->B\n```\n", fileURL: work, displayName: "work.md") }
         controller.renderDiagram = { _ in
             try? await Task.sleep(nanoseconds: 2_000_000_000)
-            return .failure(.failed("slow on purpose"))
+            return .failed(reason: "slow on purpose")
         }
         controller.chooseDestination = { _, _, _ in nil }
         controller.presentOmissions = { _ in }
@@ -188,7 +188,7 @@ extension SelfTest {
         lines += ["```mermaid", "graph TD", "  A-->B", "```", ""]
         let big = lines.joined(separator: "\n")
         controller.snapshot = { .init(text: big, fileURL: work, displayName: "big.md") }
-        controller.renderDiagram = { source in await MermaidService.shared.render(source, dark: false) }
+        controller.renderDiagram = { await DocumentOutputController.renderNatively($0) }
         var running = true
         var longest = 0.0
         let heartbeat = Task { @MainActor in

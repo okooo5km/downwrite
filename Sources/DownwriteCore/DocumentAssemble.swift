@@ -18,8 +18,25 @@ extension DocumentHTML {
     /// What the renderer made of one Mermaid diagram.
     public enum DiagramOutcome: Sendable, Equatable {
         case svg(String)
-        /// `reason` is one line, ready to show (for example `MermaidSupport.friendlyError`'s text, `timed out`, `renderer not responding`).
+        /// `reason` is one line, ready to show (for example the renderer's syntax error, `timed out`, `renderer not responding`).
         case failed(reason: String)
+        /// A diagram type Downwrite does not draw; `kind` is the keyword as written (`journey`).
+        case unsupported(kind: String)
+    }
+
+    /// A font file the page embeds for the diagrams (the app passes the bundled Inter faces; Core never reads font files).
+    public struct FontFace: Sendable, Equatable {
+        public var family: String
+        public var weight: Int
+        /// `font/woff2`, `font/woff`, `font/ttf` or `font/otf`.
+        public var mime: String
+        public var data: Data
+        public init(family: String, weight: Int, mime: String, data: Data) {
+            self.family = family
+            self.weight = weight
+            self.mime = mime
+            self.data = data
+        }
     }
 
     // MARK: Step 2
@@ -28,8 +45,10 @@ extension DocumentHTML {
     ///
     /// `images` has an outcome for every source `prepare` listed; one that is missing is treated like a file that is not there. `diagrams`
     /// has one outcome per Mermaid fence, in order; a missing one is shown as a note. The sanitiser has already run over the body, so
-    /// the diagrams (with their own `<style>`) are put in afterwards.
-    public static func assemble(_ p: Prepared, images: [String: ImageOutcome], diagrams: [DiagramOutcome]) -> (html: String, omissions: [Omission]) {
+    /// the diagrams (with their own `<style>`) are put in afterwards. `fonts` are written as one block of `@font-face` rules when at least
+    /// one diagram is drawn, and not otherwise.
+    public static func assemble(_ p: Prepared, images: [String: ImageOutcome], diagrams: [DiagramOutcome],
+                                fonts: [FontFace] = []) -> (html: String, omissions: [Omission]) {
         func outcome(_ source: String) -> ImageOutcome {
             if let known = images[source] { return known }
             switch LinkPolicy.imageSourceKind(source) {
@@ -55,7 +74,10 @@ extension DocumentHTML {
         }
 
         let body = p.diagrams.isEmpty ? withImages : fillSlots(in: withImages, sources: p.diagrams, outcomes: diagrams)
-        let csp = "<meta http-equiv=\"Content-Security-Policy\" content=\"\(HTMLSupport.contentSecurityPolicy)\">"
+        let csp = "<meta http-equiv=\"Content-Security-Policy\" content=\"\(HTMLSupport.contentSecurityPolicy(allowingEmbeddedFonts: true))\">"
+        let drawsADiagram = diagrams.prefix(p.diagrams.count).contains { if case .svg = $0 { return true } else { return false } }
+        // After the page's own style, not straight after the policy: the faces are large, and `<meta charset>` belongs in the first 1,024 bytes.
+        let fontBlock = drawsADiagram && !fonts.isEmpty ? "\n<style>" + fontFaceRules(fonts) + "</style>" : ""
         let html = """
         <!doctype html>
         <html>
@@ -65,13 +87,32 @@ extension DocumentHTML {
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="color-scheme" content="light">
         <title>\(DocumentRenderer.escapeText(p.title))</title>
-        <style>\(PrintStyle.css(for: p.target))</style>
+        <style>\(PrintStyle.css(for: p.target))</style>\(fontBlock)
         </head>
         <body>
         <main>
 
         """ + body + "</main>\n</body>\n</html>\n"
         return (html, omissions)
+    }
+
+    /// `@font-face` rules for `fonts`, in a fixed order (family, then weight), so the same fonts give the same bytes.
+    static func fontFaceRules(_ fonts: [FontFace]) -> String {
+        let sorted = fonts.sorted { ($0.family, $0.weight) < ($1.family, $1.weight) }
+        return sorted.map { face in
+            let family = face.family.filter { $0.isLetter || $0.isNumber || $0 == " " || $0 == "-" || $0 == "_" }
+            let mime = face.mime.filter { $0.isLetter || $0.isNumber || $0 == "/" || $0 == "-" || $0 == "+" || $0 == "." }
+            let format: String
+            switch mime {
+            case "font/woff2": format = " format(\"woff2\")"
+            case "font/woff": format = " format(\"woff\")"
+            case "font/ttf": format = " format(\"truetype\")"
+            case "font/otf": format = " format(\"opentype\")"
+            default: format = ""
+            }
+            return "@font-face{font-family:\"\(family)\";font-weight:\(face.weight);font-style:normal;font-display:block;"
+                + "src:url(data:\(mime);base64,\(face.data.base64EncodedString()))\(format)}"
+        }.joined(separator: "\n")
     }
 
     /// The name to show for an image that is not there and has no alt text: the last part of its path.
@@ -116,6 +157,9 @@ extension DocumentHTML {
             reason = "the diagram output was not safe to include"
         case .failed(let why):
             reason = why
+        case .unsupported(let kind):
+            return "<p class=\"dw-note\">" + DocumentRenderer.escapeText(MermaidSupport.unsupportedNote(kind: kind)) + "</p>\n<pre><code>"
+                + DocumentRenderer.escapeText(source) + "</code></pre>"
         }
         if reason.isEmpty { reason = "unknown error" }
         return "<p class=\"dw-note\">Diagram could not be rendered: " + DocumentRenderer.escapeText(reason) + "</p>\n<pre><code>"

@@ -39,7 +39,10 @@ final class DocumentOutputController: ObservableObject {
     var snapshot: () -> Snapshot = { Snapshot(text: "", fileURL: nil, displayName: "Untitled") }
     /// The window that hosts the sheets, set by the scene.
     var hostWindow: () -> NSWindow? = { nil }
-    var renderDiagram: @MainActor (String) async -> Result<String, MermaidError> = { await MermaidService.shared.render($0, dark: false) }
+    /// One diagram's outcome. The default draws it natively in the fixed light theme (R13, R20) on the renderer's own thread.
+    var renderDiagram: @MainActor (String) async -> DocumentHTML.DiagramOutcome = { await DocumentOutputController.renderNatively($0) }
+    /// The fonts the page embeds when it has a diagram (the bundled Inter).
+    var diagramFonts: () -> [DocumentHTML.FontFace] = { DiagramFonts.faces }
     /// A diagram that takes longer than this is given up on, and the rest of the export does not try again (R15).
     var diagramTimeout: TimeInterval = 20
     var remoteImageTimeout: TimeInterval = 8
@@ -201,12 +204,28 @@ final class DocumentOutputController: ObservableObject {
         let outcomes = await renderDiagrams(prepared.diagrams)
         guard !windowClosed else { return nil }
 
-        let assembled = await Task.detached(priority: .userInitiated) { DocumentHTML.assemble(prepared, images: images, diagrams: outcomes) }.value
+        let fonts = diagramFonts()
+        let assembled = await Task.detached(priority: .userInitiated) { DocumentHTML.assemble(prepared, images: images, diagrams: outcomes, fonts: fonts) }.value
         return windowClosed ? nil : Output(html: assembled.html, omissions: assembled.omissions)
     }
 
+    /// The theme every export draws diagrams in: the Downwrite light palette, whatever the window shows (R13).
+    static let exportDiagramTheme = Palette.palette(for: .light).diagramTheme()
+
+    /// The default `renderDiagram`: `DiagramRenderer` on its render thread (the main actor only waits), mapped onto the page's outcomes.
+    static func renderNatively(_ source: String) async -> DocumentHTML.DiagramOutcome {
+        guard let rendered = await DiagramRenderer.shared.render(source: source, theme: exportDiagramTheme) else {
+            return .failed(reason: "not rendered")
+        }
+        switch rendered.result {
+        case .svg(let svg, _, _): return .svg(svg)
+        case .unsupported(let kind): return .unsupported(kind: kind)
+        case .syntaxError(let message): return .failed(reason: message)
+        }
+    }
+
     private enum Race {
-        case rendered(Result<String, MermaidError>)
+        case rendered(DocumentHTML.DiagramOutcome)
         case timedOut
     }
 
@@ -224,8 +243,8 @@ final class DocumentOutputController: ObservableObject {
         }
     }
 
-    /// One diagram against the clock. `MermaidService.render` ignores cancellation, so this is not a task group (which would wait for it
-    /// for ever): two plain tasks race, and the loser's result is dropped.
+    /// One diagram against the clock. A render on the renderer's thread cannot be cancelled, so this is not a task group (which would wait
+    /// for it to the end): two plain tasks race, and the loser's result is dropped.
     private func race(_ source: String) async -> Race {
         let limit = diagramTimeout
         let render = renderDiagram
@@ -249,9 +268,7 @@ final class DocumentOutputController: ObservableObject {
                 continue
             }
             switch await race(source) {
-            case .rendered(.success(let svg)): outcomes.append(.svg(svg))
-            case .rendered(.failure(.unavailable)): outcomes.append(.failed(reason: "the diagram renderer is not available"))
-            case .rendered(.failure(.failed(let why))): outcomes.append(.failed(reason: why))
+            case .rendered(let outcome): outcomes.append(outcome)
             case .timedOut:
                 stuck = true
                 outcomes.append(.failed(reason: "timed out"))

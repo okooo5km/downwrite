@@ -1,5 +1,6 @@
 import AppKit
 import CoreText
+import DownwriteCore
 
 /// The bundled Inter faces the native Mermaid diagrams are drawn with (spec "Font", plan D8).
 ///
@@ -76,11 +77,9 @@ enum DiagramFonts {
         registered[nearestWeight(weight)]?.url
     }
 
-    /// The four faces' bytes for an `@font-face` block (export, step 13). Faces whose file is missing are left out.
-    static var faces: [(weight: Int, mime: String, data: Data)] {
-        files.compactMap { file in
-            guard let url = AppResources.url(file.name, "woff2"), let data = try? Data(contentsOf: url) else { return nil }
-            return (file.weight, "font/woff2", data)
-        }
+    /// The four faces' bytes for the export's `@font-face` block, read once. Faces whose file is missing are left out.
+    static let faces: [DocumentHTML.FontFace] = files.compactMap { file in
+        guard let url = AppResources.url(file.name, "woff2"), let data = try? Data(contentsOf: url) else { return nil }
+        return DocumentHTML.FontFace(family: family, weight: file.weight, mime: "font/woff2", data: data)
     }
 }

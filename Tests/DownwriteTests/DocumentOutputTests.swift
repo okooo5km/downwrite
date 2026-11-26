@@ -4,6 +4,7 @@ import PDFKit
 import WebKit
 @testable import Downwrite
 import DownwriteCore
+import DownwriteDiagrams
 
 /// Print and PDF output on real WebKit and real PDFs (R19 to R22, R28). The page is Fixture P, rendered by the same Core code the app
 /// uses, with real image files on disk.
@@ -503,9 +504,9 @@ final class DocumentOutputControllerTests: XCTestCase {
                 events.append("sheet"); sheets.append(lines)
             }
             controller.renderDiagram = { [weak self] source in
-                guard let self else { return .success("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"/>") }
+                guard let self else { return .svg("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"/>") }
                 diagramCalls.append(source)
-                return .success("<svg xmlns=\"http://www.w3.org/2000/svg\" id=\"dwm\(diagramCalls.count)\" width=\"40\" height=\"20\" viewBox=\"0 0 40 20\"><rect width=\"40\" height=\"20\"/></svg>")
+                return .svg("<svg xmlns=\"http://www.w3.org/2000/svg\" id=\"dwm\(diagramCalls.count)\" width=\"40\" height=\"20\" viewBox=\"0 0 40 20\"><rect width=\"40\" height=\"20\"/></svg>")
             }
             controller.diagramTimeout = 2
         }
@@ -725,7 +726,7 @@ final class DocumentOutputControllerTests: XCTestCase {
     func testADiagramThatFailsIsANoteAndTheExportSucceeds() async throws {
         let dir = try temporaryFolder()
         let rig = Rig()
-        rig.controller.renderDiagram = { _ in .failure(.failed("Parse error on line 2")) }
+        rig.controller.renderDiagram = { _ in .failed(reason: "Parse error on line 2") }
         rig.text = "```mermaid\ngraph TD\n  A --> ((\n```\n"
         rig.destination = dir.appendingPathComponent("o.html")
         rig.controller.exportHTML()
@@ -743,7 +744,7 @@ final class DocumentOutputControllerTests: XCTestCase {
         rig.controller.renderDiagram = { _ in
             calls += 1
             try? await Task.sleep(nanoseconds: 3_600_000_000_000)   // an hour: it never returns in this test
-            return .success("<svg/>")
+            return .svg("<svg/>")
         }
         rig.controller.diagramTimeout = 0.4
         rig.text = "```mermaid\nA\n```\n\n```mermaid\nB\n```\n\n```mermaid\nC\n```\n"
@@ -840,7 +841,7 @@ final class DocumentOutputControllerTests: XCTestCase {
         let folder = try PrintRendererTests.makeFixtureFolder()
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
         let rig = Rig()
-        rig.controller.renderDiagram = { source in await MermaidService.shared.render(source, dark: false) }
+        rig.controller.renderDiagram = { await DocumentOutputController.renderNatively($0) }
         rig.controller.diagramTimeout = 30
         rig.fileURL = folder.appendingPathComponent("export-demo.md")
         rig.displayName = "export-demo.md"
@@ -864,7 +865,202 @@ final class DocumentOutputControllerTests: XCTestCase {
         XCTAssertEqual(embedded.count, 4, "local.png (three times) and local.svg, all as data URIs")
         XCTAssertTrue(embedded.allSatisfy { $0 > 0 }, "every embedded image decodes: \(embedded)")
         XCTAssertEqual(result?["diagrams"] as? Int, 2, "the two good diagrams are inline SVG")
-        XCTAssertEqual(result?["notes"] as? Int, 1, "the broken one is a note above its source")
+        XCTAssertEqual(result?["notes"] as? Int, 2, "the broken one and the journey are each a note above their source")
+        XCTAssertTrue(html.contains("<p class=\"dw-note\">Downwrite cannot draw journey diagrams yet.</p>\n<pre><code>journey\n"), "R20")
+        XCTAssertTrue(html.contains("<p class=\"dw-note\">Diagram could not be rendered: Unknown diagram type"), "the syntax error")
+        XCTAssertEqual(html.components(separatedBy: "@font-face").count - 1, 4, "the four Inter faces, once")
+        let fonts = try await loader.webView.evaluateJavaScript("Array.from(document.fonts).filter(f => f.family.replace(/\"/g, '') === 'Inter' && f.status === 'loaded').length") as? Int
+        XCTAssertGreaterThanOrEqual(fonts ?? 0, 1, "the page's policy lets the embedded Inter load")
+    }
+
+    // MARK: Native diagrams (mermaid-native R13, R20 to R22)
+
+    /// The default seam draws natively: a picture, an unsupported type and a syntax error each give their outcome.
+    func testTheDefaultRendererDrawsNativelyAndMapsEveryResult() async throws {
+        let controller = DocumentOutputController()   // the real default seam
+        let drawn = await controller.renderDiagram("flowchart LR\n  A[Start] --> B[End]")
+        guard case .svg(let svg) = drawn else { return XCTFail("\(drawn)") }
+        XCTAssertTrue(svg.hasPrefix("<svg") && svg.contains("Start"), String(svg.prefix(200)))
+        let page = DocumentOutputController.exportDiagramTheme.resolvedColors.page
+        XCTAssertEqual(page, Palette.palette(for: .light).diagramTheme().resolvedColors.page, "the light page")
+        let journey = await controller.renderDiagram("journey\n  title Day\n  section Work\n    Tea: 5: Me")
+        XCTAssertEqual(journey, .unsupported(kind: "journey"))
+        let broken = await controller.renderDiagram("flowchat TD\n  A --> B")
+        guard case .failed(let reason) = broken else { return XCTFail("\(broken)") }
+        XCTAssertTrue(reason.contains("Unknown diagram type"), reason)
+    }
+
+    /// The default seam leaves the work to the renderer's thread: the main thread keeps running while a large diagram is drawn.
+    func testTheDefaultRendererDoesNotBlockTheMainThread() async throws {
+        let controller = DocumentOutputController()
+        // A chain the cache has never seen (the comment makes the source new).
+        let source = "%% \(UUID().uuidString)\nflowchart TD\n" + (0..<400).map { "  N\($0) --> N\($0 + 1)" }.joined(separator: "\n")
+        var running = true
+        var longest = 0.0
+        var beats = 0
+        let heartbeat = Task { @MainActor in
+            var last = Date()
+            while running {
+                try? await Task.sleep(nanoseconds: 5_000_000)
+                let now = Date()
+                longest = max(longest, now.timeIntervalSince(last) - 0.005)
+                last = now
+                beats += 1
+            }
+        }
+        let started = Date()
+        let outcome = await controller.renderDiagram(source)
+        let took = Date().timeIntervalSince(started)
+        running = false
+        await heartbeat.value
+        guard case .svg = outcome else { return XCTFail("\(outcome)") }
+        print("TIMING: export diagram render \(String(format: "%.3f", took)) s, longest main-thread stall \(Int(longest * 1000)) ms, \(beats) beats")
+        XCTAssertGreaterThan(took, 0.05, "the render is long enough to tell")
+        XCTAssertLessThan(longest, max(0.05, took / 2), "the main thread was blocked for \(longest) s of a \(took) s render")
+    }
+
+    /// R13: the export draws in the light theme whatever the window shows; the same document from a light window, a dark one and one in
+    /// an imported theme (and with the whole app dark) is the same bytes, fonts included.
+    func testDiagramsExportTheSameBytesFromALightADarkAndAnImportedThemeWindow() async throws {
+        let scratch = try temporaryFolder()
+        let saved = ThemeStore.shared.directory
+        defer { ThemeStore.shared.directory = saved; ThemeStore.shared.reload() }
+        ThemeStore.shared.directory = scratch.appendingPathComponent("Themes", isDirectory: true)
+        ThemeStore.shared.reload()
+        let file = scratch.appendingPathComponent("orchid.json")
+        try "{\"name\": \"Orchid\", \"type\": \"dark\", \"colors\": {\"editor.background\": \"#14101f\", \"editor.foreground\": \"#e0d0ff\"}}"
+            .write(to: file, atomically: true, encoding: .utf8)
+        let imported = try ThemeStore.shared.importTheme(from: file).theme
+        XCTAssertNotEqual(imported.palette.background, Palette.palette(for: .light).background)
+
+        let text = "# Diagrams\n\n```mermaid\nflowchart LR\n  A[Start] --> B{Choice}\n```\n\n```mermaid\npie\n  \"Dogs\" : 3\n  \"Cats\" : 1\n```\n\n"
+            + "```mermaid\njourney\n  title Day\n```\n\n```mermaid\nflowchat TD\n```\n"
+        let light = EditorHarness(text: text, dark: false)
+        let dark = EditorHarness(text: text, dark: true)
+        dark.coordinator.update(text: text, settings: EditorSettings(font: .avenirNext, size: 17, lineHeight: 1.5, width: 700, lightTheme: ThemeCatalog.defaultLightID, darkTheme: "catppuccin-mocha"))
+        let orchid = EditorHarness(text: text, dark: true)
+        orchid.coordinator.update(text: text, settings: EditorSettings(font: .avenirNext, size: 17, lineHeight: 1.5, width: 700, lightTheme: ThemeCatalog.defaultLightID, darkTheme: imported.id))
+        // (The harness windows are closed by `WindowSweeper` when the test ends.)
+
+        func make(_ h: EditorHarness, appDark: Bool = false) async throws -> String {
+            let saved = NSApp.appearance
+            if appDark { NSApp.appearance = NSAppearance(named: .darkAqua) }
+            defer { NSApp.appearance = saved }
+            DiagramRenderer.shared.clearCache()
+            let controller = DocumentOutputController()
+            controller.snapshot = { .init(text: h.textView.string, fileURL: nil, displayName: "doc.md") }
+            let made = try await controller.makeHTML()
+            return try XCTUnwrap(made).html
+        }
+        let a = try await make(light)
+        let b = try await make(dark, appDark: true)
+        let c = try await make(orchid, appDark: true)
+        XCTAssertEqual(a, b, "a dark window exports the same bytes")
+        XCTAssertEqual(a, c, "an imported theme exports the same bytes")
+        XCTAssertEqual(a.components(separatedBy: "<div class=\"dw-diagram\"><svg").count - 1, 2)
+        XCTAssertTrue(a.contains(Palette.palette(for: .light).diagramTheme().resolvedColors.nodeFill.hex), "drawn in the light theme")
+        XCTAssertTrue(a.contains("Downwrite cannot draw journey diagrams yet."))
+        XCTAssertEqual(a.components(separatedBy: "@font-face").count - 1, 4)
+        print("EXPORT-SIZE: R13 document \(a.utf8.count) bytes")
+    }
+
+    /// The fixture's HTML with and without the font block (the plan's record of what the embed costs).
+    func testTheFontBlockCostOfFixtureP() async throws {
+        let folder = try PrintRendererTests.makeFixtureFolder()
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let text = try String(contentsOf: folder.appendingPathComponent("export-demo.md"), encoding: .utf8)
+        func make(fonts: Bool) async throws -> String {
+            let controller = DocumentOutputController()
+            if !fonts { controller.diagramFonts = { [] } }
+            controller.snapshot = { .init(text: text, fileURL: folder.appendingPathComponent("export-demo.md"), displayName: "export-demo.md") }
+            let made = try await controller.makeHTML()
+            return try XCTUnwrap(made).html
+        }
+        let with = try await make(fonts: true), without = try await make(fonts: false)
+        print("EXPORT-SIZE: Fixture P \(with.utf8.count) bytes with the font block, \(without.utf8.count) without")
+        XCTAssertGreaterThan(with.utf8.count - without.utf8.count, 100_000)
+        XCTAssertLessThan(with.utf8.count - without.utf8.count, 150_000, "the embed stays under the plan's 150 KB")
+    }
+
+    /// R22: on paper, every drawn type is there as selectable text in the embedded Inter, and a tall diagram stays on one page.
+    func testEveryDrawnTypeIsSelectableTextInInterOnPaperAndATallDiagramFitsAPage() async throws {
+        let sources: [(label: String, source: String)] = [
+            ("Flowalpha", "flowchart LR\n  A[Flowalpha] --> B[Flowbeta]"),
+            ("Seqalice", "sequenceDiagram\n  Seqalice->>Seqbob: Hello"),
+            ("Classanimal", "classDiagram\n  class Classanimal {\n    +name\n  }\n  Classanimal <|-- Classduck"),
+            ("Stateidle", "stateDiagram-v2\n  [*] --> Stateidle\n  Stateidle --> Staterun"),
+            ("ERCUSTOMER", "erDiagram\n  ERCUSTOMER ||--o{ ERORDER : places"),
+            ("Xyrevenue", "xychart-beta\n  title \"Sales\"\n  x-axis [jan, feb, mar]\n  y-axis \"Xyrevenue\" 0 --> 100\n  bar [30, 60, 90]"),
+            ("Piedogs", "pie\n  \"Piedogs\" : 3\n  \"Piecats\" : 1"),
+            ("Gantttask", "gantt\n  dateFormat YYYY-MM-DD\n  section Work\n    Gantttask :a1, 2026-01-01, 10d"),
+            ("Mindroot", "mindmap\n  Mindroot\n    Mindleaf"),
+            ("Timeperiod", "timeline\n  Timeperiod : Timeevent"),
+        ]
+        let tall = "flowchart TD\n" + (0..<30).map { "  T\($0)[Tallnode\($0)] --> T\($0 + 1)[Tallnode\($0 + 1)]" }.joined(separator: "\n")
+        let text = "# Every type\n\n" + sources.map { "```mermaid\n\($0.source)\n```\n" }.joined(separator: "\n")
+            + "\n## Tall\n\nbefore\n\n```mermaid\n\(tall)\n```\n\nafter\n"
+
+        defer { NSPrintInfo.shared.orientation = .portrait }
+        for orientation in [NSPrintInfo.PaperOrientation.portrait, .landscape] {
+            NSPrintInfo.shared.orientation = orientation
+            let name = orientation == .portrait ? "portrait" : "landscape"
+            let controller = DocumentOutputController()
+            controller.snapshot = { .init(text: text, fileURL: nil, displayName: "types.md") }
+            let window = PrintRendererTests.hostWindow()
+            defer { window.close() }
+            controller.hostWindow = { window }
+            let url = try temporaryFolder().appendingPathComponent("types.pdf")
+            try await controller.writePDF(to: url)
+            let pdf = try XCTUnwrap(PDFDocument(url: url))
+            let pages = (0..<pdf.pageCount).map { pdf.page(at: $0)?.string ?? "" }
+            let all = pages.joined(separator: "\n")
+            for (label, _) in sources { XCTAssertTrue(all.contains(label), "\(label) is not selectable text in \(name)") }
+            let first = pages.firstIndex { $0.contains("Tallnode0") }, last = pages.firstIndex { $0.contains("Tallnode30") }
+            XCTAssertNotNil(first, name)
+            XCTAssertEqual(first, last, "the tall diagram is cut across pages in \(name)")
+            let fonts = Self.fontNames(in: try XCTUnwrap(CGPDFDocument(url as CFURL)))
+            print("PDF-FONTS (\(name)): \(fonts.sorted().joined(separator: ", "))")
+            XCTAssertTrue(fonts.contains { $0.hasSuffix("Inter-Regular") || $0.hasSuffix("Inter-Medium") || $0.hasSuffix("Inter-SemiBold") || $0.hasSuffix("Inter-Bold") },
+                          "the bundled Inter is embedded: \(fonts.sorted())")
+        }
+    }
+
+    /// Every `BaseFont` in a PDF's page resources, form XObjects included.
+    static func fontNames(in pdf: CGPDFDocument) -> Set<String> {
+        var names = Set<String>()
+        func name(_ dict: CGPDFDictionaryRef, _ key: String) -> String? {
+            var value: UnsafePointer<CChar>?
+            return CGPDFDictionaryGetName(dict, key, &value) ? value.map { String(cString: $0) } : nil
+        }
+        func visit(resources: CGPDFDictionaryRef, depth: Int) {
+            guard depth < 8 else { return }
+            var fonts: CGPDFDictionaryRef?
+            if CGPDFDictionaryGetDictionary(resources, "Font", &fonts), let fonts {
+                CGPDFDictionaryApplyBlock(fonts, { _, object, _ in
+                    var font: CGPDFDictionaryRef?
+                    if CGPDFObjectGetValue(object, .dictionary, &font), let font, let base = name(font, "BaseFont") { names.insert(base) }
+                    return true
+                }, nil)
+            }
+            var xobjects: CGPDFDictionaryRef?
+            if CGPDFDictionaryGetDictionary(resources, "XObject", &xobjects), let xobjects {
+                CGPDFDictionaryApplyBlock(xobjects, { _, object, _ in
+                    var stream: CGPDFStreamRef?
+                    if CGPDFObjectGetValue(object, .stream, &stream), let stream, let dict = CGPDFStreamGetDictionary(stream) {
+                        var inner: CGPDFDictionaryRef?
+                        if CGPDFDictionaryGetDictionary(dict, "Resources", &inner), let inner { visit(resources: inner, depth: depth + 1) }
+                    }
+                    return true
+                }, nil)
+            }
+        }
+        guard pdf.numberOfPages > 0 else { return names }
+        for i in 1...pdf.numberOfPages {
+            guard let page = pdf.page(at: i)?.dictionary else { continue }
+            var resources: CGPDFDictionaryRef?
+            if CGPDFDictionaryGetDictionary(page, "Resources", &resources), let resources { visit(resources: resources, depth: 0) }
+        }
+        return names
     }
 
     // MARK: DW-002 R24: a pasted image is in the output
@@ -931,7 +1127,7 @@ final class DocumentOutputControllerTests: XCTestCase {
         let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" id=\"dwm\" viewBox=\"0 0 400 300\">" + String(repeating: "<rect x=\"1\" y=\"1\" width=\"30\" height=\"20\"/>", count: 600) + "</svg>"
         rig.controller.renderDiagram = { _ in
             try? await Task.sleep(nanoseconds: 50_000_000)
-            return .success(svg)
+            return .svg(svg)
         }
 
         var running = true
