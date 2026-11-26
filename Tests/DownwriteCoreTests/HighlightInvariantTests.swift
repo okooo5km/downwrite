@@ -152,7 +152,7 @@ final class HighlightInvariantTests: XCTestCase {
         return String(scalars)
     }
 
-    /// What the fuzz, hostile and scaling tests lex: every language, and the dialects an info word selects (`scss`).
+    /// What the fuzz, hostile and scaling tests lex: every language, and the dialects an info word selects (`scss`, `console`).
     struct Target: CustomStringConvertible {
         var language: CodeLanguage
         var infoWord: String?
@@ -162,7 +162,7 @@ final class HighlightInvariantTests: XCTestCase {
         }
     }
 
-    static let targets: [Target] = CodeLanguage.allCases.map { Target(language: $0) } + [Target(language: .css, infoWord: "scss")]
+    static let targets: [Target] = CodeLanguage.allCases.map { Target(language: $0) } + [Target(language: .css, infoWord: "scss"), Target(language: .shell, infoWord: "console")]
 
     private func seedCode(_ language: CodeLanguage) -> String {
         let code = HighlightFixtures.allCode(for: language)
@@ -249,7 +249,7 @@ final class HighlightInvariantTests: XCTestCase {
         return times.sorted()[runs / 2]
     }
 
-    /// The scaling test's sizes. Small enough that 24 targets and every hostile input cost about 20 s of CPU in a debug
+    /// The scaling test's sizes. Small enough that 25 targets and every hostile input cost about 20 s of CPU in a debug
     /// build, large enough that a quadratic lexer's small run is far above `scalingFloor` (M1 takes about 0.1 s at 10,000
     /// units), so its ratio stays near 16 (see the Deviations of the plan for the mutations run against these sizes).
     static let scalingSizes = (small: 10_000, big: 40_000)

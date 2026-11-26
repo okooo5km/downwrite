@@ -75,5 +75,11 @@ final class CodeLanguageTests: XCTestCase {
         XCTAssertTrue(CodeLanguage.cssHasLineComments(infoWord: "SCSS"))
         XCTAssertTrue(CodeLanguage.cssHasLineComments(infoWord: "less"))
         XCTAssertFalse(CodeLanguage.cssHasLineComments(infoWord: "css"))
+        XCTAssertTrue(CodeLanguage.shellIsConsole(infoWord: "Console"))
+        for w in ["bash", "sh", "zsh", "shell"] { XCTAssertFalse(CodeLanguage.shellIsConsole(infoWord: w), w) }
+        XCTAssertEqual(Highlighter.tokens("Don't\nx", infoWord: "console").map(\.range), [NSRange(location: 3, length: 2)])
+        for w in ["bash", "sh", "zsh", "shell"] {
+            XCTAssertEqual(Highlighter.tokens("Don't\nx", infoWord: w).map(\.range), [NSRange(location: 3, length: 4)], w)
+        }
     }
 }

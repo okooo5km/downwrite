@@ -93,6 +93,12 @@ public enum CodeLanguage: String, CaseIterable, Sendable {
         return w == "scss" || w == "less"
     }
 
+    /// `true` for `console`, a transcript of a shell session: its output lines are not shell, so a quote there (`Don't`)
+    /// closes at the end of its line instead of running on (verifier finding P3).
+    static func shellIsConsole(infoWord: String) -> Bool {
+        asciiLowercased(infoWord) == "console"
+    }
+
     static func asciiLowercased(_ s: String) -> String {
         var units = Array(s.utf16)
         for i in units.indices where units[i] >= 0x41 && units[i] <= 0x5A { units[i] += 0x20 }

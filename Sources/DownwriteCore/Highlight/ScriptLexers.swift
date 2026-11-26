@@ -304,7 +304,11 @@ enum ShellLexer {
     """)
     static let constants = highlightWords("true false")
 
-    static func lex(_ units: Units, into sink: inout TokenSink) {
+    /// `console` (a session transcript, whose output lines are not shell): a quoted string not closed on its own line ends at
+    /// the end of that line, so an apostrophe in the output (`Don't`) cannot swallow the rest of the block. Heredocs are as in
+    /// shell.
+    static func lex(_ units: Units, console: Bool = false, into sink: inout TokenSink) {
+        let multiline = !console
         var s = Scanner(units)
         var heredocs: [(label: [UInt16], tabs: Bool)] = []
         var pendingFunction = false
@@ -336,16 +340,16 @@ enum ShellLexer {
                 continue
             case U.squote:
                 s.i += 1
-                s.quoted(delimiter: U.squote, escape: nil, multiline: true)
+                s.quoted(delimiter: U.squote, escape: nil, multiline: multiline)
                 sink.add(start, s.i, .string)
                 continue
             case U.dquote:
                 s.i += 1
-                doubleQuoted(&s)
+                doubleQuoted(&s, multiline: multiline)
                 sink.add(start, s.i, .string)
                 continue
             case U.dollar:
-                if dollar(&s, into: &sink) { continue }
+                if dollar(&s, multiline: multiline, into: &sink) { continue }
                 s.i += 1
                 continue
             case U.lt:
@@ -409,13 +413,22 @@ enum ShellLexer {
     }
 
     /// The `$` forms, the cursor on `$`; false (nothing consumed) when the `$` is plain (`$(`, `$ ` in a prompt).
-    private static func dollar(_ s: inout Scanner, into sink: inout TokenSink) -> Bool {
+    private static func dollar(_ s: inout Scanner, multiline: Bool, into sink: inout TokenSink) -> Bool {
         let start = s.i
         let next = s.peek(1)
         if next == U.squote {
-            // ANSI-C quoting: backslash escapes, spans lines.
+            // ANSI-C quoting: backslash escapes, spans lines (not in `console`, where an escaped line break ends it too).
             s.i += 2
-            s.quoted(delimiter: U.squote, multiline: true)
+            if multiline {
+                s.quoted(delimiter: U.squote, multiline: true)
+            } else {
+                while !s.atEnd, !U.isLineBreak(s.current) {
+                    let v = s.current
+                    if v == U.backslash, s.i + 1 < s.end, !U.isLineBreak(s.units[s.i + 1]) { s.i += 2; continue }
+                    s.i += 1
+                    if v == U.squote { break }
+                }
+            }
             sink.add(start, s.i, .string)
             return true
         }
@@ -448,12 +461,18 @@ enum ShellLexer {
 
     /// A double-quoted string after its opening quote: backslash escapes, and `$(…)` command substitutions whose own quotes
     /// and parentheses do not end it (`"$(dirname "$0")"` is one string). The nesting is a stack, not recursion, so a hostile
-    /// `"$("$("$(…` cannot overflow; each unit is looked at once. Spans lines; unclosed, it runs to the end of the code.
-    private static func doubleQuoted(_ s: inout Scanner) {
+    /// `"$("$("$(…` cannot overflow; each unit is looked at once. Spans lines; unclosed, it runs to the end of the code. With
+    /// `multiline` false (`console`) it stops before the first line break, at whatever depth.
+    private static func doubleQuoted(_ s: inout Scanner, multiline: Bool) {
         var inQuotes: [Bool] = [true]  // per level: inside `"…"` (true) or inside `$(…)` (false)
         while !s.atEnd, let top = inQuotes.last {
             let u = s.current
-            if u == U.backslash { s.i = min(s.i + 2, s.end); continue }
+            if !multiline, U.isLineBreak(u) { return }
+            if u == U.backslash {
+                if !multiline, s.i + 1 < s.end, U.isLineBreak(s.units[s.i + 1]) { s.i += 1; return }
+                s.i = min(s.i + 2, s.end)
+                continue
+            }
             if top {
                 if u == U.dquote { inQuotes.removeLast(); s.i += 1; continue }
                 if u == U.dollar, s.peek(1) == U.lparen { inQuotes.append(false); s.i += 2; continue }
@@ -462,7 +481,8 @@ enum ShellLexer {
                     inQuotes.append(true)
                 } else if u == U.squote {
                     s.i += 1
-                    s.quoted(delimiter: U.squote, escape: nil, multiline: true)
+                    s.quoted(delimiter: U.squote, escape: nil, multiline: multiline)
+                    if !multiline, !s.atEnd, U.isLineBreak(s.current) { return }
                     continue
                 }
             }

@@ -110,3 +110,47 @@ echo "never closed
 ls -la
 ~~~ tokens
 string    "\"never closed\nls -la"
+
+### in shell, an apostrophe opens a string that runs on
+~~~ code
+echo Don't do that
+ls -la
+~~~ tokens
+string    "'t do that\nls -la"
+
+### console: a string not closed on its own line ends there
+~~~ code console
+$ grep -r TODO .
+Don't do that
+$ echo "done" # ok
+~~~ tokens
+string    "'t do that"
+string    "\"done\""
+comment   "# ok"
+
+### console: unclosed double, ANSI-C and nested quotes end at their line
+~~~ code console
+$ echo "open $(echo 'in
+next line $HOME
+$ echo $'a\
+b'
+$ echo "two
+lines"
+~~~ tokens
+string    "\"open $(echo 'in"
+meta      "$HOME"
+string    "$'a\\"
+string    "'"
+string    "\"two"
+string    "\""
+
+### console: heredocs are as in shell
+~~~ code console
+$ cat <<EOF
+it's here
+EOF
+$ echo it's
+~~~ tokens
+string    "<<EOF"
+string    "it's here\nEOF"
+string    "'s"

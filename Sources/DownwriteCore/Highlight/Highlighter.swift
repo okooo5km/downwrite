@@ -12,13 +12,14 @@ public enum Highlighter {
     }
 
     /// The tokens of `code` for a block whose info-string word is `infoWord` (see `CodeLanguage.firstWord(of:)`); `[]` for a
-    /// word that names no supported language. The word also picks a dialect where one matters (`scss`, `less`).
+    /// word that names no supported language. The word also picks a dialect where one matters (`scss`, `less`, `console`).
     public static func tokens(_ code: String, infoWord: String) -> [CodeToken] {
         guard let language = CodeLanguage(infoWord: infoWord) else { return [] }
-        return tokens(code, language: language, cssLineComments: CodeLanguage.cssHasLineComments(infoWord: infoWord))
+        return tokens(code, language: language, cssLineComments: CodeLanguage.cssHasLineComments(infoWord: infoWord),
+                      console: CodeLanguage.shellIsConsole(infoWord: infoWord))
     }
 
-    static func tokens(_ code: String, language: CodeLanguage, cssLineComments: Bool) -> [CodeToken] {
+    static func tokens(_ code: String, language: CodeLanguage, cssLineComments: Bool, console: Bool = false) -> [CodeToken] {
         guard code.utf16.count <= maxLength else { return [] }
         let units = Array(code.utf16)
         guard !units.isEmpty else { return [] }
@@ -38,7 +39,7 @@ public enum Highlighter {
             case .php: CLikeLexer.lex(units, .php, into: &sink)
             case .python: PythonLexer.lex(units, into: &sink)
             case .ruby: RubyLexer.lex(units, into: &sink)
-            case .shell: ShellLexer.lex(units, into: &sink)
+            case .shell: ShellLexer.lex(units, console: console, into: &sink)
             case .json: JSONLexer.lex(units, into: &sink)
             case .yaml: YAMLLexer.lex(units, into: &sink)
             case .toml: TOMLLexer.lex(units, into: &sink)
