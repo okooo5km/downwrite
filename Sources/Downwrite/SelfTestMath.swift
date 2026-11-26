@@ -68,6 +68,13 @@ extension SelfTest {
         window.setContentSize(NSSize(width: 1000, height: 900))
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(tv)
+        // The theme preference is the person's: put back whatever it was (or nothing) however this step ends (review A6).
+        let priorTheme = UserDefaults.standard.object(forKey: Prefs.theme)
+        func restoreTheme() {
+            if let priorTheme { UserDefaults.standard.set(priorTheme, forKey: Prefs.theme) } else { UserDefaults.standard.removeObject(forKey: Prefs.theme) }
+            ThemeChoice.applyCurrent()
+        }
+        defer { restoreTheme() }
         UserDefaults.standard.set(ThemeChoice.light.rawValue, forKey: Prefs.theme)
         ThemeChoice.applyCurrent()
         tv.setSelectedRange(NSRange(location: 0, length: 0))
@@ -241,8 +248,7 @@ extension SelfTest {
             ok(overlay.palette.isDark == (theme == .dark) && mark(at: start)?.color == coordinator.styler.palette.text.nsColor,
                "formulas and cards take the \(theme.rawValue) theme's text colour")
         }
-        UserDefaults.standard.set(ThemeChoice.light.rawValue, forKey: Prefs.theme)
-        ThemeChoice.applyCurrent()
+        restoreTheme()
         await settle(0.6)
 
         // MARK: nothing here edited the document

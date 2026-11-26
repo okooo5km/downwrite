@@ -47,7 +47,68 @@ final class MathEditorTests: XCTestCase {
         XCTAssertEqual(MathProbe.fragment(h, at: f).height, grown.height, accuracy: 0.5, "and grows again when the caret leaves")
     }
 
-    func testAFormulaWiderThanTheColumnIsScaledToItAndFollowsANarrowerColumn() throws {
+    /// R11 (review A5): in a paragraph that wraps, a tall formula that starts its second visual line grows that line fragment only;
+    /// the first and the last line of the paragraph keep the height of a line of text.
+    func testATallFormulaOnTheSecondLineOfAWrappedParagraphGrowsOnlyThatLine() throws {
+        let tail = " and then the rest of the paragraph goes on long enough to need a third line of its own, " +
+            "with plenty of ordinary words after the formula."
+        var found: (EditorHarness, Int)?
+        for n in stride(from: 6, through: 60, by: 1) {
+            let text = "plain\n\n" + Array(repeating: "words", count: n).joined(separator: " ") + " " + Self.tall + tail + "\n"
+            let h = MathProbe.harness(text)
+            let f = h.index(of: "$$")
+            let lm = MathProbe.lm(h)
+            let glyph = lm.glyphIndexForCharacter(at: f)
+            var fragmentRange = NSRange()
+            _ = lm.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &fragmentRange)
+            let paragraphStart = lm.glyphIndexForCharacter(at: h.index(of: "words"))
+            if fragmentRange.location == glyph, glyph > paragraphStart { found = (h, f); break }
+        }
+        let (h, f) = try XCTUnwrap(found, "no filler length puts the formula at the start of the second line")
+        let plain = MathProbe.fragment(h, at: 0).height
+        let first = MathProbe.fragment(h, at: h.index(of: "words"))
+        let second = MathProbe.fragment(h, at: f)
+        let third = MathProbe.fragment(h, at: h.index(of: "ordinary"))
+        XCTAssertLessThan(first.maxY, second.minY + 0.5, "precondition: the formula is on the second line")
+        XCTAssertLessThan(second.maxY, third.minY + 0.5, "precondition: the paragraph has a later line")
+        XCTAssertEqual(first.height, plain, accuracy: 1, "the first line is not grown")
+        XCTAssertGreaterThan(second.height, plain + 4, "the formula's line grows")
+        XCTAssertEqual(third.height, plain, accuracy: 1, "the last line is not grown")
+        let rect = try MathProbe.mathRect(h, at: f)
+        XCTAssertGreaterThanOrEqual(rect.minY, second.minY - 0.5)
+        XCTAssertLessThanOrEqual(rect.maxY, second.maxY + 0.5)
+    }
+
+    /// R18 (review A5): a change of body size or font restyles every formula (a new size in its mark, a new kern for the new font)
+    /// and the formula is drawn again at the new size.
+    func testChangingTheBodyFontRestylesAndRepaintsFormulas() throws {
+        let h = MathProbe.harness("a $x^2+y^2$ b\n\nend\n")
+        let f = h.index(of: "$x^2")
+        let before = try MathProbe.mark(h, at: f)
+        let kern0 = try XCTUnwrap(h.attrs(at: f)[.kern] as? CGFloat)
+        let rect0 = try MathProbe.mathRect(h, at: f)
+
+        h.coordinator.update(text: h.textView.string, settings: EditorSettings(font: .avenirNext, size: 24, lineHeight: 1.45, width: 720))
+        let bigger = try MathProbe.mark(h, at: f)
+        XCTAssertEqual(bigger.size, 24)
+        XCTAssertGreaterThan(bigger.width, before.width * 1.3, "typeset at the new size")
+        let rect1 = try MathProbe.mathRect(h, at: f)
+        XCTAssertGreaterThan(rect1.height, rect0.height * 1.3)
+        XCTAssertNotEqual(try XCTUnwrap(h.attrs(at: f)[.kern] as? CGFloat), kern0, accuracy: 0.01)
+        let rep = MathProbe.render(h)
+        XCTAssertGreaterThan(MathProbe.ink(rep, in: rect1, h, page: MathProbe.page(rep, h, y: rect1.midY)).count, 20, "drawn at the new size")
+
+        let kern1 = try XCTUnwrap(h.attrs(at: f)[.kern] as? CGFloat)
+        h.coordinator.update(text: h.textView.string, settings: EditorSettings(font: .newYork, size: 24, lineHeight: 1.45, width: 720))
+        XCTAssertNotEqual((h.attrs(at: f)[.font] as? NSFont)?.familyName, "Avenir Next", "the first character keeps the new body font")
+        XCTAssertNotEqual(try XCTUnwrap(h.attrs(at: f)[.kern] as? CGFloat), kern1, accuracy: 0.001, "so its kern is measured again")
+        XCTAssertEqual(try MathProbe.mark(h, at: f).width, bigger.width, accuracy: 0.01, "the math font does not follow the body font")
+        let x0 = MathProbe.lm(h).location(forGlyphAt: MathProbe.lm(h).glyphIndexForCharacter(at: f)).x
+        let x1 = MathProbe.lm(h).location(forGlyphAt: MathProbe.lm(h).glyphIndexForCharacter(at: f + 9)).x
+        XCTAssertEqual(x1 - x0, bigger.width, accuracy: 0.5, "the formula still advances exactly its width")
+    }
+
+    func testAFormulaWiderThanTheColumnIsScaledToItAndFollowsANarrowerColumn() async throws {
         let wide = "$" + String(repeating: "x+", count: 200) + "x$"
         let h = MathProbe.harness("start\n\n\(wide)\n\nend\n")
         h.pinColumnWidth()
@@ -68,9 +129,51 @@ final class MathEditorTests: XCTestCase {
         h.window.setFrame(frame, display: true)
         h.scroll.layoutSubtreeIfNeeded()
         XCTAssertLessThan(h.coordinator.mathColumnWidth, 700, "precondition: the column narrowed\n\(h.geometryReport())")
+        _ = await waitUntil { !h.coordinator.mathColumnCheckScheduled }      // (the restyle runs on the next turn, review A1)
         rect = try MathProbe.mathRect(h, at: f)
         XCTAssertLessThanOrEqual(rect.maxX, column().maxX + 0.5, "after the column narrows too\n\(h.geometryReport())")
         XCTAssertLessThan(try MathProbe.mark(h, at: f).scale, mark.scale)
+    }
+
+    /// Review A1: a width change restyles the formulas on the next turn of the run loop, never inside `setFrameSize` (which can run
+    /// while the layout manager lays out: a legacy scroller appearing as the text grows past the window), and the wide formula then
+    /// follows the column both ways. (Driven by `setFrameSize` itself: whether a legacy scroller appears is not reliable on this Mac,
+    /// see the baseline failure of `TableLayoutTests.testGridFollowsTheColumnWhenTheScrollerComesAndGoes`.)
+    func testAWideFormulaFollowsTheColumnWhenTheFrameNarrowsAndWidens() async throws {
+        let wide = "$" + String(repeating: "x+", count: 200) + "x$"
+        let h = EditorHarness(text: "start\n\n\(wide)\n\nend\n", size: NSSize(width: 900, height: 760))
+        h.select(0)
+        let f = h.index(of: "$x+")
+        func settle() async { _ = await waitUntil { !h.coordinator.mathColumnCheckScheduled } }
+        func assertInsideTheColumn(_ context: String, file: StaticString = #filePath, line: UInt = #line) throws {
+            let rect = try MathProbe.mathRect(h, at: f, file: file, line: line)
+            let o = h.textView.textContainerOrigin.x
+            XCTAssertGreaterThanOrEqual(rect.minX, o - 0.5, "\(context)\n\(h.geometryReport())", file: file, line: line)
+            XCTAssertLessThanOrEqual(rect.maxX, o + h.coordinator.mathColumnWidth + 0.5, "\(context)\n\(h.geometryReport())",
+                                     file: file, line: line)
+            XCTAssertLessThanOrEqual(rect.maxX, h.textView.bounds.width - h.textView.textContainerInset.width + 0.5, context,
+                                     file: file, line: line)
+        }
+        await settle()
+        try assertInsideTheColumn("before the width change")
+
+        // The width change itself writes nothing: before the fix, `setFrameSize` restyled the formula on the spot, which it may be
+        // asked to do while the layout manager is laying out.
+        let size = h.textView.frame.size
+        let wideScale = try MathProbe.mark(h, at: f).scale
+        let during = h.recordEdits { h.textView.setFrameSize(NSSize(width: size.width - 320, height: size.height)) }
+        XCTAssertEqual(during, [], "setFrameSize wrote the storage")
+        XCTAssertTrue(h.coordinator.mathColumnCheckScheduled, "the restyle waits for the next turn of the run loop")
+        await settle()
+        try assertInsideTheColumn("after a narrower frame")
+        let narrowScale = try MathProbe.mark(h, at: f).scale
+        XCTAssertLessThan(narrowScale, wideScale, "the narrower column holds a smaller formula")
+
+        // And back: the column widens and the formula grows back to it.
+        h.textView.setFrameSize(size)
+        await settle()
+        try assertInsideTheColumn("after the frame widened again")
+        XCTAssertEqual(try MathProbe.mark(h, at: f).scale, wideScale, accuracy: 0.001)
     }
 
     func testFormulasInAListItemAndInAQuoteAreDrawnAfterTheirIndent() throws {
@@ -189,6 +292,52 @@ final class MathEditorTests: XCTestCase {
         h.coordinator.restyleAll()
         h.coordinator.reanalyze()
         XCTAssertEqual(cache.typesetCount, 3, "a restyle typesets nothing new")
+    }
+
+    /// Review A4: one source drawn in two colours (in a link and outside one) gets a layout per colour, so drawing never recolours a
+    /// shared layout back and forth (each recolouring rebuilds the display's lines): after the first draw of each, repainting
+    /// typesets nothing and changes no layout's colour.
+    func testAFormulaDrawnInTwoColoursNeverRecoloursASharedLayout() throws {
+        let h = MathProbe.harness("Plain $x^2$ and a link [$x^2$](https://e.com) here.\n\nend\n")
+        let ns = NSString(string: h.textView.string)
+        let a = ns.range(of: "$x^2$").location, b = ns.range(of: "$x^2$", options: .backwards).location
+        let plain = try MathProbe.mark(h, at: a), linked = try MathProbe.mark(h, at: b)
+        XCTAssertFalse(plain.color.isEqual(linked.color), "precondition: two colours")
+        XCTAssertFalse(plain.layout === linked.layout, "a layout per colour")
+        let cache = h.coordinator.styler.mathCache
+        _ = MathProbe.render(h)
+        let typesets = cache.typesetCount
+        let changes = plain.layout.colourChanges + linked.layout.colourChanges
+        XCTAssertLessThanOrEqual(changes, 2, "each layout is coloured once, on its first draw")
+        for _ in 0..<3 {
+            h.textView.setNeedsDisplay(h.textView.bounds)
+            _ = MathProbe.render(h)
+        }
+        XCTAssertEqual(cache.typesetCount, typesets, "repainting typesets nothing")
+        XCTAssertEqual(plain.layout.colourChanges + linked.layout.colourChanges, changes, "and recolours nothing")
+        h.coordinator.restyleAll()
+        _ = MathProbe.render(h)
+        XCTAssertEqual(cache.typesetCount, typesets, "a full restyle typesets nothing either")
+    }
+
+    /// Review A2: a formula on a line that holds right-to-left text is not hidden (its mark would be drawn from the glyph's left edge,
+    /// over the text beside it in a right-to-left run): it stays visible source with no mark, and with no error underline, since it is
+    /// not broken. A formula on the next, left-to-right line is drawn as usual.
+    func testAFormulaOnALineWithRightToLeftTextStaysSource() throws {
+        let h = MathProbe.harness("مرحبا $x^2$ بالعالم\n\nשלום $y_1$ עולם\n\nplain $z^2$ text\n")
+        for source in ["$x^2$", "$y_1$"] {
+            let f = h.index(of: source)
+            XCTAssertNil(h.attrs(at: f)[.dwMath], source)
+            XCTAssertFalse(h.isHidden(at: f), source)
+            XCTAssertFalse(h.isHidden(at: f + 1), source)
+            XCTAssertNil(h.attrs(at: f)[.underlineStyle], "not an error: \(source)")
+            XCTAssertNil(MathProbe.lm(h).mathRect(forCharacterAt: f), source)
+        }
+        XCTAssertNotNil(h.attrs(at: h.index(of: "$z^2$"))[.dwMath], "the left-to-right line is drawn as usual")
+        XCTAssertTrue(MarkdownStyler.holdsRightToLeft(NSString(string: "a \u{05D0} b"), NSRange(location: 0, length: 5)))
+        XCTAssertTrue(MarkdownStyler.holdsRightToLeft(NSString(string: "a \u{200F}b"), NSRange(location: 0, length: 4)), "a right-to-left mark")
+        XCTAssertTrue(MarkdownStyler.holdsRightToLeft(NSString(string: "\u{10900}"), NSRange(location: 0, length: 2)), "Phoenician")
+        XCTAssertFalse(MarkdownStyler.holdsRightToLeft(NSString(string: "中文 é 😀 $x$"), NSRange(location: 0, length: 11)))
     }
 
     func testTheCacheDropsWhatTheLastFullRestyleDidNotUse() {

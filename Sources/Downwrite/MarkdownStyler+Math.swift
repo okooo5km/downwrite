@@ -28,14 +28,17 @@ extension MarkdownStyler {
     }
 
     /// `runs` with the formulas on line `index` that cannot be drawn shown as source: their `.hidden` and `.marker` taken away, so they
-    /// style exactly as a revealed formula does.
-    func mathRuns(_ runs: ArraySlice<StyleRun>, line index: Int, analysis: MarkdownAnalysis) -> ArraySlice<StyleRun> {
+    /// style exactly as a revealed formula does. Those are the formulas that cannot be typeset, and every formula on a line that holds
+    /// right-to-left text (review A2: the mark is drawn from its glyph's left edge, which in a right-to-left run is not where the
+    /// formula's room is, so it would be drawn over the text beside it).
+    func mathRuns(_ runs: ArraySlice<StyleRun>, line index: Int, analysis: MarkdownAnalysis, text: NSString) -> ArraySlice<StyleRun> {
         guard !analysis.math.isEmpty else { return runs }
         let formulas = analysis.math(onLine: index)
         guard !formulas.isEmpty else { return runs }
         var broken: [NSRange] = []
+        let rightToLeft = Self.holdsRightToLeft(text, analysis.lines[index].range)
         for f in formulas where !f.isBlock && Self.isHidden(f, in: runs) {
-            if !Self.isDrawable(mathLayout(f, size: mathSize(analysis.lines[index]))) { broken.append(f.range) }
+            if rightToLeft || !Self.isDrawable(mathLayout(f, size: mathSize(analysis.lines[index]))) { broken.append(f.range) }
         }
         guard !broken.isEmpty else { return runs }
         return ArraySlice(runs.map { run in
@@ -44,6 +47,22 @@ extension MarkdownStyler {
             shown.flags.remove([.hidden, .marker])
             return shown
         })
+    }
+
+    /// Whether `range` of `text` holds a character of a right-to-left script (Hebrew, Arabic, Syriac, Thaana, N'Ko, Samaritan,
+    /// Mandaic, their presentation forms, the right-to-left marks and embeddings, and the supplementary right-to-left blocks). A range
+    /// check on UTF-16 units, so it costs one pass over the line, and only lines with a formula are checked.
+    static func holdsRightToLeft(_ text: NSString, _ range: NSRange) -> Bool {
+        let end = min(NSMaxRange(range), text.length)
+        var i = max(0, range.location)
+        while i < end {
+            switch text.character(at: i) {
+            case 0x0590...0x08FF, 0xFB1D...0xFDFF, 0xFE70...0xFEFF, 0x200F, 0x202B, 0x202E, 0x2067: return true
+            case 0xD802, 0xD803, 0xD83A, 0xD83B: return true              // high surrogates of U+10800–10FFF and U+1E800–1EFFF
+            default: i += 1
+            }
+        }
+        return false
     }
 
     private static func isHidden(_ f: MathInfo, in runs: ArraySlice<StyleRun>) -> Bool {
@@ -65,12 +84,13 @@ extension MarkdownStyler {
                 }
                 continue
             }
-            let layout = mathLayout(f, size: look.size)
-            guard Self.isDrawable(layout) else { continue }
+            guard Self.isDrawable(mathLayout(f, size: look.size)) else { continue }
+            let colour = formulaColor(run.flags, line: analysis.lines[index], look: look)
+            let layout = mathCache.layout(f.source, display: f.kind == .inlineDisplay, size: look.size, drawnIn: colour)
             let room = Self.mathRoom(column: preview.mathColumn, paragraph: look.paragraph)
             let scale = room > 0 && layout.width > room ? room / layout.width : 1
             let mark = MathMark(source: f.source, display: f.kind == .inlineDisplay, size: look.size,
-                                color: formulaColor(run.flags, line: analysis.lines[index], look: look), scale: scale, layout: layout)
+                                color: colour, scale: scale, layout: layout)
             let text = storage.mutableString.substring(with: f.range)
             let widths = mathCache.hiddenWidths(of: text, font: font, hidden: hiddenFont)
             storage.addAttributes([.dwMath: mark, .font: font, .kern: mark.width - widths.first - widths.rest],

@@ -16,6 +16,20 @@ extension EditorCoordinator {
         preview.mathColumn = mathColumnWidth
     }
 
+    /// The text view's width changed: the restyle waits for the next turn of the run loop, as `scheduleReposition` does, because
+    /// `setFrameSize` can run while the layout manager is laying out (a legacy scroller appearing as the text grows past the window
+    /// resizes the view from inside layout), and writing the storage there would edit it mid-layout (review A1). Several width changes
+    /// in one turn restyle once, for the last width.
+    func scheduleMathColumnCheck() {
+        guard !mathColumnCheckScheduled else { return }
+        mathColumnCheckScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.mathColumnCheckScheduled = false
+            self.mathColumnMayHaveChanged()
+        }
+    }
+
     /// The text view's width changed (window, sidebar, scroller): restyles the lines whose formulas are wider than the room the
     /// narrower of the old and new column leaves them, so each is scaled to the new column (R12). Nothing else is written.
     func mathColumnMayHaveChanged() {

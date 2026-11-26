@@ -142,6 +142,8 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     private var lastHidden = Set<Int>()
     var isStyling = false
     private var repositionScheduled = false
+    /// A width change's math restyle is waiting for the next turn of the run loop (`scheduleMathColumnCheck`, EditorMath.swift).
+    var mathColumnCheckScheduled = false
     private var tocPublishScheduled = false
     private var tableOfContents = TableOfContents(headings: [])
     private var debounce: DispatchWorkItem?

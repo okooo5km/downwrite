@@ -164,14 +164,20 @@ final class MathLayout: @unchecked Sendable {
     }
 
     var isTypeset: Bool { display != nil }
+    /// How many times `draw` changed the colour the display is drawn in (tests: a layout is never flipped between two colours).
+    private(set) var colourChanges = 0
     var height: CGFloat { ascent + descent }
 
     /// Draws the formula with its baseline's left end at `baseline`, in a **flipped** context (y grows downward, as in an
     /// `NSTextView`), scaled uniformly by `scale` around that point. Does nothing for a failure.
     func draw(in context: CGContext, baseline: CGPoint, scale: CGFloat = 1, color: NSColor) {
         guard let display else { return }
-        // The CTLine display's setter rebuilds its line (and traps on nil), so set the colour only when it changes.
-        if !(display.textColor?.isEqual(color) ?? false) { display.textColor = color }
+        // The CTLine display's setter rebuilds its line (and traps on nil), so set the colour only when it changes. The editor's cache
+        // hands each colour a layout of its own (`MathCache.layout(_:display:size:drawnIn:)`), so this happens once per layout.
+        if !(display.textColor?.isEqual(color) ?? false) {
+            display.textColor = color
+            colourChanges += 1
+        }
         context.saveGState()
         defer { context.restoreGState() }
         context.translateBy(x: baseline.x, y: baseline.y)
@@ -208,7 +214,17 @@ final class MathCache {
         let fontSize: CGFloat
     }
 
+    /// One formula drawn in one colour: the layouts for every colour but the first a key was drawn in (review A4).
+    struct TintKey: Hashable {
+        let key: Key
+        let colour: NSColor
+    }
+
     private var entries: [Key: MathLayout] = [:]
+    /// The colour each entry's layout is drawn in, claimed by the first colour asked for since the palette last changed.
+    private var colours: [Key: NSColor] = [:]
+    private var tinted: [TintKey: MathLayout] = [:]
+    private var touchedTints: Set<TintKey>?
     private var widths: [WidthKey: (first: CGFloat, rest: CGFloat)] = [:]
     private var touched: Set<Key>?
     private var touchedWidths: Set<WidthKey>?
@@ -231,6 +247,31 @@ final class MathCache {
         entries[key] = layout
         return layout
     }
+
+    /// The layout to draw `source` with in `colour`. A layout's colour is set on its display when it is drawn, which rebuilds the
+    /// display's lines, so one layout shared by a formula drawn in two colours (in a link and outside one) would be flipped back and
+    /// forth on every repaint (review A4). The first colour asked for takes the cached layout; any other colour gets one of its own,
+    /// typeset once and reused. `forgetColours()` (a palette change) lets the next colour asked for take the cached layout again.
+    func layout(_ source: String, display: Bool, size: CGFloat, drawnIn colour: NSColor) -> MathLayout {
+        let base = layout(source, display: display, size: size)
+        guard base.isTypeset else { return base }
+        let key = Key(source: source, display: display, size: size)
+        guard let owner = colours[key], !owner.isEqual(colour) else {
+            colours[key] = colour
+            return base
+        }
+        let tint = TintKey(key: key, colour: colour)
+        touchedTints?.insert(tint)
+        if isEnabled, let hit = tinted[tint] { return hit }
+        typesetCount += 1
+        let layout = MathRenderer.typeset(source, display: display, size: size)
+        tinted[tint] = layout
+        return layout
+    }
+
+    /// The palette changed: every formula is about to be drawn in new colours, which may take the cached layouts again (each is then
+    /// recoloured once), instead of typesetting a layout per new colour.
+    func forgetColours() { colours.removeAll() }
 
     /// Typesets the keys not in the cache yet on several threads at once, when there are enough of them to be worth it (opening a
     /// document with many formulas). With `MathRenderer.parallelism` 1 it does nothing, and `layout` typesets each on first use.
@@ -270,18 +311,25 @@ final class MathCache {
     func beginPass() {
         touched = []
         touchedWidths = []
+        touchedTints = []
     }
 
     /// The full restyle is over: if the cache has grown past 2 × `formulas` + `slack`, drop what it did not use.
     func endPass(formulas: Int) {
-        defer { touched = nil; touchedWidths = nil }
+        defer { touched = nil; touchedWidths = nil; touchedTints = nil }
         let limit = 2 * formulas + Self.slack
-        if entries.count > limit, let touched { entries = entries.filter { touched.contains($0.key) } }
+        if entries.count > limit, let touched {
+            entries = entries.filter { touched.contains($0.key) }
+            colours = colours.filter { entries[$0.key] != nil }
+        }
+        if tinted.count > limit, let touchedTints { tinted = tinted.filter { touchedTints.contains($0.key) } }
         if widths.count > limit, let touchedWidths { widths = widths.filter { touchedWidths.contains($0.key) } }
     }
 
     func removeAll() {
         entries.removeAll()
+        colours.removeAll()
+        tinted.removeAll()
         widths.removeAll()
     }
 }
@@ -303,6 +351,10 @@ extension MathRenderer {
             return spent <= exportBudget
         }
         var results = [MathOutcome](repeating: .failed, count: slots.count)
+        // `concurrentPerform` blocks the calling thread until every iteration is done. The caller is the detached task of
+        // `DocumentOutputController`'s math stage, so what waits is one thread of Swift's cooperative pool, never the main actor, and
+        // only for bounded work (`MathLimits` per formula, `exportBudget` per document). GCD runs the iterations on its worker threads
+        // (512 KB stacks, which `MathLimits` is measured against) and spreads them over at most as many as there are cores (review A7).
         results.withUnsafeMutableBufferPointer { out in
             nonisolated(unsafe) let buffer = out          // (each iteration writes its own slot)
             DispatchQueue.concurrentPerform(iterations: slots.count) { i in

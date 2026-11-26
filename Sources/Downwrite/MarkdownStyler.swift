@@ -82,7 +82,7 @@ extension PreviewState {
 /// find keep working) but take no space.
 final class MarkdownStyler {
     let typography: Typography
-    var palette: Palette { didSet { calloutColors.removeAll() } }
+    var palette: Palette { didSet { calloutColors.removeAll(); if palette != oldValue { mathCache.forgetColours() } } }
     let hiddenFont = NSFont.systemFont(ofSize: 0.1)
     /// Typeset formulas and the widths their kerns are made of (`MarkdownStyler+Math.swift`).
     let mathCache = MathCache()
@@ -280,7 +280,7 @@ final class MarkdownStyler {
             return
         }
         // A formula that cannot be typeset is never hidden: its runs style as revealed source.
-        let runs = mathRuns(typed, line: index, analysis: analysis)
+        let runs = mathRuns(typed, line: index, analysis: analysis, text: storage.mutableString)
         // A bulleted task whose `- [ ] ` source is hidden is drawn as a checkbox instead.
         let task = hiddenTask(onLine: index, analysis: analysis, runs: runs)
         var look = lineLook(line, index: index, analysis: analysis, storage: storage, preview: preview, hiddenTask: task)

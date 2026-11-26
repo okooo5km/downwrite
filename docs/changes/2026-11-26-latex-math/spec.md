@@ -82,6 +82,7 @@ Does not change
 
 - Equation numbering and references (`\tag`, `\label`, `\ref`), user macros (`\newcommand`, `\def`), `mhchem`, and anything else SwiftMath does not typeset (as probed: `\middle`, `\cancel`, `\hspace`, `\href`; `array` to be re-tested in the plan). They show as an error note (R17). The README names the limits.
 - `\(…\)` and `\[…\]` delimiters, GitHub's `` $`…`$ `` form, inline math that spans a line break, and `latex` / `tex` fences.
+- Typesetting in the editor a formula on a line that holds right-to-left text (Arabic, Hebrew and the like): it stays visible source there, with no note, because a formula drawn in place cannot yet follow a right-to-left run (added at review, 2026-11-26). The export typesets it.
 - Display blocks (the card) inside a list item or a quote: a one-line `$$…$$` there is typeset inline in display style (R2); a multi-line `$$` block or a `math` fence there stays source, styled as today.
 - Math inside the editable table grid's cells in the editor (the grid has its own cell rendering): it shows as source there. The export typesets it.
 - Typeset math in the contents sidebar and in heading ids (they use the source text, as today).

@@ -33,6 +33,43 @@ final class MathOverlayTests: XCTestCase {
         return (x, x + h.coordinator.mathColumnWidth)
     }
 
+    /// R16 (review A5): a display block directly followed by an image and by a Mermaid diagram: each overlay reserves its own room
+    /// on its own block's last line, and no card overlaps another.
+    func testABlockDirectlyFollowedByAnImageOrADiagramDoesNotCollideWithItsCard() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("dw-math-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let image = NSImage(size: NSSize(width: 120, height: 80), flipped: false) { r in NSColor.systemTeal.setFill(); r.fill(); return true }
+        let png = NSBitmapImageRep(data: image.tiffRepresentation!)!.representation(using: .png, properties: [:])!
+        try png.write(to: folder.appendingPathComponent("pic.png"))
+        let text = "Intro.\n\n$$\n\(Self.quadratic)\n$$\n![a picture](pic.png)\n\n$$\n\\sum_{i=1}^{n} i\n$$\n```mermaid\ngraph TD; A-->B\n```\n\nThe end.\n"
+        let h = EditorHarness(text: text, fileURL: folder.appendingPathComponent("doc.md"))
+        h.select(h.storage.length)
+        let ready = await waitUntil { h.coordinator.overlay.diagramViews.count == 2 && h.coordinator.overlay.reservedHeights.count == 2 }
+        XCTAssertTrue(ready, "the image and the diagram never rendered")
+        for _ in 0..<3 {
+            settle(h)
+            h.coordinator.overlay.reposition(analysis: h.coordinator.analysis)
+        }
+        let math = blocks(h)
+        XCTAssertEqual(math.count, 2, "precondition: two display blocks")
+        let previews = h.coordinator.analysis.previewBlocks
+        XCTAssertEqual(previews.count, 4, "two formulas, an image and a diagram: \(previews.map(\.kind))")
+        // Each block reserves room on its own line, and the merged reservations keep every one of them.
+        let heights = h.coordinator.preview.heights
+        for block in previews { XCTAssertGreaterThan(heights[block.firstLine] ?? 0, 10, "room for the block at line \(block.firstLine)") }
+        XCTAssertEqual(Set(previews.map(\.firstLine)).count, previews.count)
+        // The cards, top to bottom, do not overlap.
+        var frames = overlay(h).cards.map(\.frame) + h.coordinator.overlay.diagramViews.map(\.frame)
+        frames.sort { $0.minY < $1.minY }
+        XCTAssertEqual(frames.count, 4)
+        for (a, b) in zip(frames, frames.dropFirst()) {
+            XCTAssertLessThanOrEqual(a.maxY, b.minY + 0.5, "cards overlap: \(a) and \(b)\n\(h.geometryReport())")
+        }
+        XCTAssertEqual(overlay(h).layoutProblems(analysis: h.coordinator.analysis), [], h.geometryReport())
+        XCTAssertEqual(h.coordinator.overlay.layoutProblems(analysis: h.coordinator.analysis), [], h.geometryReport())
+    }
+
     func testEveryDisplayBlockHasOneCardAndInlineFormulasHaveNone() throws {
         let h = MathProbe.harness(Self.document)
         settle(h)

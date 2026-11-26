@@ -94,7 +94,7 @@ In the cloud (Linux) container there is **no Xcode/macOS**. The app target canno
 
 ## Licensing
 
-GPL-3.0 (`LICENSE`), © Derrick Wheals. Dependencies must be GPL-3.0-compatible (permissive licences only; no GPL-2.0-only, no proprietary). When adding or upgrading a dependency update `THIRD-PARTY-NOTICES.md` and `ThirdParty/`; `build-app.sh` bundles both into `Contents/Resources/Legal`. `LicenseTests` guards the files.
+GPL-3.0 (`LICENSE`), © Derrick Wheals. Dependencies must be GPL-3.0-compatible (permissive licences only; no GPL-2.0-only, no proprietary). When adding or upgrading a dependency update `THIRD-PARTY-NOTICES.md` and `ThirdParty/`; `build-app.sh` bundles both into `Contents/Resources/Legal`. `LicenseTests` guards the files. One approved exception: the Latin Modern Math font (GUST Font License, based on the LPPL 1.3c) ships unmodified as a separate data file with its licence texts, approved by the maintainer on 2026-11-26; it is not a precedent for LPPL-licensed code.
 
 ## Quality bar
 

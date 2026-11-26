@@ -1,4 +1,5 @@
 import XCTest
+@testable import SwiftMath
 import AppKit
 @testable import Downwrite
 import DownwriteCore
@@ -179,7 +180,10 @@ final class MathRendererTests: XCTestCase {
         let env = ProcessInfo.processInfo.environment
         var rng = SplitMix64(seed: env["DW_MATH_FUZZ_SEED"].flatMap { UInt64($0) } ?? 0xD0_57_A7)   // (another seed: a longer search by hand)
         let count = env["DW_MATH_FUZZ_COUNT"].flatMap { Int($0) } ?? 2_000
-        let tokens = ["{", "}", "\\", "^", "_", "&", #"\\"#, #"\left"#, #"\begin{x}"#, #"\right"#, #"\end{matrix}"#]
+        // (Review A3: brackets, the openers of optional and named arguments, and characters outside ASCII were missing.)
+        let tokens = ["{", "}", "\\", "^", "_", "&", #"\\"#, #"\left"#, #"\begin{x}"#, #"\right"#, #"\end{matrix}"#,
+                      "[", "]", #"\sqrt["#, #"\color{"#, #"\begin{"#, #"\end{"#, #"\text{"#, #"\begin{pmatrix}"#, #"\end{cases}"#,
+                      "中", "文", "😀", "👩‍👩‍👧", "\u{0301}", "e\u{0301}", "\u{0308}", "\u{200F}", "ب"]
         var cases: [String] = []
         for i in 0..<count {
             var chars = Array(Self.validFormulas[i % Self.validFormulas.count])
@@ -219,6 +223,97 @@ final class MathRendererTests: XCTestCase {
         XCTAssertGreaterThan(failed, 200, "and its errors")
         if ProcessInfo.processInfo.environment["CI"] == nil {
             XCTAssertLessThan(worst.seconds, 1, "the limits bound the work per formula: \(worst.source)")
+        }
+    }
+
+    /// Runs `body` on a thread with a GCD worker's 512 KB stack (where the export and the editor's prewarm typeset), and waits.
+    private func onSmallStack<T>(_ body: @escaping () -> T) -> T {
+        let result = Recorded<T?>(nil)
+        let done = DispatchSemaphore(value: 0)
+        let thread = Thread {
+            result.value = body()
+            done.signal()
+        }
+        thread.stackSize = 512 * 1024
+        thread.start()
+        done.wait()
+        return result.value!
+    }
+
+    /// Review C4, measured: the typesetter recurses once per level of brace-less nesting too (`\sqrt\sqrt…x`, `\frac` chains, accents),
+    /// and 48 levels of `\sqrt ` overflowed a 512 KB stack (a crash, not an error), 800 the main thread's 8 MB, with its cost growing
+    /// quadratically (`DW_MATH_NESTING_PROBE=1` prints the raw numbers). `MathLimits` counts every argument-taking command and script
+    /// as a level now, so each kind of nesting the limit accepts is typeset in bounded work on a small stack, and one more is refused.
+    func testBracelessNestingIsCountedAndEveryAcceptedDepthIsTypesetOnASmallStack() throws {
+        let d = MathLimits.maxDepth
+        var chains: [(String, (Int) -> String)] = []
+        for (name, arity) in MathLimits.argumentCounts.sorted(by: { $0.key < $1.key }) {
+            let lead = name.hasPrefix("color") || name == "textcolor" ? "\\\(name){#800000}" : "\\\(name)"
+            let filler = arity == 2 && !lead.contains("{") ? " a " : " "
+            chains.append(("\\\(name) bare", { String(repeating: lead + filler, count: $0) + "x" }))
+            chains.append(("\\\(name) braced", { n in
+                String(repeating: lead + (arity == 2 && !lead.contains("{") ? "{a}{" : "{"), count: n) + "x" + String(repeating: "}", count: n)
+            }))
+        }
+        chains += [
+            ("group", { String(repeating: "{", count: $0) + "x" + String(repeating: "}", count: $0) }),
+            ("left", { String(repeating: "\\left(", count: $0) + "x" + String(repeating: "\\right)", count: $0) }),
+            ("matrix", { String(repeating: "\\begin{matrix}", count: $0) + "x" + String(repeating: "\\end{matrix}", count: $0) }),
+            ("superscript", { String(repeating: "x^{", count: $0) + "x" + String(repeating: "}", count: $0) }),
+            ("subscript", { String(repeating: "x_\\hat{", count: $0 / 2) + "x" + String(repeating: "}", count: $0 / 2) }),
+            ("sqrt degree", { String(repeating: "\\sqrt[", count: $0) + "3" + String(repeating: "]{x}", count: $0) }),
+            ("over", { String(repeating: "a \\over ", count: $0) + "b" }),
+            ("mixed", { String(repeating: "\\left(\\frac{1}{\\sqrt\\hat ", count: $0 / 4) + "x" + String(repeating: "}\\right)", count: $0 / 4) }),
+        ]
+        var worst = (seconds: 0.0, name: "")
+        for (name, make) in chains {
+            let accepted = make(d)
+            XCTAssertNil(MathLimits.check(accepted), "\(name) at \(d) levels is accepted")
+            XCTAssertEqual(MathLimits.check(make(d + 4)), .tooDeep, "\(name) deeper than \(d) levels")
+            let seconds = onSmallStack { cpuSeconds { MathRenderer.typeset(accepted, display: false, size: 20) }.seconds }
+            if seconds > worst.seconds { worst = (seconds, name) }
+        }
+        print(String(format: "TIMING: deepest accepted nesting, %d kinds on a 512 KB stack, worst %.4fs CPU (%@)", chains.count,
+                     worst.seconds, worst.name))
+        if ProcessInfo.processInfo.environment["CI"] == nil {
+            XCTAssertLessThan(worst.seconds, 0.25, "bounded work per formula: \(worst.name)")
+        }
+        // The table of argument-taking commands covers the vendored typesetter's own lists.
+        let names = Set(MathLimits.argumentCounts.keys)
+        XCTAssertTrue(Set(MTMathAtomFactory.accents.keys).isSubset(of: names), "accents")
+        XCTAssertTrue(Set(MTMathAtomFactory.fontStyles.keys).isSubset(of: names), "font styles")
+        XCTAssertTrue(Set(MTExtensibleArrow.allCases.map(\.rawValue)).isSubset(of: names), "arrows")
+        XCTAssertEqual(Set(MTMathListBuilder.fractionCommands.keys), MathLimits.infixFractions, "infix fractions")
+        if ProcessInfo.processInfo.environment["DW_MATH_NESTING_PROBE"] != nil { probeRawNesting() }
+    }
+
+    /// The numbers behind review C4: SwiftMath itself (no `MathLimits`), brace-less nesting at growing depths, on an 8 MB stack.
+    private func probeRawNesting() {
+        MathRenderer.configure()
+        let patterns: [(String, (Int) -> String)] = [
+            ("sqrt", { String(repeating: "\\sqrt ", count: $0) + "x" }), ("frac", { String(repeating: "\\frac x ", count: $0) + "y" }),
+            ("hat", { String(repeating: "\\hat ", count: $0) + "x" }), ("overline", { String(repeating: "\\overline ", count: $0) + "x" }),
+            ("x^x^…", { String(repeating: "x^", count: $0) + "x" }),
+        ]
+        for (name, make) in patterns {
+            for n in [50, 100, 200, 400] {
+                let source = make(n)
+                let result = Recorded<Double>(0)
+                let done = DispatchSemaphore(value: 0)
+                let thread = Thread {
+                    result.value = cpuSeconds { () -> Bool in
+                        var error: NSError?
+                        guard let list = MTMathListBuilder.build(fromString: source, error: &error), error == nil,
+                              let font = MTFontManager.manager.latinModernFont(withSize: 20) else { return false }
+                        return MTTypesetter.createLineForMathList(list, font: font, style: .text, maxWidth: 0) != nil
+                    }.seconds
+                    done.signal()
+                }
+                thread.stackSize = 8 * 1024 * 1024
+                thread.start()
+                done.wait()
+                print(String(format: "PROBE %@ %d: %.4fs", name, n, result.value))
+            }
         }
     }
 
