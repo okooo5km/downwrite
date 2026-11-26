@@ -18,9 +18,11 @@ var targets: [Target] = [
 #if os(macOS)
 products += [.executable(name: "Downwrite", targets: ["Downwrite"])]
 targets += [
+    // Vendored SwiftMath (Vendor/SwiftMath: UPSTREAM, PATCHES.md), macOS only and outside Sources/, so Linux never sees it.
+    .target(name: "SwiftMath", path: "Vendor/SwiftMath/Sources"),
     .executableTarget(
         name: "Downwrite",
-        dependencies: ["DownwriteCore"],
+        dependencies: ["DownwriteCore", "SwiftMath"],
         resources: [.copy("Resources")]
     ),
     .testTarget(name: "DownwriteTests", dependencies: ["Downwrite", "DownwriteCore"]),

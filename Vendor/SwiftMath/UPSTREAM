@@ -1,0 +1,9 @@
+repository: https://github.com/mgriebling/SwiftMath.git
+branch: main
+commit: dc079d84dfdc2f782a124c1506d025ed15967f4e
+commit date: 2026-11-25 (Merge pull request #77 from GaryOAO/fix/real-world-rendering)
+vendored: 2026-11-26
+path in upstream: Sources/SwiftMath/MathRender -> Sources/ (flattened one level; Tokenization/ kept)
+font files: Sources/SwiftMath/mathFonts.bundle/latinmodern-math.{otf,plist} -> Sources/Downwrite/Resources/ (byte-identical)
+licence: LICENSE (MIT, byte-identical copy of upstream LICENSE)
+local changes: PATCHES.md
