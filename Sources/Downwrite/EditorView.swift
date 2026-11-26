@@ -73,6 +73,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     private(set) var styler: MarkdownStyler!
     private(set) var overlay: DiagramOverlay!
     private(set) var tableOverlay: TableOverlay!
+    private(set) var tocOverlay: TOCCardOverlay!
     /// First line of the grid table that is currently shown as Markdown source (chosen with "Edit as Markdown").
     /// Ends as soon as the caret leaves the table.
     private(set) var sourceTableFirstLine: Int?
@@ -203,6 +204,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         overlay.onReservedHeightsChanged = { [weak self] in self?.reservedHeightsChanged() }
         tableOverlay = TableOverlay(coordinator: self, textView: tv)
         tableOverlay.onReservedHeightsChanged = { [weak self] in self?.reservedHeightsChanged() }
+        tocOverlay = TOCCardOverlay(coordinator: self, textView: tv)
         tv.string = initialText
         applyChrome()
         reanalyze()
@@ -374,9 +376,11 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         }
         overlay.setHiddenLines(preview.folded)
         tableOverlay.setHiddenLines(preview.folded)
+        tocOverlay.setHiddenLines(preview.folded)
         overlay.baseURL = fileURL?.deletingLastPathComponent()
         overlay.sync(blocks: sourceMode ? [] : analysis.previewBlocks, dark: isDark, style: htmlStyle)
         tableOverlay.sync()                       // (no grids in the source view: `gridBlocks` is empty then)
+        tocOverlay.sync(blocks: sourceMode ? [] : analysis.tocBlocks, rows: tableOfContents.rows)
         preview.heights = sourceMode ? [:] : combinedHeights()
         preview.collapsed = sourceMode ? [] : collapsedBlocks(selection: tv.selectedRange())
         restyleAll()
@@ -387,6 +391,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
 
     func combinedHeights() -> [Int: CGFloat] {
         overlay.reservedHeights.merging(tableOverlay.reservedHeights()) { a, _ in a }
+            .merging(tocOverlay.reservedHeights()) { a, _ in a }
     }
 
     /// Blocks whose source is hidden behind a card or grid: Mermaid/image previews while the caret is outside, and
@@ -394,6 +399,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     func collapsedBlocks(selection: NSRange) -> Set<Int> {
         var set = Set(analysis.previewBlocks.filter { !MarkdownAnalysis.isRevealed($0.reveal, by: selection) }.map(\.firstLine))
         for t in analysis.tables where t.isGrid && t.firstLine != sourceTableFirstLine { set.insert(t.firstLine) }
+        for t in analysis.tocBlocks where !MarkdownAnalysis.isRevealed(t.range, by: selection) { set.insert(t.line) }
         return set
     }
 
@@ -461,6 +467,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         guard !sourceMode, let tv = textView, let storage = tv.textStorage, analysis.length == storage.length else { return }
         preview.heights = combinedHeights()
         let lines = Set(analysis.previewBlocks.map(\.lastLine)).union(analysis.tables.filter(\.isGrid).map(\.lastLine))
+            .union(analysis.tocBlocks.map(\.line))
         isStyling = true
         styler.style(lines: lines, storage: storage, analysis: analysis, selection: tv.selectedRange(), preview: preview)
         isStyling = false
@@ -475,6 +482,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
             self.repositionScheduled = false
             self.overlay.reposition(analysis: self.analysis)
             self.tableOverlay.reposition()
+            self.tocOverlay.reposition()
         }
     }
 
@@ -576,6 +584,10 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
             if let e = analysis.collapsibleExtent(containingLine: first) { for l in e.first...e.last { dirty.insert(l) } }
         }
         preview.collapsed = collapsed
+        if collapseChanged {                      // (a `[TOC]` line reserves room for its card only while the card shows)
+            tocOverlay.updateVisibility()
+            preview.heights = combinedHeights()
+        }
         dirty.formUnion(refreshFoldCoverage(selection: sel))
         lastHidden = hidden
         if !dirty.isEmpty {
