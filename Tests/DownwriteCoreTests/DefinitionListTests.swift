@@ -203,4 +203,35 @@ final class DefinitionListTests: XCTestCase {
                            a.definitionLists.reduce(0) { $0 + $1.terms.count + $1.definitions.count }, text.debugDescription)
         }
     }
+
+    // MARK: With footnotes (rebase onto true footnotes)
+
+    /// A reference in a term or a definition, and a definition list inside a note's body: the editor and the export count the same
+    /// terms and definitions, the reference stays a footnote link, and the definition's own lines carry the roles.
+    func testFootnotesAndDefinitionListsAgree() throws {
+        let cases: [(String, Int, Int)] = [
+            ("Term[^1]\n: A definition with a note[^2].\n\n[^1]: On the term.\n[^2]: On the definition.\n", 1, 1),
+            ("Text with a note[^n].\n\n[^n]: Apple\n    : A fruit.\n", 1, 1),
+            ("Apple\n: A fruit[^a].\n\nPear\n: Another[^a].\n\n[^a]: Both.\n", 2, 2),
+            ("Apple\n: [^b] first, *then*[^c] more.\n\n[^b]: B.\n[^c]: C.\n", 1, 1),
+            ("> Apple\n> : In a quote[^q].\n\n[^q]: Q.\n", 1, 1),
+            ("- Apple\n  : In an item[^i].\n\n[^i]: I.\n", 1, 1),
+        ]
+        for (text, terms, definitions) in cases {
+            let a = MarkdownAnalyzer.analyze(text)
+            let editor = editorCounts(a)
+            XCTAssertEqual(editor.terms, terms, text.debugDescription)
+            XCTAssertEqual(editor.definitions, definitions, text.debugDescription)
+            let body = exported(text)
+            XCTAssertEqual(count("<dt>", in: body), editor.terms, body.debugDescription)
+            XCTAssertEqual(count("<dd>", in: body), editor.definitions, body.debugDescription)
+            XCTAssertEqual(count("class=\"footnote-ref\"", in: body), a.footnotes.references.filter { $0.occurrence > 0 }.count,
+                           "every reference is a link: \(body.debugDescription)")
+            XCTAssertFalse(body.contains("[^") || body.contains("&#xE003;") || body.contains("\u{E003}"), "no reference left as text: \(body.debugDescription)")
+            for l in a.definitionLists {
+                for t in l.terms { for i in t { XCTAssertEqual(a.lines[i].definition, .term, "\(text.debugDescription) line \(i)") } }
+                for d in l.definitions { for i in d { XCTAssertEqual(a.lines[i].definition, .definition, "\(text.debugDescription) line \(i)") } }
+            }
+        }
+    }
 }

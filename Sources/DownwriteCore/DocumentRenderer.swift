@@ -37,7 +37,7 @@ final class DocumentRenderer {
     /// Where the sub/superscript recogniser's inline nodes are in `source`, measured once per block (`InlinePositions`).
     private let positions: InlinePositions
     private var nextHeading = 0
-    /// Whether a top-level quote may be a callout: not in a footnote's body, where the editor does not show one either.
+    /// Whether a top-level quote may be a callout and a CSV/TSV fence a table: not in a footnote's body, where the editor shows neither.
     private let allowsCallouts: Bool
     /// The number of the first diagram slot this renderer writes (a note's renderer continues the body's numbering).
     private let firstDiagram: Int
@@ -46,7 +46,8 @@ final class DocumentRenderer {
     /// The sentinels the text node being written holds *literally* in the parsed text, as opposed to ones a character reference
     /// (`&#xE003;`) decoded to: only those can be references.
     private var literalSentinels: [String: Int] = [:]
-    /// The literal sentinels of a callout's marker node, for the title text made from it (a new node, with no range).
+    /// The literal sentinels of a node a new text node is made from (a callout's marker for its title, a definition's marker text for
+    /// what follows its `:`), for that new node (it has no range). Taken by the first text node without a range.
     private var calloutTitleSentinels: [String: Int] = [:]
 
     static let boundary = "\u{E002}"
@@ -127,7 +128,8 @@ final class DocumentRenderer {
 
     private func note(_ document: Document, backlinks: String) {
         let kids = Array(document.children)
-        if let last = kids.last as? Paragraph {
+        // A last paragraph that is a definition list is a `<dl>` here too (as in the editor), so its back-links get a paragraph of their own.
+        if let last = kids.last as? Paragraph, DefinitionListSyntax.match(last, in: source) == nil {
             blocks(Array(kids.dropLast()))
             html += "<p>" + inlines(of: last) + " " + backlinks + "</p>\n"
         } else {
@@ -232,10 +234,15 @@ final class DocumentRenderer {
                 if !item.isTerm, let marker = part.first as? Text {
                     let rest = String(marker.string.dropFirst().drop(while: { $0 == " " || $0 == "\t" }))
                     part.removeFirst()
-                    if !rest.isEmpty { part.insert(Text(rest), at: 0) }
+                    if !rest.isEmpty {
+                        part.insert(Text(rest), at: 0)
+                        // A footnote reference in that first text is still the source's own (`[^1]` right after `: `).
+                        if rest.unicodeScalars.contains(Footnotes.sentinelOpen) { calloutTitleSentinels = sentinels(inSourceOf: marker) }
+                    }
                 }
                 let tag = item.isTerm ? "dt" : "dd"
                 html += "<\(tag)>" + inlines(of: Paragraph(part)) + "</\(tag)>\n"
+                calloutTitleSentinels = [:]
                 endBlock()
             }
         }
@@ -364,7 +371,7 @@ final class DocumentRenderer {
         if language.lowercased() == "mermaid" {
             diagrams.append(c.code.hasSuffix("\n") ? String(c.code.dropLast()) : c.code)
             html += Self.slot(firstDiagram + diagrams.count - 1) + "\n"
-        } else if let table = DataTableSyntax.match(c) {
+        } else if allowsCallouts, let table = DataTableSyntax.match(c) {
             // A CSV/TSV fence (V5): the markup a GFM table of the same cells gets, from the one function the editor's card uses too.
             html += DataTableHTML.table(table)
         } else {

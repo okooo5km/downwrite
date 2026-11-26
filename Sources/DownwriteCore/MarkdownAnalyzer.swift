@@ -298,16 +298,23 @@ private struct Builder {
                 lines[l].quoteDepth = line.quoteDepth
                 lines[l].listDepth = line.listDepth
                 lines[l].isListStart = line.isListStart
+                lines[l].definition = line.definition
                 lines[l].listPrefixLength = line.listPrefixLength > 0
                     ? offset(line.range.location + line.listPrefixLength) - lines[l].range.location : 0
             }
             emoji += sub.emoji.map { EmojiSpan(range: map($0.range), emoji: $0.emoji) }
+            definitionLists += sub.definitionLists.map {
+                DefinitionListInfo(terms: $0.terms.map { ($0.lowerBound + d.firstLine)...($0.upperBound + d.firstLine) },
+                                   definitions: $0.definitions.map { ($0.lowerBound + d.firstLine)...($0.upperBound + d.firstLine) },
+                                   markers: $0.markers.map(map))
+            }
             foundReferences += sub.foundReferences.map { Footnotes.FoundReference(range: map($0.range), labelRange: map($0.labelRange), key: $0.key) }
         }
         images.sort { $0.range.location < $1.range.location }
         taskBoxes.sort { $0.range.location < $1.range.location }
         codeBlocks.sort { $0.range.location < $1.range.location }
         tables.sort { $0.range.location < $1.range.location }
+        definitionLists.sort { ($0.terms.first?.lowerBound ?? 0) < ($1.terms.first?.lowerBound ?? 0) }
         links.sort { $0.range.location < $1.range.location }
     }
 

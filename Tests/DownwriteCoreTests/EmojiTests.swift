@@ -310,4 +310,21 @@ final class EmojiTests: XCTestCase {
         print("TIMING: emoji colons \(colons)s vs \(base)s without (ratio \(colons / base))")
         XCTAssertLessThanOrEqual(colons / base, 1.25)
     }
+
+    // MARK: With footnotes (rebase onto true footnotes)
+
+    /// A shortcode in a note's body is an emoji in the editor (its span is in the document's coordinates, on the definition's line) and in
+    /// the export's notes section; one in a reference's label is not (the reference wins).
+    func testShortcodesInFootnotesAgree() throws {
+        let text = "Party[^1] :tada: here.\n\n[^1]: A note :rocket: with an emoji.\n"
+        let a = MarkdownAnalyzer.analyze(text)
+        let ns = NSString(string: text)
+        XCTAssertEqual(a.emoji.map { ns.substring(with: $0.range) }, [":tada:", ":rocket:"])
+        let body = DocumentHTML.prepare(text, options: .init(target: .screen, documentName: "doc.md")).body
+        XCTAssertTrue(body.contains("🎉"), body)
+        XCTAssertTrue(body.contains("🚀"), body)
+        XCTAssertFalse(body.contains(":rocket:") || body.contains(":tada:"), body)
+        XCTAssertTrue(body.contains("footnotes"), "the notes section is there: \(body)")
+        XCTAssertEqual(Set(a.emoji.map(\.range.location)).count, a.emoji.count, "no shortcode is recorded twice")
+    }
 }

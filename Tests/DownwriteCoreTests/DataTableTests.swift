@@ -92,7 +92,7 @@ final class DataTableTests: XCTestCase {
             XCTAssertEqual(editor?.rows, export?.rows, "\(row.id): rows\n\(body)")
             XCTAssertEqual(editor?.columns, export?.columns, "\(row.id): columns\n\(body)")
             if row.expected == nil, row.id != "mermaid-untouched" {
-                XCTAssertTrue(body.contains("<pre><code>"), "\(row.id): stays a code block in the export\n\(body)")
+                XCTAssertTrue(body.contains("<pre><code"), "\(row.id): stays a code block in the export\n\(body)")
             }
         }
     }
@@ -204,7 +204,7 @@ final class DataTableTests: XCTestCase {
         XCTAssertEqual(MarkdownAnalyzer.analyze(doc).dataTables.count, isTable ? 1 : 0, "editor: \(what)", line: line)
         let html = exported(doc)
         XCTAssertEqual(count("<table", in: html), isTable ? 1 : 0, "export: \(what)", line: line)
-        XCTAssertEqual(html.contains("<pre><code>"), !isTable, "export keeps a code block: \(what)", line: line)
+        XCTAssertEqual(html.contains("<pre><code"), !isTable, "export keeps a code block: \(what)", line: line)
     }
 
     func testRowLimit() {
@@ -377,5 +377,18 @@ final class DataTableTests: XCTestCase {
         let base = cost(text), tables = cost(csv)
         print("TIMING: csv analysis \(tables)s vs \(base)s as text (ratio \(tables / base))")
         XCTAssertLessThanOrEqual(tables / base, 2)
+    }
+
+    /// A CSV fence inside a footnote's body is a code block on both sides: the editor puts no card in a note (as for Mermaid), so the
+    /// export's notes section does not make it a table either.
+    func testACSVFenceInAFootnoteIsCodeOnBothSides() {
+        let text = "See[^1].\n\n[^1]: The data:\n\n    ```csv\n    a,b\n    1,2\n    ```\n"
+        let a = MarkdownAnalyzer.analyze(text)
+        XCTAssertTrue(a.dataTables.isEmpty, "no card in a note")
+        XCTAssertEqual(a.footnotes.notes.count, 1)
+        let body = exported(text)
+        XCTAssertFalse(body.contains("<table"), body)
+        XCTAssertTrue(body.contains("<pre><code") && body.contains("a,b"), body)
+        XCTAssertTrue(exported("```csv\na,b\n1,2\n```\n").contains("<table"), "a top-level fence is a table")
     }
 }
