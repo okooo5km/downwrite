@@ -419,7 +419,7 @@ private struct Finder {
     /// Whether the unescaped `$` at `q` may close `$…$`.
     private func closesSingle(_ q: Int) -> Bool {
         if let before = scalar(before: q), before.properties.isWhitespace { return false }
-        if let after = scalar(at: q + 1), after == "$" || Self.isLetterOrDigit(after) { return false }
+        if let after = scalar(at: q + 1), after == "$" || Self.isASCIILetterOrDigit(after) { return false }
         return true
     }
 
@@ -442,9 +442,9 @@ private struct Finder {
     }
 
     /// The formula opening at the `$` at `p`, if any. `$$` is tried first (R2: non-blank content, no line break, closed by the first
-    /// `$$` not preceded by a backslash); otherwise R1 on scalars: the opener is not preceded by `\`, `$`, a letter or a digit and
+    /// `$$` not preceded by a backslash); otherwise R1 on scalars: the opener is not preceded by `\`, `$`, an ASCII letter or digit and
     /// not followed by whitespace or `$`; it ends at the next `$` not preceded by `\`, which must not be preceded by whitespace
-    /// nor followed by `$`, a letter or a digit. A formula holds no unescaped `$`, so `$5 or $x$` is a price and a formula, as before.
+    /// nor followed by `$`, an ASCII letter or digit. A formula holds no unescaped `$`, so `$5 or $x$` is a price and a formula, as before.
     /// (R1 says "the first closing `$` that qualifies"; read that way `$5 or $x$` would be one formula, `5 or $x`.)
     private func formula(at p: Int, end: Int, closers: inout Closers) -> MathInfo? {
         let u = src.units
@@ -454,7 +454,7 @@ private struct Finder {
             guard let q = firstCloser(from: p + 2, end: end, cache: &closers.double, double: true), !isBlank(p + 2, q) else { return nil }
             return inline(.inlineDisplay, range: NSRange(location: p, length: q + 2 - p), content: trimmed(p + 2, q))
         }
-        if let before, before == "$" || Self.isLetterOrDigit(before) { return nil }
+        if let before, before == "$" || Self.isASCIILetterOrDigit(before) { return nil }
         guard p + 1 < end, let after = scalar(at: p + 1), !after.properties.isWhitespace, after != "$" else { return nil }
         guard let q = firstCloser(from: p + 1, end: end, cache: &closers.single, double: false), q > p + 1, closesSingle(q) else { return nil }
         return inline(.inline, range: NSRange(location: p, length: q + 1 - p), content: NSRange(location: p + 1, length: q - p - 1))
@@ -485,9 +485,11 @@ private struct Finder {
         return Unicode.Scalar(UInt32(c))
     }
 
-    static func isLetterOrDigit(_ s: Unicode.Scalar) -> Bool {
-        switch s.properties.generalCategory {
-        case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter, .decimalNumber: return true
+    /// Only ASCII letters and digits block a delimiter (R1): `US$5` and `10$x` are text, but Chinese written against a formula with
+    /// no space, `设$x$为实数`, is math, as are full-width punctuation neighbours.
+    static func isASCIILetterOrDigit(_ s: Unicode.Scalar) -> Bool {
+        switch s.value {
+        case 0x30...0x39, 0x41...0x5A, 0x61...0x7A: return true
         default: return false
         }
     }

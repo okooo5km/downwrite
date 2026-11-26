@@ -263,9 +263,21 @@ $a$b
 
 中文 $x$ 中文
 
-## cjk-touching text
+## cjk-touching inline "x"
 
 中$x$文
+
+## cjk-sentence inline "x"
+
+设$x$为实数
+
+## fullwidth-punctuation inline "x"
+
+，$x$。
+
+## accented-letter-touching inline "x"
+
+é$x$
 
 ## emoji-touching inline "x"
 

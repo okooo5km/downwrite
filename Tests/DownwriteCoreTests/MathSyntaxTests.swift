@@ -416,7 +416,7 @@ final class MathSyntaxTests: XCTestCase {
 
         static func letterOrDigit(_ s: Unicode.Scalar?) -> Bool {
             guard let s else { return false }
-            return s.properties.isAlphabetic || s.properties.numericType != nil
+            return s.isASCII && (s.properties.isAlphabetic || s.properties.numericType != nil)   // R1: ASCII only
         }
 
         static func inline(_ u: [UInt16]) -> [(Int, Formula)] {
