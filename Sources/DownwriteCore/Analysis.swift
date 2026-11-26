@@ -300,6 +300,8 @@ public struct MarkdownAnalysis: Sendable {
     public internal(set) var footnotes: FootnoteTable = .empty
     /// `[TOC]` placeholders in document order. Not preview blocks: the editor draws their card itself (`collapsibleExtent` includes them).
     public internal(set) var tocBlocks: [TOCBlock] = []
+    /// `:shortcode:` emoji in document order (ascending location; ranges never overlap). Each has a marker with the same range.
+    public internal(set) var emoji: [EmojiSpan] = []
 
     /// Mermaid diagrams, standalone images and HTML blocks in document order.
     public var previewBlocks: [PreviewBlock] {
@@ -313,6 +315,22 @@ public struct MarkdownAnalysis: Sendable {
             PreviewBlock(kind: .html(source: $0.source), firstLine: $0.firstLine, lastLine: $0.lastLine, reveal: $0.range)
         }
         return out.sorted { $0.firstLine < $1.firstLine }
+    }
+
+    /// Indices into `emoji` of the shortcodes on line `line` (a shortcode never spans lines), by binary search.
+    public func emojiIndices(onLine line: Int) -> Range<Int> {
+        guard line >= 0, line < lines.count, !emoji.isEmpty else { return 0..<0 }
+        let r = lines[line].range
+        func first(atOrAfter offset: Int) -> Int {
+            var lo = 0, hi = emoji.count
+            while lo < hi {
+                let mid = (lo + hi) / 2
+                if emoji[mid].range.location < offset { lo = mid + 1 } else { hi = mid }
+            }
+            return lo
+        }
+        let a = first(atOrAfter: r.location)
+        return a..<max(a, first(atOrAfter: NSMaxRange(r)))
     }
 
     /// Index of the line containing `offset` (offsets past the end map to the last line).

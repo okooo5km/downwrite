@@ -99,7 +99,7 @@ final class DocumentRenderer {
     /// The notes section (footnotes spec R14), after everything else: one `<li id="fn-N">` per numbered note in number order, its body
     /// rendered from its Markdown like the rest of the document (no heading ids, no callouts), and one back-link per reference at the
     /// end of its last paragraph, or in a paragraph of its own when it does not end with one.
-    func renderNotes(_ table: FootnoteTable) {
+    func renderNotes(_ table: FootnoteTable, emoji: [EmojiSpan] = []) {
         guard !table.notes.isEmpty else { return }
         html += "<section class=\"footnotes\" data-footnotes>\n<ol>\n"
         endBlock()
@@ -107,7 +107,7 @@ final class DocumentRenderer {
             let n = note.number
             html += "<li id=\"fn-\(n)\">\n"
             endBlock()
-            let parsed = TableTails.parse(Footnotes.exportMarkdown(of: note, table: table), options: [.disableSmartOpts])
+            let parsed = TableTails.parse(Footnotes.exportMarkdown(of: note, table: table, emoji: emoji), options: [.disableSmartOpts])
             let inner = DocumentRenderer(headingIDs: [], source: SourceText(parsed.text), allowsCallouts: false, allowsTOC: false,
                                          firstDiagram: firstDiagram + diagrams.count, ledger: ledger)
             let backlinks = (1...max(1, note.references.count)).map { i in

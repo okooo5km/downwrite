@@ -631,6 +631,7 @@ final class AnalyzerTests: XCTestCase {
             "> [!NOTE]", "> [!NOTE]\n> x", ">\n> [!TIP] t\n> x", "> [!NOTE]\r\n> x", "   > [!WARNING] \u{1F600}\n> x", "> [!NOTE]\nlazy",
             "> [!NOTE]\n> ```\n> x", "> [!NOTE]\n> - a\n>   - b", "[!NOTE]\n> [!NOTE]", "> [!", "> [!NOTE", "> [!NOTE]  ", "> > [!NOTE]\n> > x",
             "> [!NOTE]: x\n> y", "> [!NOTE] **", "> [!NOTE] `", String(repeating: "> [!NOTE] t\n\n", count: 20),
+            ":", "::", ":tada:", ":tada", "\\:tada:", ":tada::", "|:tada:|\n|-|", "# :tada:", "[:tada:]", "`:tada`:", "\u{1F600}:+1:\r\n",
         ]
         for s in inputs {
             let a = MarkdownAnalyzer.analyze(s)
@@ -645,6 +646,13 @@ final class AnalyzerTests: XCTestCase {
                 XCTAssertEqual(a.codeBlock(containing: b.range.location), b, s)
                 XCTAssertEqual(a.codeBlock(containingLine: b.lastLine), b, s)
                 previousEnd = NSMaxRange(b.range)
+            }
+            var previousEmojiEnd = -1
+            for e in a.emoji {
+                XCTAssertGreaterThanOrEqual(e.range.location, previousEmojiEnd, "emoji are in order and do not overlap: \(s)")
+                XCTAssertLessThanOrEqual(NSMaxRange(e.range), s.utf16.count, s)
+                XCTAssertTrue(a.markers.contains { $0.range == e.range }, "each emoji has its marker: \(s)")
+                previousEmojiEnd = NSMaxRange(e.range)
             }
             var previousCalloutEnd = -1
             for (i, c) in a.callouts.enumerated() {

@@ -50,8 +50,10 @@ public enum DocumentHTML {
         }
 
         // The analyzer's footnotes, applied to the text: front matter cut, definitions blank, other `[^x]:` lines protected from cmark's
-        // link reference rule, references replaced by sentinels the renderer turns into links (see `Footnotes.exportText`).
-        let markdown = Footnotes.exportText(text, table: footnotes)
+        // link reference rule, references replaced by sentinels the renderer turns into links (see `Footnotes.exportText`). Every
+        // shortcode the editor shows as an emoji becomes that emoji in the same pass (E5, plan D3): the export takes the editor's
+        // decision instead of making its own, and the escaping is the ordinary text escaping.
+        let markdown = Footnotes.exportText(text, table: footnotes, emoji: analysis.emoji)
 
         // Smart punctuation off: the text is shown as typed (the editor's own parse turns it on because only ranges are used there).
         // Through `TableTails`, as the editor's analysis is: a table ends at its last row, and the renderer reads the text that was parsed.
@@ -59,7 +61,7 @@ public enum DocumentHTML {
         let renderer = DocumentRenderer(headingIDs: ids, headingAttributes: attributes, tocRows: TableOfContents(headings: analysis.headings).rows,
                                         source: SourceText(parsed.text), ledger: FootnoteLedger(footnotes))
         renderer.render(parsed.document)
-        renderer.renderNotes(footnotes)
+        renderer.renderNotes(footnotes, emoji: analysis.emoji)
 
         let scanned = HTMLSanitizer.scan(renderer.html, openDetails: options.target == .print, allowImageSource: LinkPolicy.isCandidateImageSource)
         let body = scanned.html.replacingOccurrences(of: DocumentRenderer.boundary, with: "")
