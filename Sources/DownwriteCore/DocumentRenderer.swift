@@ -46,8 +46,7 @@ final class DocumentRenderer {
     /// The sentinels the text node being written holds *literally* in the parsed text, as opposed to ones a character reference
     /// (`&#xE003;`) decoded to: only those can be references.
     private var literalSentinels: [String: Int] = [:]
-    /// The literal sentinels of a node a new text node is made from (a callout's marker for its title, a definition's marker text for
-    /// what follows its `:`), for that new node (it has no range). Taken by the first text node without a range.
+    /// The literal sentinels of a callout's marker node, for the title text made from it (a new node, with no range).
     private var calloutTitleSentinels: [String: Int] = [:]
 
     static let boundary = "\u{E002}"
@@ -231,18 +230,16 @@ final class DocumentRenderer {
             let kids = Array(paragraph.inlineChildren)
             for item in match.items {
                 var part = Array(kids[item.children])
+                var lead = 0
+                // The marker text node stays (cut at the front when written), so its place in the source is still known: superscripts,
+                // subscripts and footnote references in it are read from the paragraph as anywhere else (as a callout's title is).
                 if !item.isTerm, let marker = part.first as? Text {
-                    let rest = String(marker.string.dropFirst().drop(while: { $0 == " " || $0 == "\t" }))
-                    part.removeFirst()
-                    if !rest.isEmpty {
-                        part.insert(Text(rest), at: 0)
-                        // A footnote reference in that first text is still the source's own (`[^1]` right after `: `).
-                        if rest.unicodeScalars.contains(Footnotes.sentinelOpen) { calloutTitleSentinels = sentinels(inSourceOf: marker) }
-                    }
+                    let rest = marker.string.dropFirst().drop(while: { $0 == " " || $0 == "\t" })
+                    if rest.isEmpty { part.removeFirst() } else { lead = marker.string.utf16.count - rest.utf16.count }
                 }
                 let tag = item.isTerm ? "dt" : "dd"
-                html += "<\(tag)>" + inlines(of: Paragraph(part)) + "</\(tag)>\n"
-                calloutTitleSentinels = [:]
+                html += "<\(tag)>" + inlines(of: Paragraph(part), dropLeading: lead, runsOf: paragraph,
+                                             caretBase: Self.carets(in: Array(kids[..<item.children.lowerBound]))) + "</\(tag)>\n"
                 endBlock()
             }
         }
