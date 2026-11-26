@@ -49,6 +49,10 @@ final class HighlightInvariantTests: XCTestCase {
         "+",
         "{",
         "[",
+        "<<<<",             // shift and here-string runs that open no heredoc
+        "<<EOF\n",          // heredoc openers, one per line
+        "$(\"",             // shell command substitutions inside strings
+        "#{\"",             // Ruby interpolations inside strings
     ]
 
     /// Inputs that open one construct and then fill it: `prefix` once, then `body` repeated.
@@ -62,6 +66,22 @@ final class HighlightInvariantTests: XCTestCase {
         ("/*", "/*"),             // ever deeper nesting
         ("<<<EOT\n", "EO\n"),    // a heredoc with near-terminators
         ("x = /", "[\\/"),        // one regex literal
+        ("cat <<EOF\n", "line\n"),         // an unterminated shell heredoc
+        ("x = <<~EOS\n", "  EO\n"),        // an unterminated Ruby heredoc with near-terminators
+        ("\"", "$(\""),                     // ever deeper command substitutions in one string
+        ("\"", "#{\""),                     // ever deeper Ruby interpolations
+        ("'''", "\\'"),                     // one Python triple-quoted string full of escaped quotes
+    ]
+
+    /// Inputs built whole for one length: a heredoc whose label is half the input, over a body line ten units short of it,
+    /// so comparing the label anywhere but at a line's start is quadratic (M3).
+    static let hostileBuilt: [(name: String, make: (Int) -> String)] = [
+        ("shell heredoc with a long label", { n in
+            "cat <<" + String(repeating: "E", count: n / 2) + "\n" + String(repeating: "E", count: n / 2 - 10)
+        }),
+        ("Ruby heredoc with a long label", { n in
+            "x = <<~" + String(repeating: "E", count: n / 2) + "\n" + String(repeating: "E", count: n / 2 - 10)
+        }),
     ]
 
     /// `pattern` repeated to about `length` UTF-16 units (whole repetitions only, so nothing is cut mid-character).
@@ -77,6 +97,7 @@ final class HighlightInvariantTests: XCTestCase {
     static func hostileInputs(length: Int) -> [(name: String, code: String)] {
         hostilePatterns.map { ($0.debugDescription, hostile($0, length: length)) }
             + hostileOpenings.map { ("\($0.prefix.debugDescription) + \($0.body.debugDescription)…", hostile(prefix: $0.prefix, body: $0.body, length: length)) }
+            + hostileBuilt.map { ($0.name, $0.make(length)) }
     }
 
     /// Binary rubbish: random units, every scalar value class, seeded.

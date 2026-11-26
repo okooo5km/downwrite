@@ -1,0 +1,112 @@
+Shell fixtures: see HighlightFixtureTests for the format.
+
+### comments at a word start only
+~~~ code
+# a comment
+echo a#b c # trailing
+echo $# ${#arr[@]}
+~~~ tokens
+comment   "# a comment"
+comment   "# trailing"
+meta      "$#"
+meta      "${#arr[@]}"
+
+### single, double and ANSI-C strings
+~~~ code
+echo 'no $expansion here' "but $HOME here" $'tab\tand \'quote\''
+echo "a \"quoted\" word" \"not a string\"
+~~~ tokens
+string    "'no $expansion here'"
+string    "\"but $HOME here\""
+string    "$'tab\\tand \\'quote\\''"
+string    "\"a \\\"quoted\\\" word\""
+
+### a command substitution inside double quotes
+~~~ code
+dir="$(dirname "$0")/lib"
+echo "$(( 1 + 2 ))" $(pwd)
+~~~ tokens
+string    "\"$(dirname \"$0\")/lib\""
+string    "\"$(( 1 + 2 ))\""
+
+### variables
+~~~ code
+echo $VAR ${name:-default} $1 $@ $? $$ $! path/$USER/x
+~~~ tokens
+meta      "$VAR"
+meta      "${name:-default}"
+meta      "$1"
+meta      "$@"
+meta      "$?"
+meta      "$$"
+meta      "$!"
+meta      "$USER"
+
+### heredocs by terminator
+~~~ code
+cat <<EOF > out.txt
+Hello $USER
+EOF not yet
+nor here: EOF
+EOF
+echo ok
+~~~ tokens
+string    "<<EOF"
+string    "Hello $USER\nEOF not yet\nnor here: EOF\nEOF"
+
+### heredoc forms
+~~~ code
+cat <<-'END'
+	indented with tabs
+	END
+cat << "X"
+x
+X
+echo $(( 1 << 2 )) <<< "here string"
+~~~ tokens
+string    "<<-'END'"
+string    "\tindented with tabs\n\tEND"
+string    "<< \"X\""
+string    "x\nX"
+string    "\"here string\""
+
+### keywords and functions
+~~~ code
+function deploy {
+  local target=$1
+  if [ -f "$target" ]; then return 0; fi
+}
+build() { make -j4; }
+for f in *.md; do echo "$f"; done
+./do-thing --if true
+~~~ tokens
+keyword   "function"
+function  "deploy"
+keyword   "local"
+meta      "$1"
+keyword   "if"
+string    "\"$target\""
+keyword   "then"
+keyword   "return"
+keyword   "fi"
+function  "build"
+keyword   "for"
+keyword   "in"
+keyword   "do"
+string    "\"$f\""
+keyword   "done"
+constant  "true"
+
+### a console prompt is not special
+~~~ code
+$ npm install
+# apt-get update
+~~~ tokens
+comment   "# apt-get update"
+
+### half-typed: an unterminated string runs to the end
+~~~ code
+echo "never closed
+ls -la
+~~~ tokens
+string    "\"never closed\nls -la"

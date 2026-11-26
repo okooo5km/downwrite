@@ -23,7 +23,8 @@ enum HighlightFixtures {
     }
 
     /// The languages whose lexer is written (the build adds them step by step); their fixture must have cases.
-    static let implemented: [CodeLanguage] = [.swift, .objc, .c, .cpp, .java, .kotlin, .go, .rust, .javascript, .typescript, .php]
+    static let implemented: [CodeLanguage] = [.swift, .objc, .c, .cpp, .java, .kotlin, .go, .rust, .javascript, .typescript, .php,
+                                                .python, .ruby, .shell]
 
     static func folder(file: StaticString = #filePath) -> URL {
         URL(fileURLWithPath: "\(file)").deletingLastPathComponent().deletingLastPathComponent()
@@ -216,6 +217,9 @@ final class HighlightFixtureTests: XCTestCase {
     func testJavaScript() throws { try check(.javascript) }
     func testTypeScript() throws { try check(.typescript) }
     func testPHP() throws { try check(.php) }
+    func testPython() throws { try check(.python) }
+    func testRuby() throws { try check(.ruby) }
+    func testShell() throws { try check(.shell) }
 
     func testTheReaderReadsTheFormat() throws {
         let text = """

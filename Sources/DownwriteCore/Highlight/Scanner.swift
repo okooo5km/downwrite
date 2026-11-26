@@ -174,3 +174,93 @@ struct TokenSink {
         lastEnd = e
     }
 }
+
+/// A set of words written one string apart by spaces or line breaks (the lexers' keyword lists).
+func highlightWords(_ s: String) -> Set<String> {
+    Set(s.split(whereSeparator: { $0 == " " || $0 == "\n" }).map(String.init))
+}
+
+extension Scanner {
+    /// Whether `range` is written in constant case: a capital first, then only capitals, digits and `_`, with at least one
+    /// `_` (`MAX_VALUE`, `HTTP_OK`). Such a name is a constant by convention, not a type (`URL` without `_` still is).
+    func isConstantCase(_ range: Range<Int>) -> Bool {
+        guard !range.isEmpty, U.isUpper(units[range.lowerBound]) else { return false }
+        var underscore = false
+        for j in range {
+            let u = units[j]
+            if u == U.underscore { underscore = true } else if !U.isUpper(u) && !U.isDigit(u) { return false }
+        }
+        return underscore
+    }
+
+    /// The first position at or after `position` that is not a space or tab (the end of the code at most); does not move.
+    func afterBlanks(_ position: Int) -> Int {
+        var j = position
+        while j < units.count, U.isBlank(units[j]) { j += 1 }
+        return j
+    }
+
+    /// The unit before `position`, or 0 at the start.
+    func before(_ position: Int) -> UInt16 { position > 0 && position <= units.count ? units[position - 1] : 0 }
+
+    /// A number at the cursor (a digit, or a `.` before a digit): `0x`/`0o`/`0b` forms, digits with `_` separators, a
+    /// fraction, an exponent, and, when `suffix` is true, a run of ASCII letters (`1j`, `10L`, `2px`; `%` when `percent`).
+    /// Consumes at least one unit.
+    mutating func number(suffix: Bool, percent: Bool = false) {
+        func digits(_ digit: (UInt16) -> Bool) {
+            while i < units.count, digit(units[i]) || (units[i] == U.underscore && digit(peek(1))) { i += 1 }
+        }
+        let first = current, next = U.lower(peek(1))
+        if first == U.zero, next == 0x78, U.isHexDigit(peek(2)) {
+            i += 2
+            digits(U.isHexDigit)
+        } else if first == U.zero, next == 0x6F || next == 0x62, U.isDigit(peek(2)) {
+            i += 2
+            digits(U.isDigit)
+        } else {
+            if first == U.dot { i += 1 }
+            digits(U.isDigit)
+            if peek() == U.dot, U.isDigit(peek(1)) { i += 1; digits(U.isDigit) }
+            if U.lower(peek()) == 0x65 {
+                let sign = peek(1) == U.plus || peek(1) == U.minus
+                if U.isDigit(peek(sign ? 2 : 1)) {
+                    i += sign ? 2 : 1
+                    digits(U.isDigit)
+                }
+            }
+        }
+        if suffix { while i < units.count, U.isLetter(units[i]) { i += 1 } }
+        if percent, i < units.count, units[i] == U.percent { i += 1 }
+    }
+
+    /// Moves past one line break (`\r\n` counts as one); does nothing elsewhere.
+    mutating func skipLineBreak() {
+        guard i < units.count, U.isLineBreak(units[i]) else { return }
+        i += (units[i] == U.cr && peek(1) == U.lf) ? 2 : 1
+    }
+
+    /// A heredoc's body, the cursor at the start of its first line: every line up to and including the terminator line,
+    /// whose content is exactly `label` (after leading tabs when `tabs`, or any blanks when `blanks`). The cursor ends at
+    /// the terminator line's end, before its line break, or at the end of the code when there is none. The terminator is
+    /// compared once per line, at the line's start, so the cost is linear (plan D2).
+    mutating func heredocBody(label: [UInt16], tabs: Bool, blanks: Bool) {
+        while i < units.count {
+            var k = i
+            if blanks {
+                while k < units.count, U.isBlank(units[k]) { k += 1 }
+            } else if tabs {
+                while k < units.count, units[k] == U.tab { k += 1 }
+            }
+            var m = 0
+            while m < label.count, k + m < units.count, units[k + m] == label[m] { m += 1 }
+            let after = k + m
+            if m == label.count, after >= units.count || U.isLineBreak(units[after]) {
+                i = after
+                return
+            }
+            toLineEnd()
+            if i >= units.count { return }
+            skipLineBreak()
+        }
+    }
+}

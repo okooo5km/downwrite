@@ -36,7 +36,10 @@ public enum Highlighter {
             case .javascript: CLikeLexer.lex(units, .javascript, into: &sink)
             case .typescript: CLikeLexer.lex(units, .typescript, into: &sink)
             case .php: CLikeLexer.lex(units, .php, into: &sink)
-            case .python, .ruby, .shell, .json, .yaml, .toml, .html, .xml, .css, .sql, .markdown, .diff:
+            case .python: PythonLexer.lex(units, into: &sink)
+            case .ruby: RubyLexer.lex(units, into: &sink)
+            case .shell: ShellLexer.lex(units, into: &sink)
+            case .json, .yaml, .toml, .html, .xml, .css, .sql, .markdown, .diff:
                 _ = cssLineComments
             }
             return sink.tokens
