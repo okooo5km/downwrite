@@ -3,8 +3,9 @@ type: intent
 id: 2026-11-26-mermaid-native
 title: Native Mermaid rendering, without WebKit or JavaScript
 track: feature
-status: draft
+status: accepted
 raised: 2026-11-26
+accepted: 2026-11-26
 backlog: "not filed yet (no Todoist access from the session that drafted this; see Open questions)"
 ---
 
@@ -75,4 +76,4 @@ Full notes: `mermaid-native-research.md` in the sessions' shared notes folder (s
 
 ## Decision
 
-Pending.
+Accepted 2026-11-26 by the product owner with route A for open question 1, without a spike ("直接走 A"): vendor `beautiful-mermaid-swift`'s platform-free pipeline with ELK replaced by `dagre-swift`, and write pie, gantt, mindmap and timeline natively. Open questions 2 to 7 go to the spec; question 8 (the backlog card) is still owed.
