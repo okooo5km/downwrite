@@ -153,3 +153,11 @@ a ^ b ^ c
 ## sup-single none
 
 x^2
+
+## sup-adjacent-footnotes none
+
+Text[^1][^2] here.
+
+[^1]: one
+
+[^2]: two
