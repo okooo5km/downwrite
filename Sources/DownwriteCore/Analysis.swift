@@ -297,6 +297,8 @@ public struct MarkdownAnalysis: Sendable {
     /// The document's footnotes (spec R6): numbered notes, resolved references, unused and duplicate definitions. Empty for a document
     /// without definitions and for a table cell. The export reads the same table, so a document's footnotes are the same in both.
     public internal(set) var footnotes: FootnoteTable = .empty
+    /// `[TOC]` placeholders in document order. Not preview blocks: the editor draws their card itself (`collapsibleExtent` includes them).
+    public internal(set) var tocBlocks: [TOCBlock] = []
 
     /// Mermaid diagrams, standalone images and HTML blocks in document order.
     public var previewBlocks: [PreviewBlock] {
@@ -459,10 +461,11 @@ public struct MarkdownAnalysis: Sendable {
         tables.firstIndex { $0.isGrid && offset >= $0.range.location && offset <= NSMaxRange($0.range) }
     }
 
-    /// First and last source line of whichever collapsible block (preview or grid table) contains `line`.
+    /// First and last source line of whichever collapsible block (preview, grid table or `[TOC]` placeholder) contains `line`.
     public func collapsibleExtent(containingLine line: Int) -> (first: Int, last: Int)? {
         if let b = previewBlocks.first(where: { line >= $0.firstLine && line <= $0.lastLine }) { return (b.firstLine, b.lastLine) }
         if let t = tables.first(where: { $0.isGrid && line >= $0.firstLine && line <= $0.lastLine }) { return (t.firstLine, t.lastLine) }
+        if let b = tocBlocks.first(where: { $0.line == line }) { return (b.line, b.line) }
         return nil
     }
 }

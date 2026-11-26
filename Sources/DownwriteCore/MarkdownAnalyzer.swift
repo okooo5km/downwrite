@@ -81,6 +81,7 @@ private struct Builder {
     var htmlBlocks: [RawHTMLBlock] = []
     var codeBlocks: [CodeBlockInfo] = []
     var callouts: [CalloutInfo] = []
+    var tocBlocks: [TOCBlock] = []
     /// Top-level headings in document order, with every line each one occupies (`finish` turns them into fold regions).
     var foldHeadings: [(level: Int, lines: ClosedRange<Int>)] = []
     /// List items with content after their first paragraph: the header lines (the paragraph) and the item's last line.
@@ -338,7 +339,7 @@ private struct Builder {
             length: src.length, spans: spans, markers: markers, lines: lines, links: links, images: images,
             taskBoxes: taskBoxes, mermaid: mermaid, tables: tables, headings: withPlainTitles(headings), imageBlocks: blocks,
             htmlBlocks: htmlBlocks, codeBlocks: codeBlocks, callouts: callouts, foldRegions: cellMode || subMode ? [] : foldRegions(),
-            footnotes: footnotes
+            footnotes: footnotes, tocBlocks: tocBlocks
         )
     }
 
@@ -640,6 +641,12 @@ private struct Builder {
     }
 
     private mutating func paragraph(_ p: Paragraph, _ ctx: Context) {
+        // A paragraph that is just `[TOC]`: the editor puts the table of contents there (the text stays what it is). Never in a table
+        // cell or a footnote's body (`subMode`), which are not the document's top level.
+        if !cellMode, !subMode, ctx.quoteDepth == 0, ctx.listDepth == 0, TOCPlaceholder.isPlaceholder(p, in: parsedSrc), let r = range(of: p) {
+            let ls = lineSpan(r)
+            if ls.count == 1 { tocBlocks.append(TOCBlock(line: ls.lowerBound, range: lines[ls.lowerBound].contentRange)) }
+        }
         inlineContent(of: p)
     }
 

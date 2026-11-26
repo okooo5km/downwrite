@@ -42,6 +42,8 @@ public enum PrintStyle {
             "h1{font-size:2em}h2{font-size:1.55em}h3{font-size:1.3em}h4{font-size:1.15em}h5{font-size:1em}h6{font-size:.9em}",
             "p,ul,ol,dl,pre,blockquote,details,.dw-table,.dw-diagram{margin:0 0 .8em}",
             "ul,ol{padding-left:1.6em}li{margin:.15em 0}li>ul,li>ol{margin-bottom:0}",
+            // A `[TOC]` placeholder: a plain nested list of links, indented per level.
+            "nav.toc{margin:0 0 .8em}nav.toc ul{list-style:none;padding-left:0;margin:0}nav.toc ul ul{padding-left:1.4em}nav.toc a[href]{text-decoration:none}",
             "summary{font-weight:600}",
             "a[href]{color:\(p.link.css);text-decoration:underline}",
             "mark{background:\(p.highlightBackground.css);color:inherit;border-radius:3px;padding:0 .1em}",

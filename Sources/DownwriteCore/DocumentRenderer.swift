@@ -56,8 +56,16 @@ final class DocumentRenderer {
         var strip = 0
     }
 
-    init(headingIDs: [String?], headingAttributes: [ExportHeadingAttributes] = [], source: SourceText, allowsCallouts: Bool = true, firstDiagram: Int = 1, ledger: FootnoteLedger? = nil) {
+    /// The contents list a `[TOC]` placeholder is replaced by (empty when the document has no headings).
+    private let tocHTML: String
+    /// Whether a `[TOC]` paragraph is a placeholder: not in a footnote's body, which is not the document's top level.
+    private let allowsTOC: Bool
+
+    init(headingIDs: [String?], headingAttributes: [ExportHeadingAttributes] = [], tocRows: [TOCRow] = [], source: SourceText,
+         allowsCallouts: Bool = true, allowsTOC: Bool = true, firstDiagram: Int = 1, ledger: FootnoteLedger? = nil) {
+        self.allowsTOC = allowsTOC
         self.headingIDs = headingIDs
+        self.tocHTML = TOCHTML.list(rows: tocRows, anchors: headingIDs)
         self.headingAttributes = headingAttributes
         self.source = source
         self.allowsCallouts = allowsCallouts
@@ -97,7 +105,7 @@ final class DocumentRenderer {
             html += "<li id=\"fn-\(n)\">\n"
             endBlock()
             let parsed = TableTails.parse(Footnotes.exportMarkdown(of: note, table: table), options: [.disableSmartOpts])
-            let inner = DocumentRenderer(headingIDs: [], source: SourceText(parsed.text), allowsCallouts: false,
+            let inner = DocumentRenderer(headingIDs: [], source: SourceText(parsed.text), allowsCallouts: false, allowsTOC: false,
                                          firstDiagram: firstDiagram + diagrams.count, ledger: ledger)
             let backlinks = (1...max(1, note.references.count)).map { i in
                 i == 1
@@ -218,6 +226,10 @@ final class DocumentRenderer {
                 + inlines(of: h, dropTrailing: attributes.strip) + "</h\(h.level)>\n"
             endBlock()
         case let p as Paragraph:
+            if allowsTOC, TOCPlaceholder.isPlaceholder(p, in: source) {
+                if !tocHTML.isEmpty { html += tocHTML; endBlock() }
+                return
+            }
             html += "<p>" + inlines(of: p) + "</p>\n"
             endBlock()
         case let q as BlockQuote:
