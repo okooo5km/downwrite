@@ -27,12 +27,17 @@ final class LicenseTests: XCTestCase {
                      "beautiful-mermaid-swift", "dagre-swift", "Inter", "SIL OFL 1.1"] {
             XCTAssertTrue(notices.contains(name), "missing \(name)")
         }
-        for file in ["swift-markdown-LICENSE.txt", "swift-markdown-NOTICE.txt", "cmark-gfm-COPYING.txt", "mermaid-LICENSE.txt",
+        for file in ["swift-markdown-LICENSE.txt", "swift-markdown-NOTICE.txt", "cmark-gfm-COPYING.txt",
                      "catppuccin-LICENSE.txt", "radix-colors-LICENSE.txt", "gemoji-LICENSE.txt",
                      "beautiful-mermaid-swift-LICENSE.txt", "dagre-swift-LICENSE.txt", "Inter-OFL.txt"] {
             let text = try read("ThirdParty/\(file)")
             XCTAssertFalse(text.isEmpty, file)
             XCTAssertTrue(notices.contains(file), "\(file) not referenced in THIRD-PARTY-NOTICES.md")
+        }
+        // Mermaid's JavaScript is no longer bundled (mermaid-native R25): Mermaid is named only as the syntax being read.
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("ThirdParty/mermaid-LICENSE.txt").path))
+        for stale in ["mermaid.min.js", "11.17.2", "mermaid-LICENSE.txt", "Libraries inside the Mermaid bundle"] {
+            XCTAssertFalse(notices.contains(stale), "THIRD-PARTY-NOTICES.md still mentions \(stale)")
         }
     }
 

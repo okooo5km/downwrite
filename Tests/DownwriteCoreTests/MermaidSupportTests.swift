@@ -27,12 +27,6 @@ final class MermaidSupportTests: XCTestCase {
         XCTAssertEqual(tall.aspect, 0.25, accuracy: 0.001)
     }
 
-    func testPageWrapsSVG() {
-        let page = MermaidSupport.page(wrapping: "<svg/>")
-        XCTAssertTrue(page.contains("<svg/>"))
-        XCTAssertTrue(page.contains("background:transparent"))
-    }
-
     func testFriendlyError() {
         XCTAssertEqual(MermaidSupport.friendlyError("Parse error on line 2:\n  ...bad"), "Parse error on line 2:")
         XCTAssertTrue(MermaidSupport.friendlyError(String(repeating: "x", count: 500)).hasSuffix("…"))

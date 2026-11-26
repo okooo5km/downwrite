@@ -8,10 +8,13 @@ import DownwriteCore
 @MainActor
 final class AppTests: XCTestCase {
     func testBundledResourcesArePresent() {
-        for (name, ext) in [("mermaid.min", "js"), ("mermaid-renderer", "html"), ("Welcome", "md"), ("AppIcon-light", "png"), ("AppIcon-dark", "png"),
+        for (name, ext) in [("Welcome", "md"), ("AppIcon-light", "png"), ("AppIcon-dark", "png"),
                           ("Inter-Regular", "woff2"), ("Inter-Medium", "woff2"), ("Inter-SemiBold", "woff2"), ("Inter-Bold", "woff2")] {
             XCTAssertNotNil(AppResources.url(name, ext), "\(name).\(ext) missing")
         }
+        // Diagrams are drawn natively: the JavaScript renderer and its page are gone (mermaid-native R23).
+        XCTAssertNil(AppResources.url("mermaid.min", "js"))
+        XCTAssertNil(AppResources.url("mermaid-renderer", "html"))
     }
 
     func testDockIconsExistForBothAppearancesAndDiffer() {
