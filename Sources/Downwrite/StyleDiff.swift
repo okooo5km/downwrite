@@ -10,36 +10,49 @@ import AppKit
 /// for a letter typed into plain text.
 enum StyleDiff {
     /// Makes `storage`'s attributes equal to `styled`'s (which must hold the same text) and returns the number of ranges written. Writes
-    /// nothing, and does not even begin an edit, when they are already equal. Equality is `NSDictionary`'s, so every attribute value must
-    /// compare by value (`NSFont`, `NSColor`, `NSParagraphStyle` and the editor's own marks do).
+    /// nothing, and does not even begin an edit, when they are already equal. Equality is `CFEqual` on the attribute dictionaries (what
+    /// `NSDictionary`'s `isEqual` does), so every attribute value must compare by value (`NSFont`, `NSColor`, `NSParagraphStyle` and the
+    /// editor's own marks do).
+    ///
+    /// The runs are read through Core Foundation, which hands back the storage's own dictionaries: going through Swift's
+    /// `[NSAttributedString.Key: Any]` bridged two dictionaries per run, and a document whose code is highlighted has about a dozen times
+    /// the runs of one without (syntax highlighting, finishing pass: 0.26 s of a debug keystroke for 60,000 runs).
     @discardableResult
     static func apply(_ styled: NSAttributedString, to storage: NSTextStorage) -> Int {
         let length = min(styled.length, storage.length)
         guard length > 0 else { return 0 }
-        var writes: [(range: NSRange, attributes: [NSAttributedString.Key: Any])] = []
+        var writes: [(range: NSRange, attributes: CFDictionary)] = []
+        let source = styled as CFAttributedString, target = storage as CFAttributedString
         let compare = styled.length == storage.length              // (different texts: a programming error; write everything rather than guess)
-        styled.enumerateAttributes(in: NSRange(location: 0, length: length), options: []) { wanted, run, _ in
-            guard compare else { writes.append((run, wanted)); return }
-            let wantedDictionary = wanted as NSDictionary
-            var location = run.location
-            let end = NSMaxRange(run)
+        var location = 0
+        while location < length {
+            var run = CFRange()
+            guard let wanted = CFAttributedStringGetAttributes(source, location, &run) else { break }
+            let end = max(location + 1, min(run.location + run.length, length))
+            guard compare else { writes.append((NSRange(location: location, length: end - location), wanted)); location = end; continue }
+            var p = location
             var pending: NSRange?                                  // the differing stretch of this run so far
-            while location < end {
-                var effective = NSRange()
-                let current = storage.attributes(at: location, effectiveRange: &effective)
-                let piece = NSRange(location: location, length: min(NSMaxRange(effective), end) - location)
-                if wantedDictionary.isEqual(to: current) {
-                    if let p = pending { writes.append((p, wanted)); pending = nil }
+            while p < end {
+                var effective = CFRange()
+                let current = CFAttributedStringGetAttributes(target, p, &effective)
+                let pieceEnd = min(effective.location + effective.length, end)
+                let piece = NSRange(location: p, length: max(1, pieceEnd - p))
+                if let current, CFEqual(wanted, current) {
+                    if let r = pending { writes.append((r, wanted)); pending = nil }
                 } else {
                     pending = pending.map { NSRange(location: $0.location, length: NSMaxRange(piece) - $0.location) } ?? piece
                 }
-                location = NSMaxRange(piece)
+                p = NSMaxRange(piece)
             }
-            if let p = pending { writes.append((p, wanted)) }
+            if let r = pending { writes.append((r, wanted)) }
+            location = end
         }
         guard !writes.isEmpty else { return 0 }
         storage.beginEditing()
-        for write in writes { storage.setAttributes(write.attributes, range: write.range) }
+        for write in writes {
+            let attributes = (write.attributes as NSDictionary) as? [NSAttributedString.Key: Any] ?? [:]
+            storage.setAttributes(attributes, range: write.range)
+        }
         storage.endEditing()
         return writes.count
     }

@@ -336,9 +336,11 @@ final class StylerTests: XCTestCase {
         let timing = String(format: "(\(label)) restyle unchanged=%.4fs style into fresh storage=%.4fs ratio=%.3f; keystroke=%.4fs, with a whole-document write=%.4fs",
                             again, fresh, again / max(fresh, 0.0001), keystroke, whole)
         print("TIMING: \(timing)")
-        // (Measured on a Mac: the copy and the comparison cost about as much as the styling, ratio 2.0; the bound stops them growing, e.g. a
-        // per-character lookup. The claim that matters is the second: a keystroke costs less than it did with the whole-document write.)
-        XCTAssertLessThanOrEqual(again, fresh * 3, "the copy and the comparison should not cost more than a few times the styling: \(timing)", file: file, line: line)
+        // (The comparison reads the runs through Core Foundation since the syntax-highlighting finishing pass: through Swift dictionaries it
+        // cost about as much as the styling, ratio 2.0 to 2.3, and a highlighted document has about twelve times the runs; now it is
+        // 1.24 to 1.29. The bound catches the bridged comparison coming back, or a per-character lookup. The claim that matters most is the
+        // second: a keystroke costs less than it did with the whole-document write.)
+        XCTAssertLessThanOrEqual(again, fresh * 1.7, "the copy and the comparison should cost little next to the styling: \(timing)", file: file, line: line)
         XCTAssertLessThanOrEqual(keystroke, whole, "a keystroke should cost no more than it did with the whole-document write: \(timing)", file: file, line: line)
         if ProcessInfo.processInfo.environment["CI"] == nil {
             XCTAssertLessThan(keystroke, 1, "a keystroke in a 180 KB document should stay interactive on a developer machine: \(timing)", file: file, line: line)
