@@ -1,0 +1,70 @@
+Go fixtures: see HighlightFixtureTests for the format.
+
+### package, imports and functions
+~~~ code
+package main
+import "fmt"
+func main() { fmt.Println("hi") }
+~~~ tokens
+keyword   "package"
+keyword   "import"
+string    "\"fmt\""
+keyword   "func"
+function  "main"
+function  "Println"
+string    "\"hi\""
+
+### methods and predeclared types
+~~~ code
+func (s *Server) Start(port int) error { return nil }
+~~~ tokens
+keyword   "func"
+function  "Start"
+type      "int"
+type      "error"
+keyword   "return"
+constant  "nil"
+
+### capitals are not types in Go, a declared type is
+~~~ code
+type Config struct { Name string `json:"name"` }
+var c Config
+~~~ tokens
+keyword   "type"
+type      "Config"
+keyword   "struct"
+type      "string"
+string    "`json:\"name\"`"
+keyword   "var"
+
+### raw strings span lines and have no escapes
+~~~ code
+s := `C:\path
+next`; r := 'x'; n := 0x_FF + 1_000 + 0o17 + 3i
+~~~ tokens
+string    "`C:\\path\nnext`"
+string    "'x'"
+number    "0x_FF"
+number    "1_000"
+number    "0o17"
+number    "3i"
+
+### channels, goroutines and constants
+~~~ code
+go func() { ch <- true }(); for i := range iota { defer close(ch) }
+~~~ tokens
+keyword   "go"
+keyword   "func"
+constant  "true"
+keyword   "for"
+keyword   "range"
+constant  "iota"
+keyword   "defer"
+function  "close"
+
+### half-typed raw string runs to the end
+~~~ code
+q := `SELECT *
+FROM t
+~~~ tokens
+string    "`SELECT *\nFROM t"

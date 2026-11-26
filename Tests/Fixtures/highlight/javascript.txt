@@ -1,0 +1,161 @@
+JavaScript fixtures: see HighlightFixtureTests for the format.
+
+### a regex literal where a value can start
+~~~ code
+const re = /ab+c/gi; if (/^\d+$/.test(s)) {}
+~~~ tokens
+keyword   "const"
+string    "/ab+c/gi"
+keyword   "if"
+string    "/^\\d+$/"
+function  "test"
+
+### division after a value
+~~~ code
+let half = total / 2 / count; const r = (a + b) / c; x = arr[i] / y;
+~~~ tokens
+keyword   "let"
+number    "2"
+keyword   "const"
+
+### a slash inside a character class does not end the regex
+~~~ code
+const path = /[/\\]+/; return /x/.source;
+~~~ tokens
+keyword   "const"
+string    "/[/\\\\]+/"
+keyword   "return"
+string    "/x/"
+
+### regex after every listed punctuation and at the start
+~~~ code
+/start/
+f(/a/, /b/); x = c ? /d/ : /e/; y = !/f/ && /g/ || [/h/]; { /i/ } ; /j/
+~~~ tokens
+string    "/start/"
+function  "f"
+string    "/a/"
+string    "/b/"
+string    "/d/"
+string    "/e/"
+string    "/f/"
+string    "/g/"
+string    "/h/"
+string    "/i/"
+string    "/j/"
+
+### template literals and their interpolations
+~~~ code
+const msg = `Hello ${user.name}, you have ${count > 1 ? `${count} items` : "one"}`;
+~~~ tokens
+keyword   "const"
+string    "`Hello ${user.name}, you have ${count > 1 ? `${count} items` : \"one\"}`"
+
+### template literals span lines
+~~~ code
+const html = `
+  <p>${text}</p>
+`; done();
+~~~ tokens
+keyword   "const"
+string    "`\n  <p>${text}</p>\n`"
+function  "done"
+
+### strings and escapes
+~~~ code
+const a = 'it\'s', b = "say \"hi\"";
+~~~ tokens
+keyword   "const"
+string    "'it\\'s'"
+string    "\"say \\\"hi\\\"\""
+
+### functions, classes and constants
+~~~ code
+export default async function load(url) { return new Response(null) ?? undefined; }
+class Cache extends Map { get size() { return this.#n; } }
+~~~ tokens
+keyword   "export"
+keyword   "default"
+keyword   "async"
+keyword   "function"
+function  "load"
+keyword   "return"
+keyword   "new"
+type      "Response"
+constant  "null"
+constant  "undefined"
+keyword   "class"
+type      "Cache"
+keyword   "extends"
+type      "Map"
+function  "size"
+keyword   "return"
+keyword   "this"
+
+### numbers
+~~~ code
+const n = [0xFF, 0b1010, 0o17, 1_000_000, 3.14, .5, 1e-7, 123n];
+~~~ tokens
+keyword   "const"
+number    "0xFF"
+number    "0b1010"
+number    "0o17"
+number    "1_000_000"
+number    "3.14"
+number    ".5"
+number    "1e-7"
+number    "123n"
+
+### a hashbang, comments and decorators
+~~~ code
+#!/usr/bin/env node
+// line
+/* block */ @decorate class A {}
+~~~ tokens
+comment   "#!/usr/bin/env node"
+comment   "// line"
+comment   "/* block */"
+meta      "@decorate"
+keyword   "class"
+type      "A"
+
+### imports and members that look like keywords
+~~~ code
+import { x as y } from "./m.js"; promise.catch(e => e).finally(() => {});
+~~~ tokens
+keyword   "import"
+keyword   "as"
+keyword   "from"
+string    "\"./m.js\""
+function  "catch"
+function  "finally"
+
+### half-typed template and regex
+~~~ code
+const t = `open ${a
+const r = /never closed
+~~~ tokens
+keyword   "const"
+string    "`open ${a\nconst r = /never closed"
+
+### a regex literal after an arrow
+~~~ code
+const ok = xs.filter(x => /^\d+$/.test(x)); const half = n => n / 2;
+~~~ tokens
+keyword   "const"
+function  "filter"
+string    "/^\\d+$/"
+function  "test"
+keyword   "const"
+number    "2"
+
+### constant case is not a type
+~~~ code
+const MAX_RETRIES = 3, URL = new URL(BASE_URL); if (code === HTTP_OK) {}
+~~~ tokens
+keyword   "const"
+number    "3"
+type      "URL"
+keyword   "new"
+type      "URL"
+keyword   "if"

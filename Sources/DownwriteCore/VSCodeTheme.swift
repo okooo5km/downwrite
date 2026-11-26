@@ -43,6 +43,7 @@ public enum VSCodeThemeError: Error, Equatable, LocalizedError {
 /// | highlight | `editor.findMatchHighlightBackground`, `editor.wordHighlightBackground` |
 /// | rules | `editorGroup.border`, `panel.border`, `editorWidget.border` |
 /// | selection | `editor.selectionBackground` |
+/// | syntax highlighting | `tokenColors`, by the scopes in `tokenScopes` (else derived from the code colours) |
 ///
 /// Whatever is missing is derived from the page and text colours. Every foreground colour is then nudged just far enough
 /// towards black or white to stay legible on its background, so an odd theme can never make the editor unreadable.
@@ -123,11 +124,57 @@ public enum VSCodeTheme {
         let selectionChoices = [hex("editor.selectionBackground"), accent.withAlpha(0.3), accent.withAlpha(0.2), ink.withAlpha(0.2)].compactMap { $0 }
         let selection = selectionChoices.first { ink.contrast(with: $0.flattened(over: background)) >= 3.0 } ?? ink.withAlpha(0.2)
 
-        let palette = Palette(background: background, text: ink, secondaryText: secondary, marker: marker, accent: accent, link: link,
+        var palette = Palette(background: background, text: ink, secondaryText: secondary, marker: marker, accent: accent, link: link,
                               codeText: codeText, codeBackground: codeBackground, inlineCodeBackground: inlineCode, quoteBar: quoteBar,
                               highlightBackground: highlight, rule: rule, selection: selection)
+        palette.customTokens = tokenColors(tokens, palette: palette)
         let name = merged.name.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } ?? fallbackName
         return ImportedTheme(name: name, appearance: appearance, palette: palette, warnings: warnings)
+    }
+
+    /// The scopes tried, in order, for each token kind (spec R16).
+    static let tokenScopes: [TokenKind: [String]] = [
+        .comment: ["comment"],
+        .string: ["string"],
+        .number: ["constant.numeric"],
+        .keyword: ["keyword", "storage.type", "storage"],
+        .type: ["entity.name.type", "support.type", "entity.name.class", "support.class"],
+        .function: ["entity.name.function", "support.function"],
+        .constant: ["constant.language", "constant"],
+        .property: ["support.type.property-name", "variable.other.property", "meta.object-literal.key", "variable"],
+        .tag: ["entity.name.tag"],
+        .attribute: ["entity.other.attribute-name"],
+        .meta: ["meta.preprocessor", "entity.name.function.decorator", "storage.modifier", "keyword.other"],
+        .inserted: ["markup.inserted"],
+        .deleted: ["markup.deleted"],
+    ]
+
+    /// The language suffixes of TextMate grammars (`support.type.property-name.json`), tried after a scope's generic form found
+    /// no rule (review finding 5), in this order. A suffixed query can only add a rule written for exactly that scope and
+    /// language: any shorter rule already matched the generic form. Its colour is then used for that kind in every language.
+    static let languageSuffixes = ["swift", "objc", "c", "cpp", "java", "kotlin", "go", "rust", "js", "jsx", "ts", "tsx", "php",
+                                   "python", "ruby", "shell", "json", "yaml", "toml", "html", "xml", "css", "scss", "less", "sql",
+                                   "markdown", "diff"]
+
+    /// The theme's own token colours: for each kind the first of its scopes the theme colours (a scope's generic form first,
+    /// then its language-specific forms), flattened over the code card;
+    /// a kind it does not colour takes the derived colour; then all are made legible on the card. Nil when the theme colours
+    /// none of the kinds (the palette then shows derived colours, the same thing, and stores no `tokens`).
+    private static func tokenColors(_ rules: TokenRules, palette: Palette) -> TokenColors? {
+        let card = palette.codeBackground
+        var found = false
+        let derived = TokenColors.derived(from: palette)
+        let colors = TokenColors { kind in
+            for scope in tokenScopes[kind] ?? [] {
+                if let c = rules.foreground(for: scope).flatMap({ RGBA(cssHex: $0) }) { found = true; return c.flattened(over: card) }
+                guard rules.hasRule(under: scope) else { continue }
+                for suffix in languageSuffixes {
+                    if let c = rules.foreground(for: scope + "." + suffix).flatMap({ RGBA(cssHex: $0) }) { found = true; return c.flattened(over: card) }
+                }
+            }
+            return derived[kind]
+        }
+        return found ? colors.legible(on: card) : nil
     }
 
     /// White or black, whichever has more contrast against `background`.
@@ -210,6 +257,12 @@ public enum VSCodeTheme {
                 }
                 for scope in scopes where !scope.isEmpty { rules.append((scope, foreground)) }
             }
+        }
+
+        /// Whether some rule's selector is narrower than `scope` (`scope.something`), i.e. a language form could match.
+        func hasRule(under scope: String) -> Bool {
+            let prefix = scope + "."
+            return rules.contains { ($0.selector.split(separator: " ").last.map(String.init) ?? $0.selector).hasPrefix(prefix) }
         }
 
         func foreground(for scope: String) -> String? {

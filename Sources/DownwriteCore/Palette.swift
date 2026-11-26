@@ -51,6 +51,9 @@ public struct Palette: Equatable, Sendable {
     public var highlightBackground: RGBA
     public var rule: RGBA
     public var selection: RGBA
+    /// The palette's own syntax-highlighting colours, or nil for colours derived from its code colours (`tokens`, in
+    /// `Highlight/TokenColors.swift`). Optional so the thirteen-colour initialiser and stored themes keep working.
+    public var customTokens: TokenColors? = nil
 
     public static func palette(for theme: Theme) -> Palette {
         switch theme {
@@ -60,14 +63,14 @@ public struct Palette: Equatable, Sendable {
                 marker: RGBA(hex: 0x8A8A96), accent: RGBA(hex: 0x4054D6), link: RGBA(hex: 0x3548C9),
                 codeText: RGBA(hex: 0x2B2B38), codeBackground: RGBA(hex: 0xF3F3F6), inlineCodeBackground: RGBA(hex: 0xEEEEF2),
                 quoteBar: RGBA(hex: 0xC7CBF2), highlightBackground: RGBA(hex: 0xFFE98A, alpha: 0.75),
-                rule: RGBA(hex: 0xDADADF), selection: RGBA(hex: 0x4054D6, alpha: 0.22))
+                rule: RGBA(hex: 0xDADADF), selection: RGBA(hex: 0x4054D6, alpha: 0.22), customTokens: .downwriteLight)
         case .dark:
             return Palette(
                 background: RGBA(hex: 0x1B1B1F), text: RGBA(hex: 0xE9E7E2), secondaryText: RGBA(hex: 0x9C9CA8),
                 marker: RGBA(hex: 0x7B7B88), accent: RGBA(hex: 0x95A4FF), link: RGBA(hex: 0x9EABFF),
                 codeText: RGBA(hex: 0xD8D8E4), codeBackground: RGBA(hex: 0x26262C), inlineCodeBackground: RGBA(hex: 0x2C2C33),
                 quoteBar: RGBA(hex: 0x4A4F8F), highlightBackground: RGBA(hex: 0x8A7400, alpha: 0.55),
-                rule: RGBA(hex: 0x3A3A42), selection: RGBA(hex: 0x95A4FF, alpha: 0.28))
+                rule: RGBA(hex: 0x3A3A42), selection: RGBA(hex: 0x95A4FF, alpha: 0.28), customTokens: .downwriteDark)
         }
     }
 }

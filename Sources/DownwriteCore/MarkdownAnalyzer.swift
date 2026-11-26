@@ -779,7 +779,8 @@ private struct Builder {
     }
 
     /// Records what the block's copy control puts on the clipboard: cmark's code (it already lacks the fence lines, the language
-    /// tag and any quote or list prefix) with one final line break removed. Blocks with nothing left have no record.
+    /// tag and any quote or list prefix) with one final line break removed. Blocks with nothing left have no record. Also
+    /// records the language word and, for a block that has one, where each code line sits (`CodePlacement`, highlighting).
     private mutating func recordCopyableText(_ c: CodeBlock, range: NSRange, lines span: ClosedRange<Int>) {
         guard !cellMode else { return }
         var text = unmasked(c.code)
@@ -791,7 +792,10 @@ private struct Builder {
             text = kept.joined(separator: "\n")
         }
         guard !text.isEmpty else { return }
-        codeBlocks.append(CodeBlockInfo(range: range, firstLine: span.lowerBound, lastLine: span.upperBound, text: text))
+        let language = CodeLanguage.firstWord(of: c.language ?? "")
+        let placed = language.isEmpty ? nil : CodePlacement.lineStarts(text: text, firstLine: span.lowerBound, lastLine: span.upperBound, in: src)
+        codeBlocks.append(CodeBlockInfo(range: range, firstLine: span.lowerBound, lastLine: span.upperBound, text: text,
+                                        language: language, lineStarts: placed))
     }
 
     private mutating func thematicBreak(_ node: Markup) {

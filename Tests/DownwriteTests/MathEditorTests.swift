@@ -363,6 +363,43 @@ final class MathEditorTests: XCTestCase {
         XCTAssertEqual(fragment.height, 40, "the spacing under the used rect is kept")
         XCTAssertEqual(used.minY, 100)
     }
+
+    /// Merge with syntax highlighting: a top-level `math` fence gets no token colour, collapsed or with its source shown; a `math`
+    /// fence in a quote is a plain code block; a `swift` fence holding `$x$` and `$$` lines is coloured and holds no formula.
+    func testMathFencesAreNeverHighlightedAndHighlightedCodeHoldsNoFormula() throws {
+        let text = "Intro\n\n```math\nx = \\frac{1}{2}\n```\n\n> ```math\n> if (x) return 1;\n> ```\n\n" +
+            "```swift\nlet a = \"$x$\" // $y$\n$$\nfunc f() {}\n$$\n```\n"
+        let h = MathProbe.harness(text)
+        let analysis = h.coordinator.analysis
+        XCTAssertEqual(analysis.math.map(\.kind), [.block(fenced: true)], "the top-level fence is the only formula")
+        let highlights = h.coordinator.styler.highlighting.highlights
+        let tokenColours = TokenKind.allCases.map { h.coordinator.styler.palette.tokens[$0].nsColor }
+        func lines(of needle: String) -> ClosedRange<Int> {
+            let i = h.index(of: needle)
+            return analysis.lineIndex(at: i)...analysis.lineIndex(at: i)
+        }
+        func assertPlain(_ needle: String, _ label: String) {
+            XCTAssertTrue(highlights[line: lines(of: needle).lowerBound].isEmpty, "\(label): no tokens")
+            let i = h.index(of: needle)
+            for k in i..<(i + needle.utf16.count) {
+                let colour = h.attrs(at: k)[.foregroundColor] as? NSColor
+                XCTAssertFalse(tokenColours.contains { colour?.isEqual($0) == true }, "\(label): offset \(k) has a token colour")
+            }
+        }
+        assertPlain("x = \\frac", "collapsed math fence")
+        assertPlain("if (x) return 1;", "quoted math fence")
+        h.select(h.index(of: "\\frac") + 2)
+        XCTAssertNil(h.attrs(at: h.index(of: "\\frac"))[.dwMath])
+        assertPlain("x = \\frac", "math fence with its source shown")
+
+        let swiftLine = analysis.lineIndex(at: h.index(of: "let a"))
+        XCTAssertFalse(highlights[line: swiftLine].isEmpty, "the swift fence is coloured")
+        XCTAssertFalse(highlights[line: analysis.lineIndex(at: h.index(of: "func f"))].isEmpty)
+        let swiftRange = NSRange(location: h.index(of: "```swift"), length: h.storage.length - h.index(of: "```swift"))
+        h.storage.enumerateAttribute(.dwMath, in: swiftRange) { value, range, _ in
+            XCTAssertNil(value, "no formula drawn in code at \(range)")
+        }
+    }
 }
 
 /// What the math tests share.

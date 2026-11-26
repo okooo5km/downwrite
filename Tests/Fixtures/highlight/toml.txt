@@ -1,0 +1,151 @@
+TOML fixtures: see HighlightFixtureTests for the format.
+
+### comments
+~~~ code
+# a comment
+title = "TOML" # trailing
+~~~ tokens
+comment   "# a comment"
+property  "title"
+string    "\"TOML\""
+comment   "# trailing"
+
+### tables and arrays of tables
+~~~ code
+[server]
+[server.http]
+[[products]]
+[ "quoted . table" ] # comment
+~~~ tokens
+property  "[server]"
+property  "[server.http]"
+property  "[[products]]"
+property  "[ \"quoted . table\" ]"
+comment   "# comment"
+
+### bare, quoted and dotted keys
+~~~ code
+name = "x"
+bare-key_2 = 1
+"quoted key" = 2
+site."google.com".ok = true
+1234 = "numeric key"
+~~~ tokens
+property  "name"
+string    "\"x\""
+property  "bare-key_2"
+number    "1"
+property  "\"quoted key\""
+number    "2"
+property  "site.\"google.com\".ok"
+constant  "true"
+property  "1234"
+string    "\"numeric key\""
+
+### the four string forms
+~~~ code
+basic = "tab\t \"quoted\""
+literal = 'C:\Users\path'
+multi = """
+Roses are red
+  "Violets" are blue"""
+raw = '''
+no \escapes here'''
+~~~ tokens
+property  "basic"
+string    "\"tab\\t \\\"quoted\\\"\""
+property  "literal"
+string    "'C:\\Users\\path'"
+property  "multi"
+string    "\"\"\"\nRoses are red\n  \"Violets\" are blue\"\"\""
+property  "raw"
+string    "'''\nno \\escapes here'''"
+
+### numbers
+~~~ code
+a = +99
+b = -17
+c = 1_000
+d = 3.1415
+e = 5e+22
+f = 0xDEAD_BEEF
+g = 0o755
+h = 0b1101
+i = inf
+j = -nan
+~~~ tokens
+property  "a"
+number    "+99"
+property  "b"
+number    "-17"
+property  "c"
+number    "1_000"
+property  "d"
+number    "3.1415"
+property  "e"
+number    "5e+22"
+property  "f"
+number    "0xDEAD_BEEF"
+property  "g"
+number    "0o755"
+property  "h"
+number    "0b1101"
+property  "i"
+number    "inf"
+property  "j"
+number    "-nan"
+
+### dates and times are numbers
+~~~ code
+odt = 1979-05-27T07:32:00Z
+offset = 1979-05-27T00:32:00.999999-07:00
+spaced = 1979-05-27 07:32:00
+date = 1979-05-27
+time = 07:32:00
+~~~ tokens
+property  "odt"
+number    "1979-05-27T07:32:00Z"
+property  "offset"
+number    "1979-05-27T00:32:00.999999-07:00"
+property  "spaced"
+number    "1979-05-27 07:32:00"
+property  "date"
+number    "1979-05-27"
+property  "time"
+number    "07:32:00"
+
+### booleans, arrays and inline tables
+~~~ code
+flags = [ true, false ]
+nested = [ [1, 2], ["a"] ]
+multi = [
+  1,
+  2,
+]
+point = { x = 1, y = "two", inner.z = false }
+~~~ tokens
+property  "flags"
+constant  "true"
+constant  "false"
+property  "nested"
+number    "1"
+number    "2"
+string    "\"a\""
+property  "multi"
+number    "1"
+number    "2"
+property  "point"
+property  "x"
+number    "1"
+property  "y"
+string    "\"two\""
+property  "inner.z"
+constant  "false"
+
+### half-typed: an unterminated multi-line string runs to the end
+~~~ code
+text = """never closed
+key = 1
+~~~ tokens
+property  "text"
+string    "\"\"\"never closed\nkey = 1"

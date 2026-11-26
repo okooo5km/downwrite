@@ -1,0 +1,155 @@
+Ruby fixtures: see HighlightFixtureTests for the format.
+
+### comments
+~~~ code
+# a comment
+x = 1 # trailing
+~~~ tokens
+comment   "# a comment"
+number    "1"
+comment   "# trailing"
+
+### =begin and =end at the start of a line
+~~~ code
+=begin
+anything, even "quotes"
+=end
+y = 2
+  =begin
+~~~ tokens
+comment   "=begin\nanything, even \"quotes\"\n=end"
+number    "2"
+keyword   "begin"
+
+### strings and interpolation
+~~~ code
+a = 'it\'s'
+b = "Hello #{user["name"]}, #{n + 1} items"
+c = `ls -l`
+~~~ tokens
+string    "'it\\'s'"
+string    "\"Hello #{user[\"name\"]}, #{n + 1} items\""
+string    "`ls -l`"
+
+### strings span lines
+~~~ code
+s = "first
+second"
+t = 3
+~~~ tokens
+string    "\"first\nsecond\""
+number    "3"
+
+### symbols are constants
+~~~ code
+h = { name: :alice, :ok => true }
+send(:empty?, :save!)
+Foo::Bar
+~~~ tokens
+constant  ":alice"
+constant  ":ok"
+constant  "true"
+function  "send"
+constant  ":empty?"
+constant  ":save!"
+type      "Foo"
+type      "Bar"
+
+### heredocs by terminator
+~~~ code
+text = <<~EOS
+  Dear #{name},
+  EOS is not the end here
+  nor is this EOS
+  EOS
+after = 1
+~~~ tokens
+string    "<<~EOS"
+string    "  Dear #{name},\n  EOS is not the end here\n  nor is this EOS\n  EOS"
+number    "1"
+
+### heredoc forms and two on one line
+~~~ code
+a = <<-'RAW'
+  raw \n
+  RAW
+f(<<ONE, <<TWO)
+first
+ONE
+second
+TWO
+x = items << value
+~~~ tokens
+string    "<<-'RAW'"
+string    "  raw \\n\n  RAW"
+function  "f"
+string    "<<ONE"
+string    "<<TWO"
+string    "first\nONE"
+string    "second\nTWO"
+
+### numbers
+~~~ code
+n = [42, 1_000, 3.14, 1e10, 0xFF, 0b1010, 0o17, 3r, 2i]
+1.times { |i| i }
+(1..10)
+~~~ tokens
+number    "42"
+number    "1_000"
+number    "3.14"
+number    "1e10"
+number    "0xFF"
+number    "0b1010"
+number    "0o17"
+number    "3r"
+number    "2i"
+number    "1"
+number    "1"
+number    "10"
+
+### def, class and module names
+~~~ code
+module Shop
+  class Cart < Base
+    def self.build(items) = new(items)
+    def empty? = @items.empty?
+  end
+end
+~~~ tokens
+keyword   "module"
+type      "Shop"
+keyword   "class"
+type      "Cart"
+type      "Base"
+keyword   "def"
+keyword   "self"
+function  "build"
+function  "new"
+keyword   "def"
+function  "empty?"
+keyword   "end"
+keyword   "end"
+
+### keywords, constants, calls and constant case
+~~~ code
+return nil unless defined?(MAX_ITEMS) && valid?(x)
+puts(false) if self.ok
+~~~ tokens
+keyword   "return"
+constant  "nil"
+keyword   "unless"
+keyword   "defined?"
+function  "valid?"
+function  "puts"
+constant  "false"
+keyword   "if"
+keyword   "self"
+
+### half-typed: an unterminated heredoc runs to the end
+~~~ code
+sql = <<~SQL
+  SELECT *
+  FROM t
+~~~ tokens
+string    "<<~SQL"
+string    "  SELECT *\n  FROM t"

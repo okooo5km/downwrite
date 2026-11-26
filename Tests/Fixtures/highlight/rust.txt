@@ -1,0 +1,161 @@
+Rust fixtures: see HighlightFixtureTests for the format.
+
+### lifetimes are not characters
+~~~ code
+fn first<'a>(s: &'a str) -> &'static str { let c = 'x'; s }
+~~~ tokens
+keyword   "fn"
+function  "first"
+type      "str"
+type      "str"
+keyword   "let"
+string    "'x'"
+
+### character escapes and non-ASCII characters
+~~~ code
+let a = '\n'; let b = '\u{1F600}'; let c = '字'; let d = '😀'; let e = b'a';
+~~~ tokens
+keyword   "let"
+string    "'\\n'"
+keyword   "let"
+string    "'\\u{1F600}'"
+keyword   "let"
+string    "'字'"
+keyword   "let"
+string    "'😀'"
+keyword   "let"
+string    "b'a'"
+
+### raw and byte strings
+~~~ code
+let r = r#"a "quoted" \n"#; let b = b"bytes\x00"; let p = r"C:\dir"; let h = br##"x"#y"##;
+~~~ tokens
+keyword   "let"
+string    "r#\"a \"quoted\" \\n\"#"
+keyword   "let"
+string    "b\"bytes\\x00\""
+keyword   "let"
+string    "r\"C:\\dir\""
+keyword   "let"
+string    "br##\"x\"#y\"##"
+
+### strings span lines in Rust
+~~~ code
+let s = "one
+two"; let r#type = 1;
+~~~ tokens
+keyword   "let"
+string    "\"one\ntwo\""
+keyword   "let"
+number    "1"
+
+### block comments nest in Rust
+~~~ code
+/* a /* b */ c */ /// doc
+//! inner doc
+~~~ tokens
+comment   "/* a /* b */ c */"
+comment   "/// doc"
+comment   "//! inner doc"
+
+### attributes, macros and types
+~~~ code
+#[derive(Debug, Clone)]
+struct Point { x: f64 }
+#![allow(dead_code)]
+println!("{}", x); vec![1, 2]; assert!(a != b);
+~~~ tokens
+meta      "#[derive(Debug, Clone)]"
+keyword   "struct"
+type      "Point"
+type      "f64"
+meta      "#![allow(dead_code)]"
+function  "println!"
+string    "\"{}\""
+function  "vec!"
+number    "1"
+number    "2"
+function  "assert!"
+
+### numbers with suffixes, ranges and methods on literals
+~~~ code
+let n = 1_000u32 + 0xFF_u8 as u32 + 1e10f64 as u32; for i in 0..10 {} 2.max(3);
+~~~ tokens
+keyword   "let"
+number    "1_000u32"
+number    "0xFF_u8"
+keyword   "as"
+type      "u32"
+number    "1e10f64"
+keyword   "as"
+type      "u32"
+keyword   "for"
+keyword   "in"
+number    "0"
+number    "10"
+number    "2"
+function  "max"
+number    "3"
+
+### keywords, constants and await after a dot
+~~~ code
+pub async fn run(&mut self) -> Option<Self> { let v = fetch().await?; match v { Some(x) => x, None => false } }
+~~~ tokens
+keyword   "pub"
+keyword   "async"
+keyword   "fn"
+function  "run"
+keyword   "mut"
+keyword   "self"
+type      "Option"
+keyword   "Self"
+keyword   "let"
+function  "fetch"
+keyword   "await"
+keyword   "match"
+type      "Some"
+constant  "None"
+constant  "false"
+
+### traits and impls
+~~~ code
+impl<T: Display> fmt::Debug for Wrapper<T> where T: Clone { type Output = T; }
+~~~ tokens
+keyword   "impl"
+type      "T"
+type      "Display"
+type      "Debug"
+keyword   "for"
+type      "Wrapper"
+type      "T"
+keyword   "where"
+type      "T"
+type      "Clone"
+keyword   "type"
+type      "Output"
+type      "T"
+
+### half-typed raw string runs to the end
+~~~ code
+let s = r#"never
+closed "
+~~~ tokens
+keyword   "let"
+string    "r#\"never\nclosed \""
+
+### constant case is not a type
+~~~ code
+const MAX_SIZE: usize = 10; static HTTP_OK: u16 = 200; let s: HashMap<K, V> = HashMap::new();
+~~~ tokens
+keyword   "const"
+type      "usize"
+number    "10"
+keyword   "static"
+type      "u16"
+number    "200"
+keyword   "let"
+type      "HashMap"
+type      "K"
+type      "V"
+type      "HashMap"
+function  "new"

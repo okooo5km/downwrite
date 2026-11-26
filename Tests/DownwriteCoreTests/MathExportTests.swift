@@ -285,4 +285,41 @@ final class MathExportTests: XCTestCase {
         }
         XCTAssertTrue(print.contains(".keep,tr,li.task,blockquote,.dw-diagram,img,.math-block{break-inside:avoid;page-break-inside:avoid}"))
     }
+
+    // MARK: Merge with syntax highlighting
+
+    /// A top-level `math` fence is a formula, never highlighted code; a `math` fence in a quote stays an ordinary code block, which no
+    /// language claims; a `swift` fence holding `$x$` and a `$$` line is highlighted code with no formula in it.
+    func testMathFencesAreNotHighlightedAndHighlightedCodeHoldsNoMath() {
+        XCTAssertNil(CodeLanguage(infoWord: "math"), "no language is called math")
+        XCTAssertTrue(Highlighter.tokens("if (x) return 1;", infoWord: "math").isEmpty)
+
+        let top = "Intro\n\n```math\nx = \\frac{1}{2}\n```\n"
+        let a = MarkdownAnalyzer.analyze(top)
+        XCTAssertEqual(a.math.map(\.kind), [.block(fenced: true)])
+        XCTAssertTrue(a.codeBlocks.allSatisfy { CodeLanguage(infoWord: $0.language) == nil }, "nothing for the highlighter")
+        let topBody = prepared(top).body
+        XCTAssertEqual(count("\u{E000}M1\u{E001}", in: topBody), 1, "the math slot")
+        XCTAssertFalse(topBody.contains("<pre"), topBody)
+        XCTAssertFalse(topBody.contains("tok-"), topBody)
+
+        let quoted = "> ```math\n> if (x) return 1;\n> ```\n"
+        let q = MarkdownAnalyzer.analyze(quoted)
+        XCTAssertTrue(q.math.isEmpty, "a fence in a quote is out of scope")
+        XCTAssertEqual(q.codeBlocks.map(\.language), ["math"])
+        let quotedBody = prepared(quoted).body
+        XCTAssertTrue(quotedBody.contains("<pre><code class=\"language-math\">"), quotedBody)
+        XCTAssertFalse(quotedBody.contains("tok-"), quotedBody)
+        XCTAssertFalse(quotedBody.contains("\u{E000}M"), quotedBody)
+
+        let swift = "```swift\nlet a = \"$x$\" // $y$\n$$\nfunc f() {}\n$$\n```\n"
+        let s = MarkdownAnalyzer.analyze(swift)
+        XCTAssertTrue(s.math.isEmpty, "no formula inside code")
+        XCTAssertEqual(s.codeBlocks.map(\.language), ["swift"])
+        XCTAssertNotNil(s.codeBlocks.first?.lineStarts, "placed, so the editor colours it")
+        XCTAssertFalse(Highlighter.tokens(s.codeBlocks[0].text, infoWord: "swift").isEmpty)
+        let swiftBody = prepared(swift).body
+        XCTAssertTrue(swiftBody.contains("<span class=\"tok-keyword\">let</span>"), swiftBody)
+        XCTAssertFalse(swiftBody.contains("\u{E000}M"), swiftBody)
+    }
 }

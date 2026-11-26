@@ -188,6 +188,16 @@ final class TypingStabilityTests: XCTestCase {
         XCTAssertEqual(edits, [], "restyling a document whose look has not changed writes nothing")
         h.coordinator.setSourceMode(true)
         XCTAssertEqual(h.recordEdits { h.coordinator.restyleAll() }, [], "nor in the source view")
+
+        // Highlighted code (spec R9): the token colours are cached objects that compare by value, so they are not rewritten either,
+        // after typing in a block and moving the caret out of it too.
+        let code = EditorHarness(text: try fixture("Tests/Fixtures/highlight-demo.md"))
+        code.placeCaret(at: code.index(of: "count = 42") + 5)
+        XCTAssertNotEqual(code.color(at: code.index(of: "42")), code.coordinator.styler.palette.codeText.nsColor, "precondition: code is coloured")
+        XCTAssertEqual(code.recordEdits { code.coordinator.restyleAll() }, [], "highlighted code, caret in a block")
+        code.type("x")
+        code.placeCaret(at: code.storage.length)
+        XCTAssertEqual(code.recordEdits { code.coordinator.restyleAll() }, [], "highlighted code, after typing in a block")
     }
 
     /// The first position where two attributed strings differ, with both sides' attributes, for a failure message.
@@ -208,19 +218,22 @@ final class TypingStabilityTests: XCTestCase {
     /// After each kind of change, the editor's storage is attribute-for-attribute what a freshly opened editor with the same text, caret
     /// and appearance shows. The appearance switch changes the colour of every run, so a diff that skipped or misplaced a run would show.
     func testRestyleMatchesAFreshStyle() throws {
-        enum Change: String, CaseIterable { case nothing, typedLetter, backspace, undo, darkAppearance }
-        for path in ["Tests/Fixtures/callouts.md", "Tests/Fixtures/fold-demo.md", "Tests/Fixtures/export-demo.md", "README.md"] {
+        enum Change: String, CaseIterable { case nothing, typedLetter, backspace, undo, darkAppearance, typedInCode, backspaceInCode, undoInCode }
+        let demo = "Tests/Fixtures/highlight-demo.md"
+        let inCode: Set<Change> = [.typedInCode, .backspaceInCode, .undoInCode]
+        for path in ["Tests/Fixtures/callouts.md", "Tests/Fixtures/fold-demo.md", "Tests/Fixtures/export-demo.md", "README.md", demo] {
             let text = try fixture(path)
-            for change in Change.allCases {
+            for change in Change.allCases where !inCode.contains(change) || path == demo {
                 let h = EditorHarness(text: text)
                 h.pinColumnWidth()
-                h.placeCaret(at: h.storage.length)
+                // In code: inside an identifier of the first Swift block, then the caret moves out to the end (R9).
+                h.placeCaret(at: inCode.contains(change) ? h.index(of: "count = 42") + 3 : h.storage.length)
                 var dark = false
                 switch change {
                 case .nothing: break
-                case .typedLetter: h.type("x")
-                case .backspace: h.textView.deleteBackward(nil)
-                case .undo:
+                case .typedLetter, .typedInCode: h.type("x")
+                case .backspace, .backspaceInCode: h.textView.deleteBackward(nil)
+                case .undo, .undoInCode:
                     h.type("x")
                     h.textView.breakUndoCoalescing()
                     h.textView.undoManager?.undo()
@@ -230,6 +243,7 @@ final class TypingStabilityTests: XCTestCase {
                     h.coordinator.appearanceDidChange()
                     dark = true
                 }
+                if inCode.contains(change) { h.placeCaret(at: h.storage.length) }
                 let fresh = EditorHarness(text: h.textView.string, dark: dark)
                 fresh.pinColumnWidth()
                 let sel = h.textView.selectedRange()
