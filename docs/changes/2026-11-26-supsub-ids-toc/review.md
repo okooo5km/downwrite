@@ -135,3 +135,86 @@ Re-review at `fb4ecba` (`swift test --filter SupSubTests`):
 ## Disputed
 
 None yet.
+
+## Third pass: one recogniser (`e357ffe`)
+
+Adversarial review of `e357ffe` alone (one `SupSubSyntax` for editor and export, caret-ordinal placement in the export, new `InlinePositions`, and the analyzer's `range(of:)` switched to it for all inline styling). Method: a scratch worktree at `e357ffe~1`, the same temporary probe tests in both trees (deleted afterwards), and a release benchmark of `MarkdownAnalyzer.analyze` built against each tree.
+
+What the probes measured:
+
+- Differential dump of spans, markers, links, images and heading titles over 4,000 seeded random documents without `^` plus the repo's Markdown files: 1,219 documents differ. Spans whose text cannot be what their flag says (an italic that does not start and end with `*`/`_`, an HTML span that is not `<…>`, and so on) drop from 2,949 to 1,404 (2,295 to 578 once paragraphs after a link reference definition, wrong in both, are set aside). The repo's own files do not differ at all.
+- Read-back over 20,000 random documents (122,943 text and code nodes): cmark's plain position reads back the node's own text for all but 29,060; `InlinePositions` for all but 5,565. It fixes 23,588 and breaks 93 that were right. Of the first 60 broken ones, 58 are tab-indented list lines or task items (findings 1 and 2).
+- No crash and no out-of-range range in any of the 24,000 documents.
+
+So `InlinePositions` is a large net improvement and its claims in the plan are true (`> a` / `*b*`, indented continuation lines, backslash breaks, HTML tags on later lines were all drawn at the wrong characters before). It is not safe to merge as it stands: it moves styling that was right to the wrong characters in two ordinary list shapes, and it costs real time on every keystroke.
+
+### Verdict
+
+**Request changes.** Two P1 regressions in the editor outside sup/sub (1, 2), one P2 performance regression on the typing path (3), and the recogniser's agreement is structural but its correctness is not guarded by the oracle (5, 6). Recommendation on scope in finding 10: split the analyzer-wide switch out, or keep it with 1 to 4 fixed and guarded.
+
+### Findings
+
+**P1**
+
+1. **Tab-indented list continuation lines are styled one character off; they were right before.** `InlinePositions.swift:216-219` (`contentStart`, `.item(column:)`) counts characters of indentation, cmark counts columns with tab stops. A tab is one character and four columns, so a line indented with one tab under `- ` (content column 2) "does not match", is taken for a lazy line and keeps its blank. Probed at both commits:
+   - `* item one\n\n\tsecond para with *em*\n\tand **strong** here`: before `**strong**`, now bold on `" **strong*"` with the markers hiding `" *"` and `"g*"`.
+   - `- a\n\n\t*b* c\n\t*d*`: before `*d*`, now `"\t*d"`. `1. a\n\n\tpara *x*\n\tline2 *y*`: before `*y*`, now `" *y"`.
+   Every second and later line of a tab-indented paragraph inside a list item is affected, for emphasis, code, links and HTML alike. Fix: measure the indentation in columns (tab stop 4, as `S_advance_offset` does) before comparing with the item's content column; add tab rows to `InlinePositionsTests` (`- a\n\n\t*b* c\n\t*d*`, `1. a\n\n\tb\n\t*c*`, `- a\n\t*b*`, `-\ta\n\t*b*`, which is wrong before and after).
+
+2. **Task list items: continuation lines are styled at the wrong characters, and a task item's second paragraph, right before, is now wrong.** `InlinePositions.swift:194-195` takes a list item's content column from its first child's start. For a task item cmark-gfm starts that paragraph after the checkbox (`- [ ] a`: column 7) while the item's real content column is 2, so every continuation line indented by two is read as lazy. Probed:
+   - `- [ ] a *x*\n\n  para *y*\n  line *z*`: before `*z*`, now `"e *"`.
+   - `- [ ] buy *milk*\n  and **eggs**`: before bold on `"gs**"`, now on `"d **eggs"` (wrong in both).
+   - `- [x] a\n  *b*`, ``- [ ] ab\n  `c` x``, `- a\n- [ ] b\n  c *d*`: before no span (the text showed as typed), now a span on `"  *"`, ``"  `"``, `"c *"`, with markers that hide the indentation and a letter.
+   - Same cause, sup/sub: `- [ ] task^1^\n  cont^2^` raises `1` only, in the editor and in the export (they agree, R2 does not hold).
+   Wrapped task items are everyday content in this app. Fix: take the content column from the list marker (the item's own start, the marker, the blanks after it), not from the first child, when `ListItem.checkbox != nil`; add the rows above to `InlinePositionsTests` and a `sup-task-continuation` row to the corpus.
+
+**P2**
+
+3. **Analysis is slower on every keystroke, and quadratic in the lines of a paragraph.** `EditorView.swift:497` runs `reanalyze()` synchronously per key for documents up to 400,000 UTF-16 units. `InlinePositions.range(of:in:)` builds a `Layout` per inline node (`:27`, walking the ancestors each time), `physicalLine(reported:)` (`:85-92`) walks from the block's first line, `offset(onPhysicalLine:column:)` (`:95-109`) measures the whole line in UTF-8 on each call, twice per node, and `breakCount` recurses per node. Release build, CPU time of `MarkdownAnalyzer.analyze`, best of five, `e357ffe~1` → `e357ffe`:
+
+   | Document | Before | After |
+   |---|---|---|
+   | README.md (31 k) | 3.8 ms | 4.1 ms |
+   | CLAUDE.md × 20 (958 k) | 145 ms | 188 ms |
+   | 2,000 one-line paragraphs (240 k) | 50 ms | 72 ms |
+   | 700 three-line paragraphs (250 k) | 47 ms | 73 ms |
+   | table, 2,000 rows | 37 ms | 67 ms |
+   | one paragraph of 2,000 lines (238 k) | 44 ms | 146 ms |
+   | 5,000 lines ending in two spaces (100 k) | 27 ms | 141 ms |
+   | 2,000 lines ending in `\` (66 k) | 15 ms | 295 ms |
+
+   So +40 to +80 % on prose and tables, and a pasted poem, lyric sheet or log without blank lines costs 100 to 300 ms per key where it cost 15 to 45. Nothing guards it: `StylerTests.testLargeDocumentStylesQuickly` compares a caret move with a restyle, not the analysis (the three `TIMING:` lines are unchanged), and Core has no analysis cost test. Fix: build one `Layout` per block and reuse it for all of the block's inline nodes (the analyzer and the recogniser both walk block by block), precompute per line its logical line, content start and UTF-8 length once, and add a Core ratio test in thread CPU time (one paragraph of N lines against N one-line paragraphs, and 4N against N), run with the mutation first as CLAUDE.md asks.
+
+4. **A line that ends in a backslash inside a code span, an HTML tag or a link title is taken for a hard break.** `InlinePositions.swift:77-82` decides a hard break from the line's last characters alone. Probed: `` `a\`` + newline + `` b` *c* `` + newline + `*d*`: `*c*` was italic, now is not. `` x `a\`` + newline + `` b` `` + newline + `*d*` + newline + `*e*`: `*d*` lost and `*e*` recorded twice. `<a href="x\` + newline + `y">t</a>` + newline + `*d*` + newline + `*e*`: before all right, now one `.html` span over `<a …>t</a>\n*d` and another on `*e*`. Rare, but each was right before. Fix: count a line as a backslash break only when the tree has a `LineBreak` there (walk the block's breaks in order: each `SoftBreak`/`LineBreak` is one physical line end, and a `LineBreak` whose line ends in `\` is a backslash break), not from the text.
+
+5. **An entity before the run can drop the run on both sides.** `SupSubSyntax.swift:181-193` (`textCarets`) aligns each text node with its source by searching forward for every character. A decoded entity's character is not in the source at that point, so the search takes its next literal occurrence later in the node and every caret in between is passed over. Probed: `a &lt; b^2^ and c < d` and `&copy; 2^10^ © x` have no superscript in the editor or the export (`&amp; x^2^ & y^3^` is right because `&` is the entity's own first character). The two sides agree, so the oracle cannot see it; R2 says these are superscripts. Fix: at an `&` in the source, decode the entity (cmark's table is not in Core; a numeric reference and the handful that matter, or simply "skip `&…;` when the text's character is not `&`") before searching, and never search past the next `^` of the source for a character that is not `^`. Corpus rows `sup-after-entity`, `sup-after-entity-and-literal`.
+
+6. **The oracle proves agreement, not correctness, and its alphabet misses the failing shapes.** `SupSubTests.swift:228-250`. Both readings come from the same recogniser, so a run both sides drop (findings 2, 5, 7) is "agreement". The fragments hold no task item, no tab, no entity but `&#94;`, no `\|`. The oracle is not vacuous (145 of 200 documents have runs, 25 skipped for `^[…](…)`, and M6/M7 fail it), and the skip is justified by P3-4. Fix: add those fragments, and for documents made only of plain-text fragments compare both sides with an independent scan of R2 (the text has no syntax, so the rule is four lines).
+
+7. **A superscript after an escaped pipe in a table cell is dropped on both sides.** `| a^1^ | b\|c^2^ |` raises `1` only, in the editor and the export. cmark-gfm unescapes `\|` before inline parsing, so every position after it in the cell is one byte short; `InlinePositions` does not model it and the caret's text node window ends one short (`SupSubSyntax.swift:176-178`). The same shift moves all inline styling after `\|` in a cell (``| p\|q `r` |`` styles ``" `r"``), before and after this commit. Fix: in a table cell add one byte per `\|` before the position; corpus row `sup-table-escaped-pipe`, an `InlinePositionsTests` case.
+
+**P3**
+
+8. **Plan and spec are out of date with the commit.** `plan.md:69` still says the editor "has never drawn any multi-line strikethrough (cmark's inline ranges across a line break are unusable)": with `InlinePositions` it does (`> ~~a\n> b~~ c` is a strike span now, was none), so that Deviation and its "export-only test" no longer describe the code. The `InlinePositions` Deviation lists what it fixes and not what it leaves or breaks (findings 1, 2, 4, 7, 9). `CLAUDE.md`'s architecture rules do not mention that inline ranges now go through `InlinePositions`, which the next person to touch `range(of:)` needs to know. The spec's R22 ("does not change") is silent on emphasis, links and code moving on continuation lines.
+
+9. **Left wrong, before and after (not regressions, but inside what `InlinePositions` claims to model):** a paragraph whose first lines cmark consumed as a link reference definition (`[r]: u\n~~s~~ x` styles `[r]: `; a footnote definition with a continuation line, `[^1]: note\n    more *a* text`, puts an italic on `" no"` of the definition line); in that case the new `InlineHTML` end (`s + rawHTML.utf16.count`, `InlinePositions.swift:36`) can also split a surrogate pair. Mixed tab and space indentation in a plain paragraph is fixed (`a\n\t*b*`), in a list is not (`- a\n  b\n\tc *d*`).
+
+10. **Scope.** `InlinePositions` as the recogniser's position source belongs in this change: the corpus rows `sup-lazy-line`, `sup-after-hard-break` and `sup-indented-continuation` need it. Switching the analyzer's `range(of:)` and `linkDelimiters` to it does not: it changes where emphasis, links, code and HTML are drawn in every document, has no requirement in the spec, no app-level test, no cost guard, and brought the two P1s and the P2 cost with it. Recommendation: split it into its own change ("inline styling on a paragraph's later lines", with its own intent and plan, the differential corpus from this pass as its proof, findings 1 to 4, 7 and 9 as its scope), and here keep `InlinePositions` behind `SupSubSyntax` only. If it stays in this change instead, findings 1, 2 and 3 are merge blockers and 4 should go with them.
+
+11. **Minor.** `SupSubSyntax.swift:186` copies the rest of the window into a new array for every `&` it meets while looking for a caret (`caretEntityLength(Array(u[q..<stop]), at: 0)`): pass the buffer and an index. `InlinePositions.offset(_:of:in:)` (`:42-45`) has no caller.
+
+### Checked and found sound
+
+- Caret-ordinal placement in the export: the recogniser's count (`textCarets`) and the renderer's (`highlightedRuns`, `carets(in:)`) visit the same text nodes in the same order (images skipped by both, a link with a refused destination still rendered, trimmed heading attributes and a callout's cut marker still counted). Probed and equal in editor and export: escaped carets (`\^x^`, `\\^x^`, `x^a\^b^`), `&#94;`/`&Hat;` as either delimiter, code, raw HTML pairs and attributes, link destination and title, reference links, images, autolinks, bare URLs, `www.`, math, highlight, a heading with `{#id}`, setext, table cells, callout title and body with an image between, lazy and hard-break lines, CJK and emoji content.
+- `***x***` and `*a **b***` on first, indented, lazy and list lines; `AnalyzerTests.testUnderscoreEmphasisAndTripleNesting` green.
+- Front matter, `TableTails` tails (`| a |\n| - |\n| b |\ntext *x*\nmore *y*`, also in a quote), a table under a text line, tables in quotes and lists, callouts with a lazy line: right.
+- UTF-16: CJK, combining and ZWJ emoji on continuation lines read back; no range outside the text in 24,000 documents.
+- Linux: no `as NSString`, no Darwin-only API in `InlinePositions.swift`, `SupSubSyntax.swift` or the renderer's diff. Not run on Linux (Docker is not installed here), as before.
+- R1 to R3: R1 holds (one `isSubscript(_:in:)` on both sides). R3 holds as written. R2 holds except findings 2, 5 and 7 and the known single-token footnote definition.
+
+### Tests run (third pass)
+
+- `swift test --filter DownwriteCoreTests` at `e357ffe`: 848 tests, 0 failures. `ORACLE: 200 documents, 25 skipped (inline attributes), 145 with sub/sup runs, 0 disagreements`.
+- Under the lock, `swift test --filter "StylerTests|EditorBehaviourTests|TypingStabilityTests|CalloutEditorTests"`: 77 tests, 0 failures (`TIMING: styler move … ratio=0.019`, `reach the end … ratio=0.617`, `restyle unchanged … ratio=2.196`). None of these exercises findings 1 to 4.
+- Probes (temporary, removed): differential dump, read-back, targeted cases at both commits, release benchmark. The scratch worktree is removed and no `xctest` of this worktree is left running.
+- Not run: full `swift test`, `scripts/ci-local.sh`, the app, the e2e, Linux.
