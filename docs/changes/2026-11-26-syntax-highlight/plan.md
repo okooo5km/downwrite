@@ -3,7 +3,7 @@ type: plan
 id: 2026-11-26-syntax-highlight
 intent: ./intent.md
 spec: ./spec.md
-status: in-progress    # proposed | approved | in-progress | done
+status: done           # proposed | approved | in-progress | done
 approved: 2026-11-26
 branch: claude/syntax-highlight-82c3fe
 ---
@@ -157,7 +157,7 @@ Core steps run green under `scripts/linux-test.sh`; app steps need a Mac. After 
 - [x] 10. **App.** Cost: the code-heavy fixture in `StylerTests`, the existing ratio tests run on it, `testHighlightingCostsLittleOnAKeystroke` (R12). Measure first and record the numbers and the measured ratio in Deviations; run M10 and M1′ ("no cache") against the ratio test and record what each does. Commit.
 - [x] 11. **App.** `SelfTestHighlight.swift`, the `PrintRendererTests` PDF case. `scripts/ci-local.sh` on a desktop session (`caffeinate -d`, a copy with its own bundle ID). Commit. *(Built: the `PrintRendererTests` case only. `SelfTestHighlight.swift` and the `ci-local.sh` run are deferred and owed; see Deviations.)*
 - [x] 12. Docs (`CLAUDE.md`, `README.md`, `docs/ROADMAP.md`; `ROADMAP.md` hunk staged on its own if you have edits in it). Commit.
-- [ ] 13. Verifier agent (a fresh reviewer that reads the spec, this plan and the diff, re-runs the proof and the mutations it doubts), then `review.md`, written by hand in the format of earlier changes: the `ai-sdlc` skills are not installed in this session.
+- [x] 13. Verifier agent (a fresh reviewer that reads the spec, this plan and the diff, re-runs the proof and the mutations it doubts), then `review.md`, written by hand in the format of earlier changes: the `ai-sdlc` skills are not installed in this session.
 
 ## Risks
 
