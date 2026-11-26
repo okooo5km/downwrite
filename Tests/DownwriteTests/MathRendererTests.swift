@@ -281,3 +281,136 @@ final class MathRendererTests: XCTestCase {
         return data.map { $0 < 128 }
     }
 }
+
+// MARK: - Export (plan D4, D8; M16)
+
+extension MathRendererTests {
+    /// The planning probe's samples: fractions, radicals, operators with limits, environments, accents, a box, a stretched arrow (its
+    /// pieces are clipped), braces, a colour and text in a fallback font.
+    static let exportSamples: [(name: String, source: String)] = [
+        ("quad", #"\frac{-b \pm \sqrt{b^2-4ac}}{2a}"#), ("sum", #"\sum_{i=1}^{n} x_i^2"#),
+        ("pmatrix", #"\begin{pmatrix} a & b \\ c & d \end{pmatrix}"#), ("int", #"\int_0^\infty e^{-x^2}\,dx"#),
+        ("euler", #"e^{i\pi}+1=0"#), ("cases", #"f(x)=\begin{cases} x & x>0 \\ -x & x\le 0 \end{cases}"#),
+        ("aligned", #"\begin{aligned} a &= b+c \\ d &= e \end{aligned}"#), ("hat", #"\hat{x}+\vec{v}+\overline{AB}"#),
+        ("boxed", #"\boxed{E=mc^2}"#), ("xarrow", #"A \xrightarrow{f} B"#), ("brace", #"\overbrace{a+b+c}^{n}"#),
+        ("sqrt3", #"\sqrt[3]{x+1}"#), ("color", #"\color{#800000}{x}+y"#), ("text", #"\text{if } x>0 \text{ 中文}"#),
+    ]
+
+    /// SVG path data as `MathDrawing.PathBuilder` writes it, back into a `CGPath`.
+    private func cgPath(_ d: String) -> CGPath {
+        let path = CGMutablePath()
+        var command: Character = "M"
+        var numbers: [CGFloat] = []
+        func flush() {
+            switch command {
+            case "M" where numbers.count == 2: path.move(to: CGPoint(x: numbers[0], y: numbers[1]))
+            case "L" where numbers.count == 2: path.addLine(to: CGPoint(x: numbers[0], y: numbers[1]))
+            case "Q" where numbers.count == 4:
+                path.addQuadCurve(to: CGPoint(x: numbers[2], y: numbers[3]), control: CGPoint(x: numbers[0], y: numbers[1]))
+            case "C" where numbers.count == 6:
+                path.addCurve(to: CGPoint(x: numbers[4], y: numbers[5]), control1: CGPoint(x: numbers[0], y: numbers[1]),
+                              control2: CGPoint(x: numbers[2], y: numbers[3]))
+            case "Z": path.closeSubpath()
+            default: break
+            }
+            numbers = []
+        }
+        for token in d.split(separator: " ") {
+            var t = Substring(token)
+            if let c = t.first, c.isLetter {
+                flush()
+                command = c
+                t = t.dropFirst()
+            }
+            if let n = Double(t) { numbers.append(CGFloat(n)) }
+        }
+        flush()
+        return path
+    }
+
+    /// Ink of `draw` and of the export's paths filled back through CoreGraphics, at 8 px per point, and the pixels they disagree on.
+    private func compare(_ source: String, display: Bool) throws -> (draw: Int, outline: Int, differ: Int, drawing: MathDrawing) {
+        let size = CGFloat(MathDrawing.unitsPerEm), k: CGFloat = 8, pad: CGFloat = 12
+        let drawn = MathRenderer.typeset(source, display: display, size: size)
+        let outlined = MathRenderer.typeset(source, display: display, size: size)
+        let drawing = try XCTUnwrap(outlined.drawing(), source)
+        let w = Int(ceil(drawn.width * k + 2 * pad)), h = Int(ceil(drawn.height * k + 2 * pad))
+        let baseline = CGPoint(x: pad, y: pad + drawn.ascent * k)
+        // 8 px per point. Antialiasing and font smoothing off on both sides (smoothing emboldens drawn text), as in the planning probe.
+        func plain(_ ctx: CGContext) {
+            ctx.setShouldAntialias(false); ctx.setShouldSmoothFonts(false); ctx.setAllowsFontSmoothing(false)
+            ctx.setShouldSubpixelQuantizeFonts(false); ctx.setAllowsFontSubpixelQuantization(false)
+        }
+        let a = try rasterise(width: w, height: h) { ctx in plain(ctx); drawn.draw(in: ctx, baseline: baseline, scale: k, color: .black) }
+        let b = try rasterise(width: w, height: h) { ctx in
+            plain(ctx)
+            ctx.translateBy(x: baseline.x, y: baseline.y)
+            ctx.scaleBy(x: k, y: -k)
+            ctx.setFillColor(gray: 0, alpha: 1)
+            for p in drawing.paths {
+                ctx.addPath(cgPath(p.d))
+                ctx.fillPath()
+            }
+        }
+        // A pixel disagrees when the other side has no ink within one pixel of it: edges land a pixel apart where `draw` rounds a
+        // glyph's origin, which says nothing about the geometry; a missing rule (at least 5 px thick here) or a piece drawn beyond
+        // its clip does.
+        func near(_ m: [Bool], _ x: Int, _ y: Int) -> Bool {
+            for yy in max(0, y - 1)...min(h - 1, y + 1) { for xx in max(0, x - 1)...min(w - 1, x + 1) where m[yy * w + xx] { return true } }
+            return false
+        }
+        var differ = 0
+        for y in 0..<h { for x in 0..<w {
+            let i = y * w + x
+            if a[i] && !near(b, x, y) || b[i] && !near(a, x, y) { differ += 1 }
+        } }
+        return (a.filter { $0 }.count, b.filter { $0 }.count, differ, drawing)
+    }
+
+    /// M16: the export's outline, filled back, inks what `draw` inks (within 10 % of its ink, pixel for pixel) for every sample in both
+    /// styles, the clipped pieces of `\xrightarrow` included.
+    func testTheExportOutlineMatchesWhatDrawInks() throws {
+        for (name, source) in Self.exportSamples {
+            for display in [false, true] {
+                let r = try compare(source, display: display)
+                let share = Double(r.differ) / Double(max(r.draw, 1))
+                print(String(format: "OUTLINE: %@ %@ draw=%d outline=%d differ=%.3f", name, display ? "display" : "text", r.draw, r.outline, share))
+                XCTAssertGreaterThan(r.draw, 200, "\(name) drew nothing")
+                XCTAssertLessThanOrEqual(share, 0.10, "\(name) \(display ? "display" : "text"): \(r)")
+                for path in r.drawing.paths {
+                    XCTAssertNotNil(path.d.range(of: #"^[MLQCZ0-9 .\-]+$"#, options: .regularExpression), "\(name): \(path)")
+                }
+            }
+        }
+    }
+
+    func testAColouredPieceKeepsItsColourAndTheRestIsTheTextColour() throws {
+        let drawing = try XCTUnwrap(MathRenderer.typeset(#"\color{#ff0000}{x}+y"#, display: false, size: 20).drawing())
+        let fills = drawing.paths.map(\.fill)
+        XCTAssertTrue(fills.contains("#ff0000"), "\(fills)")
+        XCTAssertTrue(fills.contains(nil), "\(fills)")
+        let plain = try XCTUnwrap(MathRenderer.typeset(#"\frac{1}{2}"#, display: true, size: 20).drawing())
+        XCTAssertEqual(plain.paths.compactMap(\.fill), [], "the text colour is the page's currentColor")
+    }
+
+    func testExportOutcomesAreBoundedDeterministicAndInOrder() {
+        let slots = (0..<40).map { MathSlot(source: "x_{\($0)}^2", display: $0 % 2 == 0, block: false, typed: "$x$") }
+            + [MathSlot(source: #"\frac{1}{"#, display: false, block: false, typed: "$x$")]
+        let a = MathRenderer.exportOutcomes(slots), b = MathRenderer.exportOutcomes(slots)
+        XCTAssertEqual(a, b, "the same numbers every time, whatever the threads did")
+        XCTAssertEqual(a.count, slots.count)
+        XCTAssertEqual(a.last, .failed)
+        for (i, outcome) in a.dropLast().enumerated() {
+            guard case .typeset(let d) = outcome else { XCTFail("slot \(i) not typeset"); continue }
+            let alone = MathRenderer.typeset(slots[i].source, display: slots[i].display, size: 20)
+            XCTAssertEqual(d.width, Double(alone.width), accuracy: 1e-9, "slot \(i) is its own formula")
+        }
+        // D8: past 500,000 source units in total, every later formula is shown as typed.
+        let big = String(repeating: "x+", count: 2_000) + "x"                       // 4,001 units, under the per-formula limit
+        let many = (0..<126).map { _ in MathSlot(source: big, display: false, block: false, typed: "$x$") }
+        let bounded = MathRenderer.exportOutcomes(many)
+        let typeset = bounded.filter { if case .typeset = $0 { return true } else { return false } }.count
+        XCTAssertEqual(typeset, MathRenderer.exportBudget / big.utf16.count)
+        XCTAssertEqual(bounded.suffix(from: typeset).allSatisfy { $0 == .failed }, true)
+    }
+}

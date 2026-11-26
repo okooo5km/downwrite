@@ -42,6 +42,8 @@ final class DocumentOutputController: ObservableObject {
     var renderDiagram: @MainActor (String) async -> Result<String, MermaidError> = { await MermaidService.shared.render($0, dark: false) }
     /// A diagram that takes longer than this is given up on, and the rest of the export does not try again (R15).
     var diagramTimeout: TimeInterval = 20
+    /// Typesets the formulas (`Prepared.math`) into numbers for `assemble`; run once per output, off the main thread (D9).
+    var typesetMath: @Sendable ([MathSlot]) -> [MathOutcome] = { MathRenderer.exportOutcomes($0) }
     var remoteImageTimeout: TimeInterval = 8
     var makeRenderer: @MainActor () -> PrintRenderer = { PrintRenderer() }
     /// Asks where to save (R24); nil if the person cancelled.
@@ -182,7 +184,7 @@ final class DocumentOutputController: ObservableObject {
 
     // MARK: Preparing
 
-    /// Phases one to four: render, read images, render diagrams, assemble. Nil if the window closed on the way (nothing more is done).
+    /// Phases one to four: render, read images, render diagrams (then typeset the formulas), assemble. Nil if the window closed on the way (nothing more is done).
     private func prepare(_ taken: Snapshot, target: DocumentHTML.Target) async -> Output? {
         let options = DocumentHTML.Options(target: target, documentName: taken.displayName)
         let text = taken.text
@@ -201,7 +203,13 @@ final class DocumentOutputController: ObservableObject {
         let outcomes = await renderDiagrams(prepared.diagrams)
         guard !windowClosed else { return nil }
 
-        let assembled = await Task.detached(priority: .userInitiated) { DocumentHTML.assemble(prepared, images: images, diagrams: outcomes) }.value
+        let slots = prepared.math, typeset = typesetMath
+        let math = slots.isEmpty ? [] : await Task.detached(priority: .userInitiated) { typeset(slots) }.value
+        guard !windowClosed else { return nil }
+
+        let assembled = await Task.detached(priority: .userInitiated) {
+            DocumentHTML.assemble(prepared, images: images, diagrams: outcomes, math: math)
+        }.value
         return windowClosed ? nil : Output(html: assembled.html, omissions: assembled.omissions)
     }
 

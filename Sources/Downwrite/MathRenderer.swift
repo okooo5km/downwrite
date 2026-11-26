@@ -285,3 +285,137 @@ final class MathCache {
         widths.removeAll()
     }
 }
+
+// MARK: - Export (plan D4, D8, D9)
+
+extension MathRenderer {
+    /// The most source units the export typesets in one document (D8). Counted in document order; every formula past the bound is
+    /// shown as typed, so the output still depends on the text alone.
+    static let exportBudget = 500_000
+
+    /// Typesets every slot of an export (`DocumentHTML.Prepared.math`) into numbers for `DocumentHTML.assemble`. Bounded work, safe on
+    /// any thread, and deterministic: the formulas are typeset on several threads at once, each on its own layout, and the results
+    /// do not depend on the order.
+    static func exportOutcomes(_ slots: [MathSlot]) -> [MathOutcome] {
+        var spent = 0
+        let within = slots.map { slot -> Bool in
+            spent += slot.source.utf16.count
+            return spent <= exportBudget
+        }
+        var results = [MathOutcome](repeating: .failed, count: slots.count)
+        results.withUnsafeMutableBufferPointer { out in
+            nonisolated(unsafe) let buffer = out          // (each iteration writes its own slot)
+            DispatchQueue.concurrentPerform(iterations: slots.count) { i in
+                guard within[i] else { return }
+                let layout = typeset(slots[i].source, display: slots[i].display, size: CGFloat(MathDrawing.unitsPerEm))
+                buffer[i] = layout.drawing().map { .typeset($0) } ?? .failed
+            }
+        }
+        return results
+    }
+}
+
+extension MathLayout {
+    /// The colour the export draws "in the text colour" with: anything else a piece is drawn in is a `\color` of the source's own.
+    private static let exportInk = NSColor(srgbRed: 0.0123, green: 0.0456, blue: 0.0789, alpha: 1)
+
+    /// The formula as outlines and rules for the export (`DocumentHTML.assemble` writes the SVG), in this layout's points (the export
+    /// typesets at `MathDrawing.unitsPerEm`), y up from the baseline. Glyphs are outlined through the vendored walker (patch P3), and
+    /// a clipped piece (the parts of a stretched arrow) is cut to its clip with `CGPath.intersection`, so the page needs no clip path.
+    /// Nil for a failure. Call it on the thread that owns the layout: it sets the display's colour.
+    func drawing() -> MathDrawing? {
+        guard let display else { return nil }
+        if !(display.textColor?.isEqual(Self.exportInk) ?? false) { display.textColor = Self.exportInk }
+        let sink = OutlineCollector(ink: Self.exportInk)
+        display.outline(into: sink)
+        return MathDrawing(width: Double(width), ascent: Double(ascent), descent: Double(descent), paths: sink.paths)
+    }
+}
+
+/// Collects what the outline walker reports as `MathDrawing` paths: one per glyph, rule or frame.
+private final class OutlineCollector: MTOutlineSink {
+    private(set) var paths: [MathDrawing.Path] = []
+    private var clips: [CGPath] = []
+    private let ink: NSColor
+
+    init(ink: NSColor) { self.ink = ink }
+
+    func glyphs(_ glyphs: [CGGlyph], positions: [CGPoint], font: CTFont, transform: CGAffineTransform, color: MTColor?) {
+        for (glyph, position) in zip(glyphs, positions) {
+            guard let outline = CTFontCreatePathForGlyph(font, glyph, nil) else { continue }      // (a space, a bitmap glyph)
+            var t = CGAffineTransform(translationX: position.x, y: position.y).concatenating(transform)
+            guard let placed = outline.copy(using: &t) else { continue }
+            add(placed, color)
+        }
+    }
+
+    func line(from a: CGPoint, to b: CGPoint, thickness: CGFloat, transform: CGAffineTransform, color: MTColor?) {
+        let dx = b.x - a.x, dy = b.y - a.y, length = (dx * dx + dy * dy).squareRoot()
+        guard length > 0, thickness > 0 else { return }
+        // A butt-capped stroke is the rectangle around the segment.
+        let nx = -dy / length * thickness / 2, ny = dx / length * thickness / 2
+        let path = CGMutablePath()
+        path.addLines(between: [CGPoint(x: a.x + nx, y: a.y + ny), CGPoint(x: b.x + nx, y: b.y + ny),
+                                CGPoint(x: b.x - nx, y: b.y - ny), CGPoint(x: a.x - nx, y: a.y - ny)], transform: transform)
+        path.closeSubpath()
+        add(path, color)
+    }
+
+    func frame(_ rect: CGRect, thickness: CGFloat, transform: CGAffineTransform, color: MTColor?) {
+        guard thickness > 0 else { return }
+        let outer = rect.insetBy(dx: -thickness / 2, dy: -thickness / 2), inner = rect.insetBy(dx: thickness / 2, dy: thickness / 2)
+        let path = CGMutablePath()
+        // The outer edge one way round and the inner the other, so the non-zero rule leaves the inside empty.
+        path.addLines(between: [CGPoint(x: outer.minX, y: outer.minY), CGPoint(x: outer.maxX, y: outer.minY),
+                                CGPoint(x: outer.maxX, y: outer.maxY), CGPoint(x: outer.minX, y: outer.maxY)], transform: transform)
+        path.closeSubpath()
+        if inner.width > 0, inner.height > 0 {
+            path.addLines(between: [CGPoint(x: inner.minX, y: inner.minY), CGPoint(x: inner.minX, y: inner.maxY),
+                                    CGPoint(x: inner.maxX, y: inner.maxY), CGPoint(x: inner.maxX, y: inner.minY)], transform: transform)
+            path.closeSubpath()
+        }
+        add(path, color)
+    }
+
+    func pushClip(_ rect: CGRect, transform: CGAffineTransform) {
+        var t = transform
+        let clip = CGPath(rect: rect, transform: &t)
+        clips.append(clips.last.map { $0.intersection(clip) } ?? clip)
+    }
+
+    func popClip() { _ = clips.popLast() }
+
+    func unknown(_ name: String) {}
+
+    private func add(_ path: CGPath, _ color: MTColor?) {
+        let shape = clips.last.map { path.intersection($0) } ?? path
+        var d = MathDrawing.PathBuilder()
+        shape.applyWithBlock { element in
+            let p = element.pointee.points
+            switch element.pointee.type {
+            case .moveToPoint: d.move(Double(p[0].x), Double(p[0].y))
+            case .addLineToPoint: d.line(Double(p[0].x), Double(p[0].y))
+            case .addQuadCurveToPoint: d.quad(Double(p[0].x), Double(p[0].y), Double(p[1].x), Double(p[1].y))
+            case .addCurveToPoint:
+                d.curve(Double(p[0].x), Double(p[0].y), Double(p[1].x), Double(p[1].y), Double(p[2].x), Double(p[2].y))
+            case .closeSubpath: d.close()
+            @unknown default: break
+            }
+        }
+        guard !d.isEmpty else { return }
+        paths.append(MathDrawing.Path(d: d.d, fill: fill(color)))
+    }
+
+    /// Nil for the text colour (the page's `currentColor`), else the piece's own colour as `#rrggbb`.
+    private func fill(_ color: MTColor?) -> String? {
+        guard let c = color?.usingColorSpace(.sRGB) else { return nil }
+        let i = ink.usingColorSpace(.sRGB)!
+        if abs(c.redComponent - i.redComponent) < 0.002, abs(c.greenComponent - i.greenComponent) < 0.002,
+           abs(c.blueComponent - i.blueComponent) < 0.002 { return nil }
+        func hex(_ v: CGFloat) -> String {
+            let n = Int((min(max(v, 0), 1) * 255).rounded())
+            return (n < 16 ? "0" : "") + String(n, radix: 16)
+        }
+        return "#" + hex(c.redComponent) + hex(c.greenComponent) + hex(c.blueComponent)
+    }
+}
