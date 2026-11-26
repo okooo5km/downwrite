@@ -70,7 +70,7 @@ Docs: `CLAUDE.md` architecture paragraph for footnotes; `docs/changes/2026-10-10
 
 - [x] 1. `Footnotes.swift` candidate scan, masking, `protectCandidates` (moved code, existing tests green).
 - [x] 2. `definitions(in:…)` and `number(…)` with their unit tests, from hand-built block lists.
-- [x] 3. Analyzer: masking, block list, walk skip, sub-builders, references, markers; `AnalyzerTests` and `FootnotesTests` green; `scripts/linux-test.sh` (or the per-test Docker loop) green.
+- [x] 3. Analyzer: masking, block list, walk skip, sub-builders, references, markers; `AnalyzerTests` and `FootnotesTests` green; ~~`scripts/linux-test.sh` (or the per-test Docker loop) green~~ (Boss 2026-11-26 决定：仅 macOS; Core verified with `swift test --filter DownwriteCoreTests` on macOS).
 - [x] 4. Export: `HeadingAnchor.reserved`, definition removal, renderer references and notes, `PrintStyle`; `DocumentHTMLTests` replaced and green.
 - [x] 5. App styling and drawing (`FootnoteMark`, layout manager), `FootnoteEditorTests` attribute and drawing cases.
 - [x] 6. App interaction: ⌘-click, menu, accessibility, popover; remaining app tests.
@@ -137,3 +137,7 @@ Recorded in the app review round.
 - **No footnote target behind a grid, a collapsed source or a fold**, and the hit box is the line's used rect (not the paragraph spacing a card reserves) and needs a real font for revealed syntax.
 - **Hover bookkeeping.** A move off every reference while the popover is open and nothing is pending checks the grace again; closing forgets the hovered reference even when only a timer was pending. `footnotePointerLocation` is a seam for where the pointer is (tests put it inside or outside the popover).
 
+Recorded in the closing round (performance and nits).
+
+- **One parse when blanking changes nothing else.** The plan parsed the text a second time with the definitions' lines blank whenever a definition exists. Measured on a 10,000-line document with about 1,200 references and 600 notes, that second parse put analysis at 1.5× a footnote-free document of the same size (361 ms against 241 ms, debug). Now `blocksOutsideDefinitions` walks the first parse without the definitions' blocks when that provably gives the same blocks. The conditions are: every block lies wholly inside or outside the definitions; each definition has a blank line or the document's edge on both sides; and the block before each run of definitions is a paragraph, heading, quote, rule, table or fenced code. Any other document parses twice as before. The result is 249 ms against 222 ms. `FootnotesTests.testOneParseGivesWhatTheSecondParseGives` compares the two paths on 600 random documents, and its ratio bound (0.76 measured, < 0.85) fails at 1.00 with the fast path off. The equivalence check fails when the "block before" rule is dropped.
+- **Print table weights (review C11).** A reference in a cell weighs its drawn number (`Footnotes.drawnLength`), not the sentinel. `DocumentHTMLTests.testAReferenceInACellWeighsWhatIsDrawn`.
