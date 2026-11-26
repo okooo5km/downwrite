@@ -53,13 +53,19 @@ final class AnalyzerTests: XCTestCase {
         let a = MarkdownAnalyzer.analyze(s)
         XCTAssertTrue(a.spans.contains { $0.flags.contains(.highlight) && ns(s, $0.range) == "==marked==" })
         XCTAssertEqual(markerTexts(s, a).filter { $0 == "==" }.count, 2)
-        XCTAssertTrue(a.spans.contains { $0.flags.contains(.footnote) && ns(s, $0.range) == "[^1]" })
-        XCTAssertTrue(a.spans.contains { $0.flags.contains(.footnote) && ns(s, $0.range) == "[^1]:" })
+        // A resolved reference is a marker that hides unless the selection touches it; the definition's token one revealed by its line.
+        XCTAssertTrue(a.markers.contains { $0.flags.contains(.footnote) && ns(s, $0.range) == "[^1]" && $0.reveal == $0.range })
+        XCTAssertTrue(a.markers.contains { $0.flags.contains(.footnote) && ns(s, $0.range) == "[^1]:" && ns(s, $0.reveal) == "[^1]: A note." })
+        XCTAssertFalse(a.spans.contains { $0.flags.contains(.footnote) })
+        XCTAssertEqual(a.spans.filter { $0.flags.contains(.math) }.map { ns(s, $0.range) }, ["$x^2$"])
+        // Without a definition `[^1]` is plain text: no colour, no marker (footnotes spec R11).
+        let plain = MarkdownAnalyzer.analyze("This text[^1] and $x^2$ here.\n")
+        XCTAssertFalse(plain.spans.contains { $0.flags.contains(.footnote) })
+        XCTAssertFalse(plain.markers.contains { $0.flags.contains(.footnote) })
         // R1 (R30 rewrite): `$5` is a price, `$x^2$` a formula, and the record is the formula's.
         XCTAssertEqual(a.math.map(\.source), ["x^2"])
         XCTAssertEqual(a.math.first?.kind, .inline)
         XCTAssertEqual(a.math.first.map { ns(s, $0.range) }, "$x^2$")
-        XCTAssertEqual(a.spans.filter { $0.flags.contains(.math) }.map { ns(s, $0.range) }, ["$x^2$"])
     }
 
     func testLinkMarkersAndDestination() {

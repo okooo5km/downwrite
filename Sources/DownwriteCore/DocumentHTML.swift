@@ -42,76 +42,34 @@ public enum DocumentHTML {
 
     /// Markdown to a sanitised body with one slot per diagram. Pure, and safe to run off the main thread.
     public static func prepare(_ text: String, options: Options) -> Prepared {
-        // The editor's own headings, so that an `id` is the very slug the editor resolves a `#fragment` with (R12).
+        // The editor's own headings, so that an `id` is the very slug the editor resolves a `#fragment` with (R12). Footnote ids are
+        // reserved: a heading whose slug would be one takes a suffix instead (footnotes spec R15).
         let analysis = MarkdownAnalyzer.analyze(text)
-        let ids = HeadingAnchor.unique(analysis.headings.map { HeadingAnchor.slug($0.title) })
+        let footnotes = analysis.footnotes
+        let ids = HeadingAnchor.unique(analysis.headings.map { HeadingAnchor.slug($0.title) }, reserved: footnotes.reservedIDs)
 
-        // Each formula the analyzer found becomes a slot before anything else reads the text (the front-matter cut, then the
-        // footnote protection, which never sees a formula's content). Every formula lies after the front matter, so one cut fits both.
-        let source = SourceText(text)
-        let cut = FrontMatter.endLine(in: source).map { source.lineEnds[$0] } ?? 0
-        let slotted = MathExport.slotted(text, math: analysis.math.filter { $0.range.location >= cut })
-        var markdown = slotted.text
-        if cut > 0 { markdown = String(decoding: Array(markdown.utf16)[cut...], as: UTF16.self) }
-        markdown = protectFootnoteDefinitions(markdown)
+        // The analyzer's footnotes and formulas, applied to the text in one pass: front matter cut, definitions blank, other `[^x]:` lines
+        // protected from cmark's link reference rule, references replaced by sentinels the renderer turns into links (see
+        // `Footnotes.exportText`), and each formula outside a note replaced by its slot. A formula in a numbered note is a slot in that
+        // note's Markdown. Slotting the formulas in the same rewrite keeps their U+E003/U+E004 (the document's own become U+FFFD), and
+        // the analyzer never takes a formula's content for a reference or a definition, so neither does the export.
+        let math = MathExport.exported(text, math: analysis.math, table: footnotes)
+        let markdown = Footnotes.exportText(text, table: footnotes, replacements: math.body)
 
         // Smart punctuation off: the text is shown as typed (the editor's own parse turns it on because only ranges are used there).
         // Through `TableTails`, as the editor's analysis is: a table ends at its last row, and the renderer reads the text that was parsed.
         let parsed = TableTails.parse(markdown, options: [.disableSmartOpts])
-        let renderer = DocumentRenderer(headingIDs: ids, source: SourceText(parsed.text), math: slotted.slots)
+        let renderer = DocumentRenderer(headingIDs: ids, source: SourceText(parsed.text), ledger: FootnoteLedger(footnotes), math: math.slots)
         renderer.render(parsed.document)
+        renderer.renderNotes(footnotes) { Footnotes.exportMarkdown(of: $0, table: footnotes, replacements: math.notes[$0.number] ?? []) }
 
         let scanned = HTMLSanitizer.scan(renderer.html, openDetails: options.target == .print, allowImageSource: LinkPolicy.isCandidateImageSource)
         let body = scanned.html.replacingOccurrences(of: DocumentRenderer.boundary, with: "")
 
         var title = analysis.headings.first?.plainTitle ?? ""
         if title.isEmpty { title = OutputNaming.baseName(of: options.documentName) }
-        return Prepared(title: title, imageSources: scanned.imageSources, diagrams: renderer.diagrams, math: slotted.slots, body: body,
+        return Prepared(title: title, imageSources: scanned.imageSources, diagrams: renderer.diagrams, math: math.slots, body: body,
                         target: options.target)
-    }
-
-    /// `[^1]: https://example.com` and `[^1]: Note.` are valid link reference definitions to cmark, which would swallow them (and turn
-    /// every `[^1]` into a link). Footnotes are shown as typed (R11), so a definition at the start of a line outside a code fence gets a
-    /// backslash before its `[`.
-    static func protectFootnoteDefinitions(_ text: String) -> String {
-        guard text.contains("[^") else { return text }
-        var fence: (character: Character, length: Int)?
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        var out: [String] = []
-        out.reserveCapacity(lines.count + 4)
-        func isUnderline(_ line: String) -> Bool {
-            let stripped = line.drop(while: { $0 == " " })
-            guard line.count - stripped.count <= 3, let c = stripped.first, c == "=" || c == "-" else { return false }
-            return stripped.allSatisfy { $0 == c || $0 == " " || $0 == "\t" || $0 == "\r" }
-        }
-        for i in lines.indices {
-            var line = lines[i]
-            let stripped = line.drop(while: { $0 == " " })
-            let indent = line.count - stripped.count
-            if indent <= 3, let c = stripped.first, c == "`" || c == "~" {
-                let run = stripped.prefix(while: { $0 == c }).count
-                if run >= 3 {
-                    if let f = fence {
-                        if f.character == c, run >= f.length, stripped.dropFirst(run).allSatisfy({ $0 == " " || $0 == "\t" || $0 == "\r" }) { fence = nil }
-                    } else {
-                        fence = (c, run)
-                    }
-                    out.append(line)
-                    continue
-                }
-            }
-            var protected = false
-            if fence == nil, indent <= 3, stripped.hasPrefix("[^"), let close = stripped.firstIndex(of: "]"),
-               stripped[stripped.index(after: close)...].hasPrefix(":"), !stripped[stripped.index(stripped.startIndex, offsetBy: 2)..<close].contains(where: { $0.isWhitespace }) {
-                line = String(line.prefix(indent)) + "\\" + stripped
-                protected = true
-            }
-            out.append(line)
-            // cmark used to take the definition line away, leaving a `---` or `===` under it a rule or a paragraph; as text it would become the
-            // underline of a heading, so a blank line keeps it what the editor shows.
-            if protected, i + 1 < lines.count, isUnderline(lines[i + 1]) { out.append("") }
-        }
-        return out.joined(separator: "\n")
     }
 }
 

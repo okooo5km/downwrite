@@ -22,6 +22,8 @@ struct EditorView: NSViewRepresentable {
     var fileURL: URL?
     /// Feeds the table-of-contents sidebar.
     var toc: TOCModel?
+    /// Whether the footnote commands of the Edit menu have something to act on; nil when no menu is attached.
+    var footnoteMenu: FootnoteMenuState?
     /// Shows the raw Markdown like a plain text editor (nothing hidden, no tables, diagrams or checkboxes drawn).
     var sourceMode = false
 
@@ -30,6 +32,7 @@ struct EditorView: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let (scroll, textView) = EditorTextView.make()
         context.coordinator.toc = toc
+        context.coordinator.footnoteMenu = footnoteMenu
         context.coordinator.attach(scroll: scroll, textView: textView, settings: settings, initialText: text, sourceMode: sourceMode)
         context.coordinator.fileURL = fileURL
         return scroll
@@ -39,6 +42,7 @@ struct EditorView: NSViewRepresentable {
         context.coordinator.text = $text
         context.coordinator.fileURL = fileURL
         context.coordinator.toc = toc
+        context.coordinator.footnoteMenu = footnoteMenu
         context.coordinator.update(text: text, settings: settings, sourceMode: sourceMode)
     }
 }
@@ -133,6 +137,24 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     var onAnnouncement: ((String) -> Void)?
     /// The callout the selection touches (an index into `analysis.callouts`), so entering one can be announced (see `EditorCallouts.swift`).
     var activeCallout: Int?
+    /// Footnotes (`EditorFootnotes.swift`): the Edit menu's state, the hover popover and its seams. Tests set the delay and the grace
+    /// to 0 (the popover shows and closes at once) and listen to `onFootnotePopover` (the text shown, nil when it closes).
+    var footnoteMenu: FootnoteMenuState? { didSet { if footnoteMenu !== oldValue { scheduleFootnoteMenuPublish() } } }
+    var footnoteMenuPublishScheduled = false
+    var footnotePopoverDelay: TimeInterval = 0.5
+    var footnotePopoverGrace: TimeInterval = 0.3
+    var onFootnotePopover: ((String?) -> Void)?
+    var footnoteHoverTimer: Timer?
+    var hoveredFootnote: Int?
+    var footnotePopover: NSPopover?
+    var footnotePopoverReference: Int?
+    /// While the popover shows: the window losing key status, the clip view scrolling (any scroll, programmatic ones too) and any key
+    /// press in the app close it.
+    var footnoteResignObserver: NSObjectProtocol?
+    var footnoteScrollObserver: NSObjectProtocol?
+    var footnoteKeyMonitor: Any?
+    /// Where the pointer is, in screen coordinates (a seam: tests put it inside or outside the popover).
+    var footnotePointerLocation: () -> NSPoint = { NSEvent.mouseLocation }
     /// True while a caret-movement command runs: the selection it leaves may sit in hidden text, which `snapCaretOverFolds`
     /// then steps over, instead of the fold being opened.
     var isMovingCaret = false
@@ -159,6 +181,10 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
 
     deinit {
         if let observer = imageCloseObserver { NotificationCenter.default.removeObserver(observer) }
+        footnoteHoverTimer?.invalidate()
+        for observer in [footnoteResignObserver, footnoteScrollObserver].compactMap({ $0 }) { NotificationCenter.default.removeObserver(observer) }
+        if let monitor = footnoteKeyMonitor { NSEvent.removeMonitor(monitor) }
+        if let popover = footnotePopover, Thread.isMainThread { MainActor.assumeIsolated { popover.close() } }
     }
 
     // MARK: Setup
@@ -335,6 +361,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         guard let tv = textView else { return }
         let text = tv.string
         let previous = analysis
+        closeFootnotePopover()                    // (its reference belongs to the old text)
         analysis = MarkdownAnalyzer.analyze(text)
         carryFolds(from: previous, previousText: analyzedText, to: text)
         analyzedText = text
@@ -363,6 +390,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         restyleAll()
         syncCodeBlocks()                          // (after the restyle: the copy controls sit on the cards it lays out)
         syncActiveCallout()                       // (silently: an edit, undo or reload is not a move into a callout)
+        scheduleFootnoteMenuPublish()
     }
 
     func combinedHeights() -> [Int: CGFloat] {
@@ -531,6 +559,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
               analysis.length == storage.length, !tv.hasMarkedText() else { return }
         let sel = tv.selectedRange()
         scheduleTOCPublish()
+        scheduleFootnoteMenuPublish()
         if sourceMode { return }                  // plain text: moving the caret changes nothing that is drawn
         let controlsBefore = (tv.layoutManager as? DWLayoutManager).map { copyControlFrames(in: $0) } ?? []
         // R15: Find, the sidebar, `#links`, undo… that put the start of the selection into hidden text open the folds hiding it.

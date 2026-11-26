@@ -60,6 +60,16 @@ public enum PrintStyle {
             ".done>.t{color:\(p.secondaryText.css);text-decoration:line-through}",
         ]
 
+        // Footnotes (footnotes spec R16): a reference is small and raised without making its line taller, the notes come after a thin rule
+        // in a smaller font, and the links between them are not underlined. On paper they are endnotes: WebKit has no footnote area.
+        rules += [
+            "sup.footnote-ref{font-size:.75em;line-height:0;position:relative;top:-.5em;vertical-align:baseline}",
+            "sup.footnote-ref a,a.footnote-backref{text-decoration:none}",
+            "section.footnotes{margin-top:2em;border-top:1px solid \(p.rule.css);padding-top:.8em;font-size:.85em}",
+            "section.footnotes ol{padding-left:1.6em}section.footnotes li>:last-child{margin-bottom:.3em}",
+            "a.footnote-backref sup{font-size:.75em;line-height:0}",
+        ]
+
         // A callout is a quote whose bar and first line (the type name, then the title) take the kind's colour from the same function the
         // editor uses, on the fixed light palette. No icon: the name carries the type.
         for kind in CalloutKind.allCases {

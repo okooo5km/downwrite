@@ -14,10 +14,11 @@ public enum HeadingAnchor {
     /// The `id` for each heading, from the headings' slugs in document order. The first heading with a slug keeps it (the editor resolves
     /// a fragment to the first match); a later heading that would repeat an id takes `-1`, `-2` … after it. A suffix never lands on a slug
     /// that some heading in the document has by its own title, so a heading called "Foo 1" keeps `foo-1` and `#foo-1` goes where the editor
-    /// sends it, whatever order the headings come in. A heading with an empty slug has no id and takes no part.
-    public static func unique(_ slugs: [String]) -> [String?] {
+    /// sends it, whatever order the headings come in. A heading with an empty slug has no id and takes no part. An id in `reserved` (the
+    /// export's footnote ids) is never given: a heading whose slug is one takes the next free suffix.
+    public static func unique(_ slugs: [String], reserved: Set<String> = []) -> [String?] {
         let natural = Set(slugs.filter { !$0.isEmpty })
-        var used = Set<String>()
+        var used = reserved
         var nextSuffix: [String: Int] = [:]
         return slugs.map { slug in
             guard !slug.isEmpty else { return nil }

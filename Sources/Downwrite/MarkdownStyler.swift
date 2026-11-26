@@ -88,6 +88,8 @@ final class MarkdownStyler {
     let mathCache = MathCache()
     /// `Palette.calloutColor` as an `NSColor`, per kind: asked for on every callout line, and it only changes with the palette.
     private var calloutColors: [CalloutKind: NSColor] = [:]
+    /// The footnote facts the per-line styling looks up, built once per entry point from the analysis being applied.
+    private var footnoteLines = FootnoteLines()
 
     /// Line height of the lines a fold hides. Only the line height decides how much room a collapsed line leaves (the font
     /// size makes no difference), and the 0.1 pt used for collapsed sources leaves 0.1 pt per line — 100 pt for a
@@ -114,6 +116,7 @@ final class MarkdownStyler {
     /// The styling itself, onto `storage` as given (internal so `StylerTests` can time it without the copy and the diff).
     func styleAll(into storage: NSTextStorage, analysis: MarkdownAnalysis, selection: NSRange, preview: PreviewState) {
         let all = NSRange(location: 0, length: storage.length)
+        footnoteLines = FootnoteLines(analysis.footnotes)
         storage.beginEditing()
         // Reset to the base look first so characters outside any line (e.g. a trailing empty line) are sane.
         storage.setAttributes(baseAttributes(), range: all)
@@ -140,6 +143,7 @@ final class MarkdownStyler {
     func style(lines: Set<Int>, storage: NSTextStorage, analysis: MarkdownAnalysis, selection: NSRange, preview: PreviewState) {
         guard !lines.isEmpty, storage.length > 0 else { return }
         let sorted = lines.sorted().filter { $0 < analysis.lines.count }
+        footnoteLines = FootnoteLines(analysis.footnotes)
         var shared: [StyleRun]?
         let visible = sorted.filter { !preview.folded.contains($0) }
         if visible.count > 8, let first = visible.first, let last = visible.last {
@@ -345,9 +349,40 @@ final class MarkdownStyler {
         }
 
         applyInlineMath(line: index, analysis: analysis, runs: runs, storage: storage, look: look, font: font, preview: preview)
+        applyFootnoteMarks(onLine: index, analysis: analysis, runs: runs, storage: storage, look: look, font: font)
 
         if let header = preview.foldHeaders[index] {
             applyFoldMarks(header, line: line, index: index, runs: runs, storage: storage, task: task)
+        }
+    }
+
+    /// Footnotes (spec R7, R8): a hidden reference's first character carries its number (small, raised, in the link colour) and a
+    /// numbered note's hidden label token carries `N.` (in the footnote colour); either keeps the line's font (`keepLineMetrics`), so the
+    /// line is as tall hidden as revealed, and a kern that reserves the number's room. A revealed one is literal text (`runAttributes`).
+    private func applyFootnoteMarks(onLine index: Int, analysis: MarkdownAnalysis, runs: ArraySlice<StyleRun>, storage: NSTextStorage,
+                                    look: LineLook, font: NSFont) {
+        let table = analysis.footnotes
+        guard !table.references.isEmpty else { return }       // (a numbered note always has a reference)
+        let r = analysis.lines[index].range
+        func hidden(_ at: Int) -> Bool {
+            runs.first { NSLocationInRange(at, $0.range) }.map { $0.flags.contains(.footnote) && $0.flags.contains(.hidden) } ?? false
+        }
+        for i in table.referenceIndices(in: r) {
+            let ref = table.references[i]
+            guard NSMaxRange(ref.range) <= storage.length, hidden(ref.range.location) else { continue }
+            let mark = FootnoteMark(text: "\(ref.number)", color: palette.link.nsColor,
+                                    font: typography.font(size: look.size * 0.7, bold: look.bold, mono: look.mono),
+                                    raise: look.size * 0.33, gap: look.size * 0.08)
+            storage.addAttribute(.dwFootnote, value: mark, range: NSRange(location: ref.range.location, length: 1))
+            keepLineMetrics(storage, at: ref.range.location, font: font, advance: mark.advance)
+        }
+        if let n = footnoteLines.noteOnFirstLine[index], table.notes.indices.contains(n) {
+            let token = table.notes[n].tokenRange
+            guard token.length > 0, NSMaxRange(token) <= storage.length, hidden(token.location) else { return }
+            let mark = FootnoteMark(text: "\(table.notes[n].number).", color: palette.accent.nsColor,
+                                    font: typography.font(size: look.size, bold: look.bold, mono: look.mono), raise: 0, gap: 0)
+            storage.addAttribute(.dwFootnote, value: mark, range: NSRange(location: token.location, length: 1))
+            keepLineMetrics(storage, at: token.location, font: font, advance: mark.advance)
         }
     }
 
@@ -483,6 +518,9 @@ final class MarkdownStyler {
                 look.extra[.dwCalloutBar] = look.callout
             }
         }
+        // Every line of a footnote definition (numbered, unused or duplicate) reads as a note (spec R8); inline styling inside it still
+        // colours its own runs.
+        if case .body = line.kind, footnoteLines.isDefinitionLine(index) { look.color = palette.secondaryText.nsColor }
         if line.listPrefixLength > 0, case .body = line.kind {
             var prefixRange = NSRange(location: line.range.location, length: min(line.listPrefixLength, line.contentEnd - line.range.location))
             var extra: CGFloat = 0
@@ -515,7 +553,11 @@ final class MarkdownStyler {
             attrs[.font] = typography.font(size: size, bold: bold, italic: italic, mono: mono)
         }
 
-        if f.contains(.marker), !f.contains(.math) {          // (a revealed formula keeps the accent colour below)
+        if f.contains(.footnote), !f.contains(.dim) {
+            // A revealed reference or label token is a marker, shown in the footnote colour (R7, R8); an unused or duplicate token is
+            // dimmed below.
+            attrs[.foregroundColor] = palette.accent.nsColor
+        } else if f.contains(.marker), !f.contains(.math) {      // (a revealed formula keeps the accent colour below)
             attrs[.foregroundColor] = palette.marker.nsColor
         } else if f.contains(.listMarker) {
             attrs[.foregroundColor] = palette.accent.nsColor
@@ -528,7 +570,7 @@ final class MarkdownStyler {
             attrs[.foregroundColor] = palette.link.nsColor
             attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue
             attrs[.underlineColor] = palette.link.nsColor.withAlphaComponent(0.35)
-        } else if f.contains(.footnote) || f.contains(.math) {
+        } else if f.contains(.math) {
             attrs[.foregroundColor] = palette.accent.nsColor
         } else if f.contains(.dim) {
             attrs[.foregroundColor] = palette.marker.nsColor
@@ -567,5 +609,43 @@ final class MarkdownStyler {
             }
         }
         return attrs
+    }
+}
+
+/// The lines footnote styling depends on, from a `FootnoteTable`: which lines belong to a definition (sorted, for a binary search) and
+/// which note's label token sits on a line.
+private struct FootnoteLines {
+    private var definitions: [ClosedRange<Int>] = []
+    private(set) var noteOnFirstLine: [Int: Int] = [:]
+
+    init() {}
+
+    init(_ table: FootnoteTable) {
+        guard !table.isEmpty else { return }
+        definitions = table.allDefinitions.map { $0.firstLine...max($0.firstLine, $0.lastLine) }
+        for (i, note) in table.notes.enumerated() { noteOnFirstLine[note.firstLine] = i }
+    }
+
+    func isDefinitionLine(_ line: Int) -> Bool {
+        var lo = 0, hi = definitions.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if definitions[mid].upperBound < line { lo = mid + 1 } else { hi = mid }
+        }
+        return lo < definitions.count && definitions[lo].lowerBound <= line
+    }
+}
+
+extension FootnoteTable {
+    /// Indices into `references` of the references that start inside `range` (references are in document order: a binary search).
+    func referenceIndices(in range: NSRange) -> Range<Int> {
+        var lo = 0, hi = references.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if references[mid].range.location < range.location { lo = mid + 1 } else { hi = mid }
+        }
+        var end = lo
+        while end < references.count, references[end].range.location < NSMaxRange(range) { end += 1 }
+        return lo..<end
     }
 }

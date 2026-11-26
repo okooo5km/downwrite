@@ -106,6 +106,30 @@ final class DWLayoutManager: NSLayoutManager {
                                         withAttributes: [.font: g.mark.font, .foregroundColor: g.mark.color])
     }
 
+    // MARK: Footnotes
+
+    /// Where the number of the footnote mark on the character at `index` (the first character of a hidden `[^label]` or `[^label]:`) is
+    /// drawn, in text container coordinates: from that character's x, its baseline raised by the mark's `raise`, as wide as the mark's
+    /// advance and as tall as its font. `nil` if the character carries no mark.
+    func footnoteRect(forCharacterAt index: Int) -> NSRect? {
+        guard let storage = textStorage, index >= 0, index < storage.length,
+              let mark = storage.attribute(.dwFootnote, at: index, effectiveRange: nil) as? FootnoteMark else { return nil }
+        let glyph = glyphIndexForCharacter(at: index)
+        guard glyph < numberOfGlyphs else { return nil }
+        let line = lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        let at = location(forGlyphAt: glyph)
+        let baseline = line.minY + at.y - mark.raise
+        return NSRect(x: line.minX + at.x, y: baseline - mark.font.ascender, width: max(mark.width, mark.advance),
+                      height: mark.font.ascender - mark.font.descender)
+    }
+
+    private func drawFootnote(forCharacterAt index: Int, origin: NSPoint) {
+        guard let storage = textStorage, let rect = footnoteRect(forCharacterAt: index),
+              let mark = storage.attribute(.dwFootnote, at: index, effectiveRange: nil) as? FootnoteMark else { return }
+        (mark.text as NSString).draw(at: NSPoint(x: rect.minX + origin.x, y: rect.minY + origin.y),
+                                     withAttributes: [.font: mark.font, .foregroundColor: mark.color])
+    }
+
     // MARK: Fold controls
 
     /// Edge length of a chevron's click target, and the gap between it and the text.
@@ -414,6 +438,12 @@ final class DWLayoutManager: NSLayoutManager {
             self.drawCalloutLabel(forCharacterAt: range.location, origin: origin)
         }
         drawMath(in: charRange, origin: origin)              // inline formulas, over their hidden source (DWLayoutManager+Math.swift)
+
+        // Footnote numbers (they stand in for hidden `[^label]` references and `[^label]:` label tokens).
+        storage.enumerateAttribute(.dwFootnote, in: charRange, options: []) { value, range, _ in
+            guard value is FootnoteMark else { return }
+            self.drawFootnote(forCharacterAt: range.location, origin: origin)
+        }
 
         // Block-quote bars: one bar per nesting level, spanning contiguous quoted lines.
         var barsDrawn = Set<Int>()

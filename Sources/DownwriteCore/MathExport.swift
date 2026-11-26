@@ -100,20 +100,59 @@ enum MathExport {
         var units = Array(text.utf16)
         for i in units.indices where units[i] == open || units[i] == close { units[i] = 0xFFFD }
         guard !math.isEmpty else { return (String(decoding: units, as: UTF16.self), []) }
-        let slots = math.map { f -> MathSlot in
-            let typed = String(decoding: units[f.range.location..<NSMaxRange(f.range)], as: UTF16.self)
-            switch f.kind {
-            case .inline: return MathSlot(source: f.source, display: false, block: false, typed: typed)
-            case .inlineDisplay: return MathSlot(source: f.source, display: true, block: false, typed: typed)
-            case .block: return MathSlot(source: f.source, display: true, block: true, typed: typed)
-            }
-        }
+        let slots = math.map { slot($0, typed: String(decoding: units[$0.range.location..<NSMaxRange($0.range)], as: UTF16.self)) }
         for (i, f) in math.enumerated().reversed() {
             let number = Array("\(i + 1)".utf16)
             let slot: [UInt16] = f.isBlock ? [35, 32, open] + number + [close] : [36, open] + number + [close, 36]
             units.replaceSubrange(f.range.location..<NSMaxRange(f.range), with: slot)
         }
         return (String(decoding: units, as: UTF16.self), slots)
+    }
+
+    /// The formulas of an export that has footnotes, as replacements for `Footnotes.exportText` (the document's body) and
+    /// `Footnotes.exportMarkdown` (each numbered note, in that note's Markdown), numbered in document order. A formula in front matter,
+    /// or in a definition that is not a numbered note (unused, a duplicate), is in neither, so it has no slot.
+    static func exported(_ text: String, math: [MathInfo], table: FootnoteTable)
+        -> (slots: [MathSlot], body: [(NSRange, String)], notes: [Int: [(NSRange, String)]]) {
+        guard !math.isEmpty else { return ([], [], [:]) }
+        let source = SourceText(text)
+        let cut = FrontMatter.endLine(in: source).map { source.lineEnds[$0] } ?? 0
+        let definitions = table.allDefinitions.sorted { $0.range.location < $1.range.location }
+        var noteOf: [Int: FootnoteNote] = [:]                     // a definition's start → its note
+        for n in table.notes { noteOf[n.definition.range.location] = n }
+        var slots: [MathSlot] = []
+        var body: [(NSRange, String)] = []
+        var notes: [Int: [(NSRange, String)]] = [:]
+        var d = 0
+        for f in math where f.range.location >= cut {
+            while d < definitions.count, NSMaxRange(definitions[d].range) <= f.range.location { d += 1 }
+            let inside = d < definitions.count && definitions[d].range.location <= f.range.location
+            var target: NSRange = f.range
+            var note: FootnoteNote?
+            if inside {
+                guard let n = noteOf[definitions[d].range.location],
+                      let a = n.definition.bodyOffset(ofDocument: f.range.location),
+                      let b = n.definition.bodyOffset(ofDocument: NSMaxRange(f.range)), b > a else { continue }
+                note = n
+                target = NSRange(location: a, length: b - a)
+            }
+            var typed = Array(source.units[f.range.location..<NSMaxRange(f.range)])
+            for i in typed.indices where typed[i] == open || typed[i] == close { typed[i] = 0xFFFD }
+            slots.append(slot(f, typed: String(decoding: typed, as: UTF16.self)))
+            let number = Array("\(slots.count)".utf16)
+            let replacement = String(decoding: f.isBlock ? [35, 32, open] + number + [close] : [36, open] + number + [close, 36],
+                                     as: UTF16.self)
+            if let note { notes[note.number, default: []].append((target, replacement)) } else { body.append((target, replacement)) }
+        }
+        return (slots, body, notes)
+    }
+
+    private static func slot(_ f: MathInfo, typed: String) -> MathSlot {
+        switch f.kind {
+        case .inline: return MathSlot(source: f.source, display: false, block: false, typed: typed)
+        case .inlineDisplay: return MathSlot(source: f.source, display: true, block: false, typed: typed)
+        case .block: return MathSlot(source: f.source, display: true, block: true, typed: typed)
+        }
     }
 
     /// The slot number of a whole text that is `U+E003 n U+E004` (a block's pseudo-heading), else nil.

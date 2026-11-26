@@ -141,7 +141,11 @@ final class DocumentHTMLTests: XCTestCase {
 
     func testCalloutsSurviveFrontMatterFootnoteDefinitionsAndCRLF() {
         XCTAssertEqual(body("---\ntitle: x\n---\n\n> [!TIP] t\n> body\n"), calloutHTML("tip", "Tip", title: "t"))
-        XCTAssertEqual(body("[^1]: a footnote\n\n> [!TIP] t\n> body\n"), "<p>[^1]: a footnote</p>\n" + calloutHTML("tip", "Tip", title: "t"))
+        // An unused definition is left out (footnotes spec R5); its blank lines change nothing for the callout after it.
+        XCTAssertEqual(body("[^1]: a footnote\n\n> [!TIP] t\n> body\n"), calloutHTML("tip", "Tip", title: "t"))
+        XCTAssertEqual(body("A[^1]\n\n[^1]: a footnote\n> [!TIP] t\n> body\n"),
+                       "<p>A" + ref(1) + "</p>\n" + calloutHTML("tip", "Tip", title: "t") + notes([(1, "<p>a footnote " + back(1) + "</p>\n")]))
+        XCTAssertEqual(body("- [^1]: listed\n\n> [!TIP] t\n> body\n"), "<ul>\n<li>[^1]: listed</li>\n</ul>\n" + calloutHTML("tip", "Tip", title: "t"))
         XCTAssertEqual(body("> [!TIP] t\r\n> body\r\n"), calloutHTML("tip", "Tip", title: "t"))
         XCTAssertEqual(body("> [!NOTE]  \r\n> body\r\n"), calloutHTML("note", "Note"))
     }
@@ -343,6 +347,14 @@ final class DocumentHTMLTests: XCTestCase {
         let long = String(repeating: "w", count: 100)
         let html = body("| id | description of something long | \(long) |\n|--|--|--|\n| 1 | short | x |\n")
         XCTAssertTrue(html.contains("<table style=\"--w1:4;--w2:29;--w3:40\">"), html)
+    }
+
+    /// Review finding C11: a reference in a cell is printed as its number, so it weighs one digit, not the sentinel's seven characters.
+    func testAReferenceInACellWeighsWhatIsDrawn() {
+        let html = body("| abcdef[^1] | b |\n|--|--|\n| x | y |\n\n[^1]: Note.\n")
+        XCTAssertTrue(html.contains("<table style=\"--w1:7;--w2:4\">"), html)
+        XCTAssertEqual(Footnotes.drawnLength("a[\u{E003}12-3\u{E004}]b"), 4)
+        XCTAssertEqual(Footnotes.drawnLength("a[\u{E003}"), 3)
     }
 
     func testTextInsideAColumnCountsAsTypedNotAsMarkup() {
@@ -668,17 +680,125 @@ final class DocumentHTMLTests: XCTestCase {
         XCTAssertFalse(p.body.contains("\u{E000}"))
     }
 
-    // MARK: 6d: footnotes and math as typed (R11)
+    // MARK: 6d: footnotes (footnotes spec R13 to R15, superseding R11 for footnotes) and math as typed (R11)
 
-    func testFootnotesAreShownAsTyped() {
-        let html = body("A marker[^1] and another[^2].\n\n[^1]: https://example.com/footnote\n[^2]: Plain note.\n")
-        XCTAssertEqual(html, "<p>A marker[^1] and another[^2].</p>\n<p>[^1]: <a href=\"https://example.com/footnote\">https://example.com/footnote</a>\n[^2]: Plain note.</p>\n")
-        XCTAssertFalse(html.contains("\\"))
+    /// The markup of a reference to note `n` (its `k`-th).
+    private func ref(_ n: Int, _ k: Int = 1) -> String {
+        "<sup class=\"footnote-ref\"><a href=\"#fn-\(n)\" id=\"fnref-\(n)\(k == 1 ? "" : "-\(k)")\">\(n)</a></sup>"
     }
 
-    func testAFootnoteDefinitionInsideCodeIsLeftAlone() {
-        XCTAssertEqual(body("```\n[^1]: x\n```\n"), "<pre><code>[^1]: x\n</code></pre>\n")
-        XCTAssertEqual(body("~~~\n[^1]: x\n~~~\n\n[^2]: y\n"), "<pre><code>[^1]: x\n</code></pre>\n<p>[^2]: y</p>\n")
+    /// The `k`-th back-link of note `n`.
+    private func back(_ n: Int, _ k: Int = 1) -> String {
+        k == 1 ? "<a href=\"#fnref-\(n)\" class=\"footnote-backref\" aria-label=\"Back to reference \(n)\">↩</a>"
+            : "<a href=\"#fnref-\(n)-\(k)\" class=\"footnote-backref\" aria-label=\"Back to reference \(n)-\(k)\">↩<sup>\(k)</sup></a>"
+    }
+
+    /// The notes section with these notes' inner HTML.
+    private func notes(_ items: [(Int, String)]) -> String {
+        "<section class=\"footnotes\" data-footnotes>\n<ol>\n" + items.map { "<li id=\"fn-\($0.0)\">\n" + $0.1 + "</li>\n" }.joined() + "</ol>\n</section>\n"
+    }
+
+    func testAReferenceIsANumberedLinkAndTheNoteIsListedAtTheEnd() {
+        XCTAssertEqual(body("A[^1].\n\n[^1]: Note.\n"),
+                       "<p>A<sup class=\"footnote-ref\"><a href=\"#fn-1\" id=\"fnref-1\">1</a></sup>.</p>\n"
+                       + "<section class=\"footnotes\" data-footnotes>\n<ol>\n<li id=\"fn-1\">\n"
+                       + "<p>Note. <a href=\"#fnref-1\" class=\"footnote-backref\" aria-label=\"Back to reference 1\">↩</a></p>\n"
+                       + "</li>\n</ol>\n</section>\n")
+    }
+
+    func testNotesAreNumberedByFirstReferenceAndEachReferenceHasABackLink() {
+        XCTAssertEqual(body("A[^x] B[^y] C[^x]\n\n[^y]: Y\n[^x]: X\n"),
+                       "<p>A" + ref(1) + " B" + ref(2) + " C" + ref(1, 2) + "</p>\n"
+                       + notes([(1, "<p>X " + back(1) + " " + back(1, 2) + "</p>\n"), (2, "<p>Y " + back(2) + "</p>\n")]))
+        let three = body("a[^n] b[^n] c[^n]\n\n[^n]: N\n")
+        XCTAssertTrue(three.contains(ref(1, 3)) && three.contains(back(1, 3)), three)
+        XCTAssertTrue(three.contains("aria-label=\"Back to reference 1-3\">↩<sup>3</sup></a></p>"), three)
+    }
+
+    func testAnUnresolvedReferenceAndOneInCodeStayText() {
+        XCTAssertEqual(body("A[^nope] and `[^1]`\n\n```\n[^1]: x\n```\n"), "<p>A[^nope] and <code>[^1]</code></p>\n<pre><code>[^1]: x\n</code></pre>\n")
+        XCTAssertEqual(body("~~~\n[^1]: x\n~~~\n\nA[^2]\n\n[^2]: y\n"),
+                       "<pre><code>[^1]: x\n</code></pre>\n<p>A" + ref(1) + "</p>\n" + notes([(1, "<p>y " + back(1) + "</p>\n")]))
+        XCTAssertFalse(body("A[^1].\n\n[^1]: Note.\n").contains("[^1]"))
+    }
+
+    func testLabelsMatchIgnoringCase() {
+        XCTAssertEqual(body("A[^N].\n\n[^n]: lower\n"), "<p>A" + ref(1) + ".</p>\n" + notes([(1, "<p>lower " + back(1) + "</p>\n")]))
+    }
+
+    func testUnusedAndDuplicateDefinitionsAreLeftOut() {
+        XCTAssertEqual(body("A[^1]\n\n[^1]: a\n[^1]: b\n[^u]: never used\n"), "<p>A" + ref(1) + "</p>\n" + notes([(1, "<p>a " + back(1) + "</p>\n")]))
+        XCTAssertEqual(body("[^u]: never used\n"), "")
+        XCTAssertEqual(body("Text\n\n[^self]: only [^self] here\n"), "<p>Text</p>\n", "referenced only from its own body")
+    }
+
+    func testANoteKeepsItsParagraphsListsAndCode() {
+        XCTAssertEqual(body("A[^1]\n\n[^1]: First *para*\n\n    Second para\n\n    - item\n\n          code\n"),
+                       "<p>A" + ref(1) + "</p>\n" + notes([(1, "<p>First <em>para</em></p>\n<p>Second para</p>\n<ul>\n<li>\n<p>item</p>\n<pre><code>code\n</code></pre>\n</li>\n</ul>\n<p>" + back(1) + "</p>\n")]))
+        XCTAssertEqual(body("A[^1]\n\n[^1]: a\nlazy line\n"), "<p>A" + ref(1) + "</p>\n" + notes([(1, "<p>a\nlazy line " + back(1) + "</p>\n")]))
+        XCTAssertEqual(body("A[^1]\n\n[^1]: a\n# H\n"), "<p>A" + ref(1) + "</p>\n<h1 id=\"h\">H</h1>\n" + notes([(1, "<p>a " + back(1) + "</p>\n")]))
+        XCTAssertEqual(body("A[^1]\n\n[^1]:\n"), "<p>A" + ref(1) + "</p>\n" + notes([(1, "<p>" + back(1) + "</p>\n")]), "an empty note")
+    }
+
+    func testReferencesInsideNotesAreLinksToo() {
+        XCTAssertEqual(body("A[^1]\n\n[^1]: see [^2]\n\n[^2]: two\n"),
+                       "<p>A" + ref(1) + "</p>\n" + notes([(1, "<p>see " + ref(2) + " " + back(1) + "</p>\n"), (2, "<p>two " + back(2) + "</p>\n")]))
+        // A reference in a used note counts where it is written: the note above the text refers to b first, so b is note 1.
+        XCTAssertEqual(body("[^a]: a, see [^b]\n\nText[^a] and[^b]\n\n[^b]: b\n"),
+                       "<p>Text" + ref(2) + " and" + ref(1, 2) + "</p>\n"
+                       + notes([(1, "<p>b " + back(1) + " " + back(1, 2) + "</p>\n"), (2, "<p>a, see " + ref(1) + " " + back(2) + "</p>\n")]))
+    }
+
+    func testFootnoteIdsNeverCollideWithAHeadingsId() {
+        let html = body("# fn 1\n\nA[^1]\n\n[^1]: n\n\n## fnref 1\n")
+        XCTAssertTrue(html.contains("<h1 id=\"fn-1-1\">fn 1</h1>"), html)
+        XCTAssertTrue(html.contains("<h2 id=\"fnref-1-1\">fnref 1</h2>"), html)
+        XCTAssertTrue(html.contains("<li id=\"fn-1\">") && html.contains("id=\"fnref-1\""), html)
+        XCTAssertTrue(body("# fn 1\n").contains("<h1 id=\"fn-1\">"), "no footnotes: the heading keeps its id")
+        XCTAssertEqual(HeadingAnchor.unique(["fn-1", "a", "fnref-1"], reserved: ["fn-1", "fnref-1"]), ["fn-1-1", "a", "fnref-1-1"])
+        XCTAssertEqual(HeadingAnchor.unique(["fn-1", "fn-1-1"], reserved: ["fn-1"]), ["fn-1-2", "fn-1-1"])
+    }
+
+    func testADefinitionBeforeARuleOrUnderline() {
+        for underline in ["---", "-----"] {
+            let html = body("# One\n\nA note[^1]\n\n[^1]: https://example.com/footnote\n\(underline)\n\n## Two\n\n[jump](#two)\n")
+            XCTAssertEqual(html.components(separatedBy: "<h2").count - 1, 1, "only the real heading: \(html)")
+            XCTAssertTrue(html.contains("<h2 id=\"two\">Two</h2>"), html)
+            XCTAssertTrue(html.contains("<hr />"), "a `---` under a definition is a rule: \(html)")
+            XCTAssertTrue(html.contains("<li id=\"fn-1\">\n<p><a href=\"https://example.com/footnote\">https://example.com/footnote</a> " + back(1)), html)
+        }
+        // `===` under a definition is lazy text of the note, as in GFM, never an underline.
+        XCTAssertEqual(body("A[^1]\n\n[^1]: x\n===\n"), "<p>A" + ref(1) + "</p>\n" + notes([(1, "<p>x\n=== " + back(1) + "</p>\n")]))
+        XCTAssertEqual(body("para\n[^1]: x A[^2]\n\n[^2]: y\n"), "<p>para</p>\n", "a definition cuts the paragraph it interrupts")
+    }
+
+    func testDefinitionsThatAreNotAtTheTopLevelStayAsTyped() {
+        XCTAssertEqual(body("A[^1]\n\n> [^1]: q\n\n- [^1]: l\n"), "<p>A[^1]</p>\n<blockquote>\n<p>[^1]: q</p>\n</blockquote>\n<ul>\n<li>[^1]: l</li>\n</ul>\n")
+        XCTAssertEqual(body("- a\n\n  [^1]: x\n"), "<ul>\n<li>\n<p>a</p>\n<p>[^1]: x</p>\n</li>\n</ul>\n")
+        XCTAssertEqual(body("A[^1](https://x.com)\n"), "<p>A<a href=\"https://x.com\">^1</a></p>\n", "a link, as cmark reads it")
+    }
+
+    /// Review finding 2: a character reference decodes to the sentinel's characters in cmark's text, so a sentinel is only taken when
+    /// the parsed text holds it literally (the document's own are U+FFFD) and the table expects it, once.
+    func testCharacterReferencesCannotForgeAReference() {
+        let html = body("A[^1] [&#xE003;1-1&#xE004;] [&#xe003;9-9&#xE004;] [&#57347;1-2&#57348;] `[&#xE003;1-1&#xE004;]`\n\n> [!NOTE] t[&#xE003;1-1&#xE004;] [^1]\n> b\n\n[^1]: n [&#xE003;1-1&#xE004;]\n")
+        XCTAssertEqual(html.components(separatedBy: "class=\"footnote-ref\"").count - 1, 2, html)
+        XCTAssertEqual(html.components(separatedBy: "id=\"fnref-1\"").count - 1, 1, html)
+        XCTAssertEqual(html.components(separatedBy: "id=\"fnref-1-2\"").count - 1, 1, html)
+        XCTAssertFalse(html.contains("fn-9"), html)
+        XCTAssertTrue(html.contains("<code>[&amp;#xE003;1-1&amp;#xE004;]</code>"), html)
+        XCTAssertFalse(html.unicodeScalars.contains { (0xE000...0xE004).contains($0.value) }, html.debugDescription)
+    }
+
+    func testTheFootnoteMarkupSurvivesTheSanitiserAndNothingLeaks() {
+        let html = body("A[^1] \u{E003}1-1\u{E004} [\u{E003}9-9\u{E004}]\n\n[^1]: n \u{E000}\u{E002}\n")
+        XCTAssertEqual(HTMLSanitizer.sanitize(html, allowImageSource: { _ in true }), html, "the sanitiser changes nothing")
+        XCTAssertFalse(html.unicodeScalars.contains { (0xE000...0xE004).contains($0.value) || $0.value == 0xE00F }, html.debugDescription)
+        XCTAssertFalse(html.contains("fn-9"), "the document cannot forge a reference: \(html)")
+        XCTAssertEqual(html.components(separatedBy: "class=\"footnote-ref\"").count - 1, 1)
+        // No label text reaches an attribute.
+        let named = body("A[^\"onload=x]\n\n[^\"onload=x]: n\n")
+        XCTAssertTrue(named.contains(ref(1)) && !named.contains("onload"), named)
     }
 
     /// R25, R30: the export typesets exactly the sources the editor's analysis recorded; the body holds one slot per formula, with the
@@ -737,13 +857,16 @@ final class DocumentHTMLTests: XCTestCase {
             XCTAssertEqual(html.contains("<details open>"), target == .print)
             XCTAssertFalse(html.contains("<a href=\"javascript"))
             XCTAssertTrue(html.contains("<a href=\"other.md\">rel</a>"))
-            // R11.
-            XCTAssertTrue(html.contains("[^1]") && html.contains("$x^2$") && html.contains("$$"))
+            // R11 (math as typed) and the footnotes spec (two notes, listed at the end).
+            XCTAssertTrue(html.contains("$x^2$") && html.contains("$$"))
+            XCTAssertFalse(html.contains("[^1]"))
+            XCTAssertTrue(html.contains("marker" + ref(1) + " and another" + ref(2) + "."))
+            XCTAssertTrue(html.hasSuffix("<p>Plain note. " + back(2) + "</p>\n</li>\n</ol>\n</section>\n"), String(html.suffix(300)))
             XCTAssertEqual(p.title, "Fixture P with bold and a link")
         }
     }
 
-    // MARK: Review findings (verifier): raw HTML after a heading, footnotes before a rule
+    // MARK: Review findings (verifier): raw HTML after a heading
 
     func testAHeadingIsKeptWithABalancedRawHTMLBlockButNotWithOneThatOpensATag() {
         XCTAssertEqual(body("# T\n\n<p align=\"center\">centred</p>\n"), "<div class=\"keep\">\n<h1 id=\"t\">T</h1>\n<p align=\"center\">centred</p>\n</div>\n")
@@ -752,13 +875,4 @@ final class DocumentHTMLTests: XCTestCase {
         XCTAssertFalse(body("# T\n\n</div>\n").contains("class=\"keep\""), "it closes one that opened earlier")
     }
 
-    func testAFootnoteDefinitionBeforeARuleOrUnderlineStaysAParagraphAndMakesNoHeading() {
-        for underline in ["---", "===", "-----"] {
-            let html = body("# One\n\nA note[^1]\n\n[^1]: https://example.com/footnote\n\(underline)\n\n## Two\n\n[jump](#two)\n")
-            XCTAssertEqual(html.components(separatedBy: "<h2").count - 1, 1, "only the real heading: \(html)")
-            XCTAssertTrue(html.contains("<h2 id=\"two\">Two</h2>"), html)
-            XCTAssertTrue(html.contains("[^1]: <a href=\"https://example.com/footnote\">"), html)
-            XCTAssertEqual(html.contains("<hr />"), underline.hasPrefix("-"), "the editor shows a rule after the definition: \(html)")
-        }
-    }
 }

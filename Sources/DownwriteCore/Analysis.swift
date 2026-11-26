@@ -284,6 +284,9 @@ public struct MarkdownAnalysis: Sendable {
     public let foldRegions: [FoldRegion]
     /// Every formula (`MathSyntax`), in document order. Their ranges never overlap.
     public internal(set) var math: [MathInfo] = []
+    /// The document's footnotes (spec R6): numbered notes, resolved references, unused and duplicate definitions. Empty for a document
+    /// without definitions and for a table cell. The export reads the same table, so a document's footnotes are the same in both.
+    public internal(set) var footnotes: FootnoteTable = .empty
 
     /// Mermaid diagrams, standalone images, HTML blocks and display math in document order.
     public var previewBlocks: [PreviewBlock] {
