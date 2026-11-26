@@ -114,3 +114,13 @@ Foldable callouts that actually collapse, unknown callout types shown as notes, 
 
 - Drawing an emoji over hidden shortcode text is new: the callout label and checkbox are the precedent. Caret movement across a hidden shortcode and the VoiceOver reading (which hears the shortcode) are covered by hand checks plus `EditorBehaviourTests`.
 - Five sibling branches edit `MarkdownAnalyzer`, `DocumentRenderer`, `InlineExtensions` and the card machinery. The plan keeps each feature in its own new Core file and keeps the edits to shared files small.
+
+## Corrections (approved with the plan, 2026-11-26)
+
+Boss approved these with `plan.md` ("Spec corrections proposed"); they override the requirements they name.
+
+1. **E7:** the emoji data ships as a generated Swift source file (`EmojiTable.swift`, one string literal) from the same pinned gemoji file, not as a SwiftPM data resource.
+2. **E5:** in a table shown as Markdown source (inside a quote or list, or a grid in "Edit as Markdown") the editor shows the literal `:tada:` while the export has 🎉, as it already does for `**bold**`.
+3. **D1:** the first paragraph of a callout is never a definition list; later paragraphs of a callout can be.
+4. **E5:** two contrived inputs may differ between editor and export and are pinned by tests, not fixed: a `*`/`_` directly against a shortcode, and a shortcode inside a reference link's label.
+5. **V1:** all trailing empty lines of a CSV/TSV block are ignored, not only the last one.

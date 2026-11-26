@@ -3,7 +3,8 @@ type: plan
 id: 2026-11-26-syntax-extensions
 intent: ./intent.md
 spec: ./spec.md
-status: draft          # draft | approved | in-progress | done
+status: approved       # draft | approved | in-progress | done
+approved: 2026-11-26
 branch: claude/syntax-extensions-a913a4
 ---
 
