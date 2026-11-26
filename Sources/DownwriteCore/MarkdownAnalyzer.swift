@@ -95,6 +95,8 @@ private struct Builder {
     private var isDefinitionLine: [Bool] = []
     /// Above zero while walking the inside of a link or an image, whose text holds no references.
     private var linkDepth = 0
+    /// The table cell being walked, when its source holds an escaped pipe (see `cellContent`).
+    private var escapedCell: NSRange?
     /// What was parsed when a table has text straight under its last row (`TableTails`): the text with blank lines inserted, its line
     /// table, and which lines they are. Nil when nothing was inserted, so `src` is what cmark's positions refer to.
     private var tails: TableTails.Parsed?
@@ -232,7 +234,12 @@ private struct Builder {
     /// duplicate definition a dimmed span. A `[^label]` that resolves to nothing gets nothing (spec R11).
     private mutating func resolveFootnotes() {
         footnotes = Footnotes.number(definitions: definitions, references: foundReferences)
-        for r in footnotes.references { addMarker(r.range, reveal: r.range, flags: [.footnote, .marker]) }
+        // In a table's source every cell marker stays shown (hiding one would shift the monospaced columns, see `table`): so does a reference.
+        let whole = NSRange(location: 0, length: src.length)
+        for r in footnotes.references {
+            let inTable = tables.contains { $0.range.location <= r.range.location && NSMaxRange(r.range) <= NSMaxRange($0.range) }
+            addMarker(r.range, reveal: inTable ? whole : r.range, flags: [.footnote, .marker])
+        }
         for n in footnotes.notes { addMarker(n.tokenRange, reveal: n.firstLineRange, flags: [.footnote, .marker]) }
         for d in footnotes.unusedDefinitions + footnotes.duplicateDefinitions { addSpan(d.tokenRange, [.footnote, .dim]) }
     }
@@ -738,11 +745,35 @@ private struct Builder {
         // Inline formatting inside cells. In the source view markers stay visible: hiding them would shift the
         // monospaced columns. (Cells of the grid are analysed on their own and do hide them.)
         let firstMarker = markers.count
-        for cell in t.head.children { inlineContent(of: cell) }
-        for row in t.body.children { for cell in row.children { inlineContent(of: cell) } }
+        for cell in t.head.children { cellContent(cell) }
+        for row in t.body.children { for cell in row.children { cellContent(cell) } }
         guard !cellMode else { return }
         let always = NSRange(location: 0, length: subMode ? Self.alwaysLength : src.length)
         for i in firstMarker..<markers.count { markers[i].reveal = always }
+    }
+
+    /// A table cell's inline content. cmark-gfm unescapes `\|` in a cell and reports the ranges of the nodes inside it as if each `\|`
+    /// were one character (the cell's own start is right), so while such a cell is walked text ranges are mapped back (`escapedCell`).
+    private mutating func cellContent(_ cell: Markup) {
+        if let r = range(of: cell), r.length > 1, (r.location..<(NSMaxRange(r) - 1)).contains(where: { src.units[$0] == 92 && src.units[$0 + 1] == 124 }) {
+            escapedCell = r
+        }
+        inlineContent(of: cell)
+        escapedCell = nil
+    }
+
+    /// A range cmark reported inside `escapedCell`, in the document: each `\|` counts as one reported character.
+    private func unescaped(_ r: NSRange, in cell: NSRange) -> NSRange {
+        func offset(_ p: Int) -> Int {
+            var q = cell.location, left = p - cell.location
+            while left > 0, q < NSMaxRange(cell) {
+                q += (src.units[q] == 92 && q + 1 < NSMaxRange(cell) && src.units[q + 1] == 124) ? 2 : 1
+                left -= 1
+            }
+            return q
+        }
+        let a = offset(r.location)
+        return NSRange(location: a, length: max(0, offset(NSMaxRange(r)) - a))
     }
 
     // MARK: Inline
@@ -813,7 +844,9 @@ private struct Builder {
             case is InlineHTML:
                 if let r = reported { htmlTag(r, &openTags); protected.append(r) }
             case is Text:
-                if linkDepth == 0, let r = reported, r.length >= 4 {
+                if linkDepth == 0, var r = reported {
+                    if let cell = escapedCell { r = unescaped(r, in: cell) }
+                    guard r.length >= 4 else { break }
                     // cmark merges a paragraph's adjacent text into one node, escapes included, so `[^1]` is read from the node's source.
                     foundReferences += Footnotes.referenceTokens(in: maskedUnits[r.location..<NSMaxRange(r)], base: r.location)
                         .map { Footnotes.FoundReference(range: $0.range, labelRange: $0.labelRange, key: $0.key) }

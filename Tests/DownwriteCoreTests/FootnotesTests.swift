@@ -284,6 +284,35 @@ final class FootnotesTests: XCTestCase {
         XCTAssertEqual(a.spans.filter { $0.flags.contains(.dim) }.map { ns(s, $0.range) }, ["==="])
     }
 
+    /// Review finding 6: in a table's source the cell markers stay visible (hiding them would shift the monospaced columns), and a
+    /// reference there follows the same rule.
+    func testAReferenceInATableIsNeverHidden() {
+        let s = "| a | b |\n| - | - |\n| x[^1] | y |\n\nA[^1]\n\n[^1]: n\n"
+        let a = MarkdownAnalyzer.analyze(s)
+        let inTable = a.markers.firstIndex { $0.flags.contains(.footnote) && $0.range.location == 23 }!
+        let outside = a.markers.firstIndex { $0.flags.contains(.footnote) && ns(s, $0.range) == "[^1]" && $0.range.location > 30 }!
+        XCTAssertFalse(a.hiddenMarkerIndices(selection: NSRange(location: 0, length: 0)).contains(inTable))
+        XCTAssertTrue(a.hiddenMarkerIndices(selection: NSRange(location: 0, length: 0)).contains(outside))
+        let quoted = "> | a |\n> | - |\n> | x[^1] |\n\n[^1]: n\n"
+        let q = MarkdownAnalyzer.analyze(quoted)
+        XCTAssertTrue(q.hiddenMarkerIndices(selection: NSRange(location: 0, length: 0)).isDisjoint(with: q.markers.indices.filter { q.markers[$0].flags.contains(.footnote) && ns(quoted, q.markers[$0].range) == "[^1]" }))
+    }
+
+    /// The reviewer's range check: cmark's ranges for a text node inside nested emphasis sharing a delimiter run, and after an escaped
+    /// pipe in a table cell, put the reference exactly on `[^1]`.
+    func testReferenceRangesInsideTripleEmphasisAndAfterAnEscapedPipe() {
+        for s in ["***bold italic[^1]***\n\n[^1]: n\n", "*a **b[^1]***\n\n[^1]: n\n", "| a |\n| - |\n| x \\| y[^1] |\n\n[^1]: n\n",
+                  "| a \\| b[^1] | c |\n| - | - |\n| d | e[^1] |\n\n[^1]: n\n"] {
+            let t = table(s)
+            XCTAssertFalse(t.references.isEmpty, s.debugDescription)
+            for r in t.references {
+                XCTAssertEqual(ns(s, r.range), "[^1]", s.debugDescription)
+                XCTAssertEqual(ns(s, r.labelRange), "1", s.debugDescription)
+            }
+        }
+        XCTAssertEqual(table("| a \\| b[^1] | c |\n| - | - |\n| d | e[^1] |\n\n[^1]: n\n").references.count, 2)
+    }
+
     func testEmphasisAcrossTwoContinuationLinesMapsBack() {
         let s = "A[^1]\n\n[^1]: a\n\n    *b\n    c* `d`\n"
         let a = MarkdownAnalyzer.analyze(s)
