@@ -620,6 +620,23 @@ final class AnalyzerTests: XCTestCase {
         }
     }
 
+    func testCollapsibleExtentFindsEveryKindOfBlock() {
+        let doc = "intro\n\n```mermaid\ngraph TD\nA-->B\n```\n\n![pic](a.png)\n\n<p align=\"center\">Hi</p>\n\n```csv\na,b\n1,2\n```\n\n"
+            + "| x | y |\n| - | - |\n| 1 | 2 |\n\n> ```tsv\n> a\tb\n> ```\n\nend\n"
+        let a = MarkdownAnalyzer.analyze(doc)
+        let previews = a.previewBlocks
+        XCTAssertEqual(previews.count, 5, "mermaid, image, HTML and two data tables")
+        var found = 0
+        for line in a.lines.indices {
+            let naive = previews.first { line >= $0.firstLine && line <= $0.lastLine }.map { ($0.firstLine, $0.lastLine) }
+                ?? a.tables.first { $0.isGrid && line >= $0.firstLine && line <= $0.lastLine }.map { ($0.firstLine, $0.lastLine) }
+            let got = a.collapsibleExtent(containingLine: line)
+            XCTAssertTrue(naive?.0 == got?.first && naive?.1 == got?.last, "line \(line): \(String(describing: got)) vs \(String(describing: naive))")
+            if got != nil { found += 1 }
+        }
+        XCTAssertGreaterThan(found, 15)
+    }
+
     func testAdversarialInputsDoNotCrash() {
         let inputs = [
             "**", "* ", "[](", "![]()", "```", "~~~~~", "|", "| a |\n|---|", ">>>>>", "- [", "- [ ]", "1.", "####### x",
@@ -664,6 +681,14 @@ final class AnalyzerTests: XCTestCase {
                     XCTAssertTrue(m.location >= line.range.location && NSMaxRange(m) <= line.contentEnd, "a marker lies on its definition's first line: \(s)")
                     XCTAssertTrue(a.markers.contains { $0.range == m }, s)
                 }
+            }
+            // The binary-searched extent is the first preview block (or grid table) holding the line, as a scan would find it.
+            let previews = a.previewBlocks
+            for line in a.lines.indices {
+                let naive = previews.first { line >= $0.firstLine && line <= $0.lastLine }.map { ($0.firstLine, $0.lastLine) }
+                    ?? a.tables.first { $0.isGrid && line >= $0.firstLine && line <= $0.lastLine }.map { ($0.firstLine, $0.lastLine) }
+                let got = a.collapsibleExtent(containingLine: line)
+                XCTAssertTrue(naive?.0 == got?.first && naive?.1 == got?.last, "extent of line \(line): \(String(describing: got)) vs \(String(describing: naive)) in \(s)")
             }
             var previousTableEnd = -1
             for t in a.dataTables {

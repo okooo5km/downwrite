@@ -390,6 +390,25 @@ final class MarkdownStyler {
         }
     }
 
+    /// CoreText's measurement of each emoji in each font, so a restyle does not measure 5,800 shortcodes again (it was about a fifth of
+    /// opening a document full of them). Each mark is still a new object with the same values, so `StyleDiff` compares them by value.
+    /// Bounded: emptied when it reaches `maxEmojiMetrics` entries.
+    private var emojiMetricsCache: [EmojiMetricsKey: EmojiMark.Metrics] = [:]
+    private struct EmojiMetricsKey: Hashable { var emoji: String; var font: NSFont }
+    static let maxEmojiMetrics = 512
+
+    private func emojiMetrics(_ emoji: String, _ font: NSFont) -> EmojiMark.Metrics {
+        let key = EmojiMetricsKey(emoji: emoji, font: font)
+        if let hit = emojiMetricsCache[key] { return hit }
+        if emojiMetricsCache.count >= Self.maxEmojiMetrics { emojiMetricsCache.removeAll(keepingCapacity: true) }
+        let m = EmojiMark.Metrics(emoji: emoji, font: font)
+        emojiMetricsCache[key] = m
+        return m
+    }
+
+    /// How many measurements are cached (for tests).
+    var emojiMetricsCount: Int { emojiMetricsCache.count }
+
     /// Every shortcode in `spans` whose marker is hidden (decided by the marker's reveal, through the runs: a table shown as source keeps
     /// every marker visible) gets an `EmojiMark` on its first character. That character takes the font the shortcode would have if it
     /// showed (heading size, bold …) and a kern that makes it advance exactly the emoji's width; the rest of the shortcode stays hidden.
@@ -402,7 +421,7 @@ final class MarkdownStyler {
             var shown = run.flags
             shown.remove(.hidden)
             let font = (runAttributes(shown, line: line, look: look)[.font] as? NSFont) ?? typography.font(size: look.size, bold: look.bold, mono: look.mono)
-            let mark = EmojiMark(emoji: span.emoji, font: font)
+            let mark = EmojiMark(emoji: span.emoji, font: font, metrics: emojiMetrics(span.emoji, font))
             storage.addAttribute(.dwEmoji, value: mark, range: NSRange(location: at, length: 1))
             keepLineMetrics(storage, at: at, font: font, advance: mark.width)
         }

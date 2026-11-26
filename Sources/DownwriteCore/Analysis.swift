@@ -500,8 +500,23 @@ public struct MarkdownAnalysis: Sendable {
     }
 
     /// First and last source line of whichever collapsible block (preview, grid table or `[TOC]` placeholder) contains `line`.
+    /// The styler asks this for every line, so it searches each kind of block (each in document order, never overlapping one another)
+    /// by binary search instead of building `previewBlocks`: with 376 CSV fences that was most of a restyle of a 10,000-line document.
     public func collapsibleExtent(containingLine line: Int) -> (first: Int, last: Int)? {
-        if let b = previewBlocks.first(where: { line >= $0.firstLine && line <= $0.lastLine }) { return (b.firstLine, b.lastLine) }
+        var best: (first: Int, last: Int)?
+        func consider<C: RandomAccessCollection>(_ blocks: C, _ first: (C.Element) -> Int, _ last: (C.Element) -> Int) where C.Index == Int {
+            var lo = blocks.startIndex, hi = blocks.endIndex
+            while lo < hi { let mid = (lo + hi) / 2; if first(blocks[mid]) <= line { lo = mid + 1 } else { hi = mid } }
+            guard lo > blocks.startIndex else { return }
+            let b = blocks[lo - 1]
+            guard last(b) >= line, best.map({ first(b) < $0.first }) ?? true else { return }
+            best = (first(b), last(b))
+        }
+        consider(mermaid, \.firstLine, \.lastLine)
+        consider(imageBlocks, \.line, \.line)
+        consider(htmlBlocks, \.firstLine, \.lastLine)
+        consider(dataTables, \.firstLine, \.lastLine)
+        if let best { return best }
         if let t = tables.first(where: { $0.isGrid && line >= $0.firstLine && line <= $0.lastLine }) { return (t.firstLine, t.lastLine) }
         if let b = tocBlocks.first(where: { $0.line == line }) { return (b.line, b.line) }
         return nil

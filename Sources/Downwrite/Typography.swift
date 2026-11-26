@@ -147,12 +147,26 @@ final class EmojiMark: NSObject {
     let ascent: CGFloat
     let descent: CGFloat
 
-    init(emoji: String, font: NSFont) {
+    /// The emoji's typographic box in a font, as CoreText measures it (font fallback included).
+    struct Metrics: Equatable {
+        var width: CGFloat
+        var ascent: CGFloat
+        var descent: CGFloat
+
+        init(emoji: String, font: NSFont) {
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: emoji, attributes: [.font: font]))
+            var a: CGFloat = 0, d: CGFloat = 0, l: CGFloat = 0
+            width = CGFloat(CTLineGetTypographicBounds(line, &a, &d, &l))
+            ascent = a; descent = d
+        }
+    }
+
+    convenience init(emoji: String, font: NSFont) { self.init(emoji: emoji, font: font, metrics: Metrics(emoji: emoji, font: font)) }
+
+    init(emoji: String, font: NSFont, metrics: Metrics) {
         self.emoji = emoji; self.font = font
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: emoji, attributes: [.font: font]))
-        var a: CGFloat = 0, d: CGFloat = 0, l: CGFloat = 0
-        width = CGFloat(CTLineGetTypographicBounds(line, &a, &d, &l))
-        ascent = a; descent = d
+        width = metrics.width
+        ascent = metrics.ascent; descent = metrics.descent
     }
 
     /// The line the layout manager draws.
