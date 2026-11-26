@@ -133,12 +133,14 @@ Requirement coverage:
 
 ## Closing standard (product owner, 2026-11-26, relayed by the coordinating session)
 
-"Leave no loose ends; make sure it works; performance and resource use measured and tuned." Added to the plan after approval; the numbers go into `review.md`.
+One goal: a small, native, very fast macOS app. Downwrite is macOS only (product owner, 2026-11-26): the Linux run, the Swift 6.1 compile and macOS/Linux byte identity are no longer gates and are not owed; D12 and every "owed to Linux" line in this plan are void, and no further work is done for cross-platform output. The approved design (bundled Inter, the width table, the Foundation-only target) stands and is not reopened. The standard, as narrowed the same day:
 
-- **C1 · No loose ends.** Every P1 and P2 from the reviews is fixed; each P3 is fixed or has a written reason. One `scripts/ci-local.sh --no-e2e` under the machine-wide lock at the review gate; the self-test once, under the lock, from a copy with its own bundle ID. What cannot be done here (Linux: no container runtime on this Mac; checks that need a person) is one explicit list in `review.md`.
-- **C2 · Performance, measured.** CPU time, ratios, per CLAUDE.md. (a) One diagram's render time by type and size (10, 50, 200, 500 nodes), against the WebKit path measured on `main` (89dd74d) in a temporary worktree. (b) A document with 50 diagrams: time to open and the CPU time of one keystroke's restyle, against `main`; a keystroke outside every diagram renders no diagram; a keystroke inside a diagram's source is debounced (150 ms, as HTML cards) and renders that diagram only. (c) Export `prepare` + `assemble` CPU time against `main`. Each guard is a ratio test and is seen to fail under a mutation before it counts. The step-5 at-bound ratio did not catch a quadratic mutation (the dense graph already grows at about n^1.9), so the guard becomes a sparse-chain scaling test, time(500)/time(125), where today's growth is near linear and a quadratic slip doubles the ratio.
-- **C3 · Resources.** Resident memory of the app with a diagram document, against `main`. A bounded render cache (keyed by source and theme, a fixed entry count and byte budget, least recently used out first; `MermaidService` had a 64-entry cache that this replaces). Inter registered once. No layout on the main thread: a test holds the main thread's longest stall under a bound while 50 diagrams render.
-- **C4 · Windows.** Tests that open windows run under the lock, one at a time, and close what they open.
+- Only the remaining steps of this plan; no added scope.
+- Every P1 and P2 from review is fixed; a P3 is fixed if it is quick, else gets one line of reason.
+- Three numbers against `main` (89dd74d), measured, in `review.md`: time to open a document with diagrams, the cost of one keystroke outside any diagram, and the process's memory. Optimise only on a clear regression. A keystroke outside a diagram renders no diagram; a keystroke in a diagram's source is debounced and renders that diagram only.
+- One guard test is enough: the sparse-chain scaling test of step 6.
+- At most one more review round; then only its P1 and P2 are fixed and `review.md` is written.
+- Gate: one `scripts/ci-local.sh --no-e2e` under the machine-wide lock. Self-tests: only what this plan already lists, nothing new. Tests that open windows run under the lock, one at a time.
 
 ## Deviations
 
