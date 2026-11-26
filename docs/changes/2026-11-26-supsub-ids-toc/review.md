@@ -2,15 +2,17 @@
 type: review
 id: 2026-11-26-supsub-ids-toc
 plan: ./plan.md
-status: draft
+status: ready-for-owner
 reviewed: 2026-11-26
 base: 3026918
-head: fb4ecba
+head: 5fb9d93
 ---
 
 # Review: superscript/subscript shorthand, heading ids and an inline [TOC]
 
 ## Summary
+
+Closing at `5fb9d93` (rebased onto `main` `e621af5`: real footnotes and syntax highlighting): see *Closing* at the end. Gate green outside main's known environment failures, no performance regression over 10 %, no open P1 or P2. Status: ready for the owner.
 
 Re-review at `fb4ecba` (the P2 fixes). Important: 2 (P2, open: finding 1 on the editor side, new finding 11) · fixed: 2 (findings 2, 10) · Minor: 7 (P3, open) · P1: none
 
@@ -106,7 +108,7 @@ Pre-existing failures on `main` (`e4a7f39`, the coordinator's baseline under the
 
 Owed before merge:
 - The full `swift test` app suite and `scripts/ci-local.sh --no-e2e`. Both wait on the coordinator's `EditorHarness` fix, because the harness leaves a window open per test. Until then, app tests run only as targeted classes. Both must pass with no failures outside the 7 above.
-- Linux tests (`scripts/linux-test.sh`). Docker is not installed on this machine. The new Core code avoids the known Linux pitfalls but has not run on Linux.
+- ~~Linux tests (`scripts/linux-test.sh`). Docker is not installed on this machine. The new Core code avoids the known Linux pitfalls but has not run on Linux.~~ Not owed: Boss 2026-11-26 决定：仅 macOS.
 - Findings 1 (editor side) and 11: both P2, open.
 - The P3 findings (3–9) stay open as follow-ups, unless they are fixed or accepted with a reason.
 
@@ -209,7 +211,7 @@ So `InlinePositions` is a large net improvement and its claims in the plan are t
 - `***x***` and `*a **b***` on first, indented, lazy and list lines; `AnalyzerTests.testUnderscoreEmphasisAndTripleNesting` green.
 - Front matter, `TableTails` tails (`| a |\n| - |\n| b |\ntext *x*\nmore *y*`, also in a quote), a table under a text line, tables in quotes and lists, callouts with a lazy line: right.
 - UTF-16: CJK, combining and ZWJ emoji on continuation lines read back; no range outside the text in 24,000 documents.
-- Linux: no `as NSString`, no Darwin-only API in `InlinePositions.swift`, `SupSubSyntax.swift` or the renderer's diff. Not run on Linux (Docker is not installed here), as before.
+- Linux: no `as NSString`, no Darwin-only API in `InlinePositions.swift`, `SupSubSyntax.swift` or the renderer's diff. ~~Not run on Linux (Docker is not installed here), as before.~~ (Boss 2026-11-26 决定：仅 macOS)
 - R1 to R3: R1 holds (one `isSubscript(_:in:)` on both sides). R3 holds as written. R2 holds except findings 2, 5 and 7 and the known single-token footnote definition.
 
 ### Tests run (third pass)
@@ -217,7 +219,7 @@ So `InlinePositions` is a large net improvement and its claims in the plan are t
 - `swift test --filter DownwriteCoreTests` at `e357ffe`: 848 tests, 0 failures. `ORACLE: 200 documents, 25 skipped (inline attributes), 145 with sub/sup runs, 0 disagreements`.
 - Under the lock, `swift test --filter "StylerTests|EditorBehaviourTests|TypingStabilityTests|CalloutEditorTests"`: 77 tests, 0 failures (`TIMING: styler move … ratio=0.019`, `reach the end … ratio=0.617`, `restyle unchanged … ratio=2.196`). None of these exercises findings 1 to 4.
 - Probes (temporary, removed): differential dump, read-back, targeted cases at both commits, release benchmark. The scratch worktree is removed and no `xctest` of this worktree is left running.
-- Not run: full `swift test`, `scripts/ci-local.sh`, the app, the e2e, Linux.
+- Not run: full `swift test`, `scripts/ci-local.sh`, the app, the e2e, ~~Linux~~ (Boss 2026-11-26 决定：仅 macOS).
 
 ## Fourth pass: the narrowing and the third-pass fixes (`23ecd04`)
 
@@ -278,7 +280,7 @@ Read-back over 20,000 random documents (165,370 text, code, emphasis and striket
 
 - `swift test --filter DownwriteCoreTests` at `23ecd04` (scratch worktree, same tree): 851 tests, 0 failures. `ORACLE: 1000 documents, 50 skipped (inline attributes), 644 skipped (cmark misplaces inline syntax), 306 compared, 213 with sub/sup runs, 0 disagreements`; `R2 ORACLE: 300 plain documents, 269 with runs, 0 wrong`; `TIMING: supsub` ratios 2.07, 2.53, 2.63, 2.34 and 4.0.
 - Probes (temporary, removed): targeted cases for findings 1, 2, 4, 5 and 7 and their variants; the three-commit comparison for new findings 1 and 3; span/marker/link dump at `23ecd04` and `e357ffe~1`; read-back; the oracle's generator re-run over its skipped documents; cmark against `InlinePositions` over the repository's Markdown files; release benchmark at both commits.
-- Not run, by instruction (another agent runs the gate): app tests, full `swift test`, `scripts/ci-local.sh`, the app, the e2e. Linux not run (no Docker here).
+- Not run, by instruction (another agent runs the gate): app tests, full `swift test`, `scripts/ci-local.sh`, the app, the e2e. ~~Linux not run (no Docker here).~~ (Boss 2026-11-26 决定：仅 macOS).
 
 ## Fifth pass: the caret matcher and the oracle without skips (`45d855b`)
 
@@ -362,7 +364,7 @@ What the oracle cannot see, by design: a run lost on both sides (finding 1) and 
 
 - `swift test --filter DownwriteCoreTests` at `45d855b`, probes removed: 851 tests, 0 failures. `ORACLE: 1000 documents, 49 skipped (inline attributes), 951 compared (328 strict, 623 weak where cmark misplaces inline syntax), 782 with sub/sup runs, 0 disagreements`; `R2 ORACLE: 300 plain documents, 269 with runs, 0 wrong`; `TIMING: supsub` ratios 2.34, 2.59, 2.84, 2.42 and 4.2 for 4× the lines.
 - Probes (temporary, removed): about 90 hand-written documents at `45d855b`, the escape and generator cases also at `23ecd04`; the oracle's generator with six seeds, with each special case switched off, and with 18 extra fragment families one at a time (escapes, hexadecimal and named caret entities, bare `&`, non-ASCII, dropped pairs with carets in the label); 17 pathological shapes at 2,000 and 8,000 repeats at both commits.
-- Not run, by instruction: app tests, full `swift test`, `scripts/ci-local.sh`, the app, the e2e. Linux not run. No release benchmark (the debug ratios are what finding 2 rests on).
+- Not run, by instruction: app tests, full `swift test`, `scripts/ci-local.sh`, the app, the e2e. ~~Linux not run.~~ (Boss 2026-11-26 决定：仅 macOS). No release benchmark (the debug ratios are what finding 2 rests on).
 
 ## Final pass: escape-aware alignment and the setext reveal (`41668dc`)
 
@@ -406,3 +408,48 @@ The setext reveal (`MarkdownAnalyzer.swift:350`) is right as committed.
 
 - `swift test --filter DownwriteCoreTests` at `41668dc`, probes removed: 853 tests, 0 failures.
 - Not run, by instruction: app tests, full `swift test`, `scripts/ci-local.sh`, the app, the e2e. Fix (a) was not tried (no product code was changed in this pass); run the Core suite and the app tests that read image alt text after it.
+
+## Closing (`5fb9d93`, on `main` `e621af5`)
+
+### Integration
+
+- **Footnotes** (`5fb9d93`, `build(...): integrate with footnotes`). The analyzer's masked/blanked parse feeds `SupSubSyntax` and `InlinePositions`; `HeadingAnchor.anchors` takes the footnotes' reserved ids; `[TOC]` is never a placeholder inside a note. One change in the merged `Footnotes.swift` (3 lines, `exportText`): a reference sentinel directly after a `^` gets its `[` escaped. Reason: to cmark-gfm `^[` opens inline attributes, and with a second bracket pair after it (`E=mc^2^[^1][^2]`) it dropped that pair from the export's tree, so the second note lost its reference. The escape lives where the sentinel is written, so neither the renderer nor the recogniser needs to know about cmark-gfm's rule, and it changes nothing for a sentinel not after a `^`. In `SupSubSyntax` the export's sentinel stops a superscript as the editor's `[^` does. The single-token definition exception (`[^note]: E=mc^2^`) is gone: definitions are blanked on both sides, and it is now the agreement row `sup-footnote-definition-single-token`.
+  Covered, editor and export: `[^1]` alone (`sup-footnote-only-reference`), `x^2^[^1]` with repeated references and back-links `fnref-1`, `-2`, `-3` (`testRepeatedReferencesKeepTheirBackLinksBesideSuperscripts`), `E=mc^2^[^1][^2]` with both notes numbered and linked both ways (`testTwoReferencesAfterASuperscriptAreBothNotes`, `sup-then-two-footnotes`), the prose and single-token definitions and a definition beside an unused one, a superscript in a note's continuation, `^a[^1]b^` / `a^b[^2]c^` (none), a `{#id}` heading holding a reference (`testAHeadingIdAndAFootnoteReferenceInTheSameHeading`, `sup-heading-id-and-footnote`), `{#fn-1}` / `{#fnref-1}` taking the next free suffix (`testExplicitIdsNeverTakeAFootnotesId`), `[TOC]` beside notes and inside one.
+- **Syntax highlighting** (`git rebase main`, 23 commits): no conflicts, no fix-up needed, so no separate commit.
+
+### Gate
+
+`scripts/ci-local.sh --no-e2e` under the UI-test lock at `5fb9d93`: build clean; Core 994 tests, 0 failures; app 657 tests, 7 failed assertions in 6 tests, every one on main's known environment list: `DrawingTests.testCopyControlIsDrawnInEveryBuiltInTheme`, `ImageDropFlowTests` ×2 and `ImagePasteFlowTests` ×2 (the undo title is localised, `撤销…`), `TableLayoutTests.testGridFollowsTheColumnWhenTheScrollerComesAndGoes`. `StylerTests.testReachingTheEndOfALongDocumentCostsLittle` and `TOCTests.testAnimatedRevealArrivesAtTheSamePlace` passed this run. No new failure. Package step not reached (ci-local stops after a test failure); e2e not run (`--no-e2e`).
+
+### Performance
+
+Baseline: **not `main`**. The same document with the new syntax neutralised (`~` → `-`, `^` → `'`, ` {#…}` → ` (#…)`, `[TOC]` → `Contents`), which is what main does with it, measured on this branch. Document: 1,990 lines, 101,579 UTF-16 units, 100 lines with one `H~2~O` and one `r^2^` (200 runs), 50 `## … {#sec-N}` headings, one `[TOC]`, links, emphasis and code on the other lines. Debug build, thread CPU time, a temporary uncommitted XCTest, deleted.
+
+| | features | neutralised | change |
+|---|---|---|---|
+| Open: `MarkdownAnalyzer.analyze`, median of 5 in one process | 62.4 ms | 59.1 ms | +5.6 % |
+| Open: `styleAll` into a fresh storage, median of 5 | 44.8 ms | 42.9 ms | +4.4 % |
+| Open: whole `EditorHarness` (attach, analyse, style), one cold run per process | 239 ms | 185 ms | see below |
+| One keystroke (insert + reanalyze + restyle), median of 7, same process | 127.6 / 122.8 ms (two runs) | 118.6 ms | +3.5 to +7.6 % |
+| Process RSS after open, one run per process | 88.4 MB | 87.2 MB | +1.4 % |
+
+The cold whole-open row is two separate processes, one run each, and its +29 % is process noise, not the feature: those runs' first `analyze` was 81 against 61 ms, but in one process, cold, the first `analyze` of each is 62.8 (features) against 60.2 ms (neutralised), +4 %. Split of the keystroke delta (same process): sub/superscripts are most of it (115.0 ms without them), `[TOC]` and `{#id}` near nothing (123.0 and 125.1 ms). `SupSubCostTests` in the gate run: ratios 2.14 to 2.61 with runs on every line against a limit of 4, 1.54 to 1.71 for the escape lines, 4.1 for 4× the lines against 8.
+
+### Remaining P3s (left, no new work)
+
+- Fifth pass 4, a dropped pair whose label repeats the text after it: contrived (four characters repeating right after a dropped pair), not a regression.
+- Fifth pass 5 / first review 4, `x^2^[a](u)` loses the superscript and the export the link: both sides agree, the link's loss predates the change, the fix reaches the renderer; follow-up in the plan.
+- Fourth pass 4, mixed-position overlap: documented, follow-up scope in the plan.
+- Fourth pass 5, cost with runs: linear and guarded by `SupSubCostTests` (above).
+- Fourth pass 6, dropped bracket after `^` in the export: fixed for footnote references by the integration; a plain `^[a][b]` still loses `[b]`, which is cmark-gfm's doing and agrees on both sides.
+- Third pass 9, paragraph after a link reference definition, mixed tab and space in a list: wrong before and after, rare.
+- Fourth pass, line break in a link title: both sides agree, rare.
+- First review 7, two meanings of whitespace: both sides agree; a spec wording decision.
+- First review 8, app test gaps (cursor rect, rename and truncation of the card): the gate shows no failure there; amend the plan's *Proof* or add them in a follow-up, the owner's call.
+
+### Not doable here (hand checks)
+
+- The real-app e2e and a look at the card, the raised and lowered text and the heading attribute reveal in a normal desktop session (`--no-e2e` by instruction).
+- A printed or exported PDF looked at by eye with superscripts beside footnote numbers.
+- ~~Linux tests~~ (Boss 2026-11-26 决定：仅 macOS).
+
