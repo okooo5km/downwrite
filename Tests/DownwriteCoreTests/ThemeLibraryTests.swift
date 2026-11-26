@@ -79,7 +79,7 @@ final class ThemeLibraryTests: XCTestCase {
             XCTAssertEqual(c.a, 1)
             XCTAssertGreaterThanOrEqual(c.contrast(with: palette.background), 4.5, "\(kind)")
         }
-        XCTAssertEqual(Set(CalloutKind.allCases.map { palette.calloutColor($0).hexString }).count, 5, "five different colours on this page")
+        XCTAssertEqual(Set(CalloutKind.github.map { palette.calloutColor($0).hexString }).count, 5, "the GitHub five are five different colours on this page")
     }
 
     func testStoredThemesStillWriteExactlyThePaletteKeys() throws {

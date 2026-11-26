@@ -374,4 +374,53 @@ final class MathExportTests: XCTestCase {
         XCTAssertEqual(count("<h", in: html), 2, html)
         XCTAssertTrue(html.contains("href=\"#one\"") && html.contains("href=\"#two\""), html)
     }
+
+    // MARK: With the extension pack (merge of 2026-11-26-syntax-extensions)
+
+    func testAShortcodeInsideAFormulaIsNeverAnEmojiAndOneBesideAFormulaIs() {
+        for (md, source) in [("$a:b:c$\n", "a:b:c"), ("$x:smile:y$\n", "x:smile:y"), ("$$\n:tada: x\n$$\n", ":tada: x")] {
+            let analysis = MarkdownAnalyzer.analyze(md)
+            XCTAssertEqual(analysis.math.map(\.source), [source], md)
+            XCTAssertEqual(analysis.emoji, [], md)
+            let p = prepared(md)
+            XCTAssertEqual(p.math.map(\.source), [source], md)
+            XCTAssertFalse(p.body.contains("\u{1F604}") || p.body.contains("\u{1F389}"), p.body)
+            XCTAssertTrue(p.body.contains(source.replacingOccurrences(of: "\n", with: "")), "the slot keeps the typed text: \(p.body)")
+        }
+        let md = ":smile: $x$ :tada:\n"
+        let analysis = MarkdownAnalyzer.analyze(md)
+        XCTAssertEqual(analysis.math.map(\.source), ["x"])
+        XCTAssertEqual(analysis.emoji.map(\.emoji), ["\u{1F604}", "\u{1F389}"])
+        XCTAssertEqual(prepared(md).body, "<p>\u{1F604} " + slot(1, "$x$") + " \u{1F389}</p>\n")
+    }
+
+    func testTOMLFrontMatterHoldsNoMath() {
+        for md in ["+++\ntitle = \"$x$\"\nprice = \"$5 and $6\"\n+++\nBody $y$.\n", "---\ntitle: $x$\n---\nBody $y$.\n"] {
+            XCTAssertEqual(MarkdownAnalyzer.analyze(md).math.map(\.source), ["y"], md)
+            let p = prepared(md)
+            XCTAssertEqual(p.math.map(\.source), ["y"], md)
+            XCTAssertEqual(p.body, "<p>Body " + slot(1, "$y$") + ".</p>\n", md)
+        }
+    }
+
+    func testAFormulaInADefinitionListIsMathInTheEditorAndTheExport() {
+        let md = "Energy $E$\n: is $E=mc^2$ here\n"
+        let analysis = MarkdownAnalyzer.analyze(md)
+        XCTAssertEqual(analysis.definitionLists.count, 1, "precondition: a definition list")
+        XCTAssertEqual(analysis.math.map(\.source), ["E", "E=mc^2"])
+        let p = prepared(md)
+        XCTAssertEqual(p.math.map(\.source), ["E", "E=mc^2"])
+        XCTAssertTrue(p.body.contains("<dt>Energy " + slot(1, "$E$") + "</dt>"), p.body)
+        XCTAssertTrue(p.body.contains("<dd>is " + slot(2, "$E=mc^2$") + " here</dd>"), p.body)
+    }
+
+    func testACSVFenceHoldsNoMath() {
+        let md = "```csv\nitem,price\ntea,$3\ncake,\"$4, $5\"\n```\n\nAfter $z$.\n"
+        let analysis = MarkdownAnalyzer.analyze(md)
+        XCTAssertEqual(analysis.dataTables.count, 1, "precondition: a data table")
+        XCTAssertEqual(analysis.math.map(\.source), ["z"])
+        let p = prepared(md)
+        XCTAssertEqual(p.math.map(\.source), ["z"])
+        XCTAssertTrue(p.body.contains("$3") && p.body.contains("$4, $5"), p.body)
+    }
 }

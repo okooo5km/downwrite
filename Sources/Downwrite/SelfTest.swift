@@ -103,6 +103,10 @@ enum SelfTest {
             await mathWalkthrough(outDir: outDir, fixture: fixture, reusing: tv)
             return finish(outDir)
         }
+        if extensionsOnly, let fixtures = extensionsFixtures { // (development: just the extension-syntax walkthrough)
+            await syntaxExtensionsWalkthrough(outDir: outDir, fixtures: fixtures, reusing: tv)
+            return finish(outDir)
+        }
         check(NSApp.mainMenu?.items.contains { $0.title == "Format" } == true, "Format menu is installed")
         let viewMenu = NSApp.mainMenu?.items.first { $0.title == "View" }?.submenu
         check(viewMenu?.items.contains { $0.title.hasSuffix("Table of Contents") } == true, "View menu has the Table of Contents toggle")
@@ -801,6 +805,10 @@ enum SelfTest {
         // 8e. Typing at the end of a long document, in the formatted editor and the source view: the view must not move and a key must edit
         // only its own paragraph (SelfTestTyping.swift, DW-024). It reloads this run's first window too, so it also runs before folding.
         await typingWalkthrough(outDir: outDir, reusing: tv)
+
+        // 8f. The extension-syntax pack: the emoji, definition-list, CSV/TSV and front-matter corpora in the real window, classified as Core
+        // says and drawn (SelfTestSyntaxExtensions.swift). It reloads this run's first window too, so it also runs before folding.
+        if let fixtures = extensionsFixtures { await syntaxExtensionsWalkthrough(outDir: outDir, fixtures: fixtures, reusing: tv) }
 
         // 9. Folding, end to end: menu shortcuts, mouse, Find, edit keys, the saved file, screenshots (SelfTestFold.swift). It runs last, in this
         // run's first window (the one SwiftUI resolves ⌘/ and the other focused-value menu items against), which it reloads with Fixture F.

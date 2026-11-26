@@ -2,7 +2,7 @@ import AppKit
 import DownwriteCore
 
 /// The icon of each callout kind: an SF Symbol with its own silhouette (so the kinds differ in shape, not only in colour), drawn in
-/// the callout colour. Used by the layout manager for the label and by the test that renders all five in one colour.
+/// the callout colour. Used by the layout manager for the label and by the test that renders all fifteen in one colour (C6).
 enum CalloutIcon {
     static func symbolName(for kind: CalloutKind) -> String {
         switch kind {
@@ -11,6 +11,16 @@ enum CalloutIcon {
         case .important: return "exclamationmark.bubble"
         case .warning: return "exclamationmark.triangle"
         case .caution: return "exclamationmark.octagon"
+        case .abstract: return "list.bullet.clipboard"
+        case .info: return "info.square"
+        case .todo: return "checklist"
+        case .success: return "checkmark.seal"
+        case .question: return "questionmark.circle"
+        case .failure: return "xmark.circle"
+        case .danger: return "bolt"
+        case .bug: return "ladybug"
+        case .example: return "list.bullet.rectangle"
+        case .quote: return "quote.opening"
         }
     }
 

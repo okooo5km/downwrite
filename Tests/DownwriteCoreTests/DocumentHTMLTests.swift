@@ -51,6 +51,27 @@ final class DocumentHTMLTests: XCTestCase {
         XCTAssertEqual(body("> [!wArNiNg]\n> body\n"), calloutHTML("warning", "Warning"))
     }
 
+    /// C1, C2: Obsidian's types and aliases; the class and the label are the kind's, never the alias written.
+    func testObsidianTypesAndAliasesAreClassedByTheirKind() {
+        for (marker, kind, name) in [("abstract", "abstract", "Abstract"), ("tldr", "abstract", "Abstract"), ("INFO", "info", "Info"),
+                                     ("todo", "todo", "Todo"), ("done", "success", "Success"), ("faq", "question", "Question"),
+                                     ("missing", "failure", "Failure"), ("error", "danger", "Danger"), ("bug", "bug", "Bug"),
+                                     ("example", "example", "Example"), ("cite", "quote", "Quote"), ("hint", "tip", "Tip"),
+                                     ("attention", "warning", "Warning")] {
+            XCTAssertEqual(body("> [!\(marker)]\n> body\n"), calloutHTML(kind, name), marker)
+        }
+        XCTAssertEqual(body("> [!FOO]\n> body\n"), "<blockquote>\n<p>[!FOO]\nbody</p>\n</blockquote>\n", "an unknown name is a plain quote")
+    }
+
+    /// C3: the fold sign is part of the marker, so it is never in the title, and the callout is open.
+    func testTheFoldSignIsDroppedWithTheMarker() {
+        XCTAssertEqual(body("> [!faq]- Why?\n> body\n"), calloutHTML("question", "Question", title: "Why?"))
+        XCTAssertEqual(body("> [!NOTE]+ Open\n> body\n"), calloutHTML("note", "Note", title: "Open"))
+        XCTAssertEqual(body("> [!NOTE]-\n> body\n"), calloutHTML("note", "Note"))
+        XCTAssertEqual(body("> [!NOTE]+\t Tabbed\n> body\n"), calloutHTML("note", "Note", title: "Tabbed"))
+        XCTAssertEqual(body("> [!NOTE] - dash title\n> body\n"), calloutHTML("note", "Note", title: "- dash title"), "a sign after a space is text")
+    }
+
     func testTheTitleFollowsTheTypeNameAndAloneItIsACallout() {
         XCTAssertEqual(body("> [!WARNING] Data loss\n> body\n"), calloutHTML("warning", "Warning", title: "Data loss"))
         XCTAssertEqual(body("> [!WARNING] Data loss\n"), calloutHTML("warning", "Warning", title: "Data loss", blocks: ""))
@@ -118,10 +139,10 @@ final class DocumentHTMLTests: XCTestCase {
     }
 
     func testPlainQuotesAreUnchanged() {
-        XCTAssertEqual(body("> [!INFO]\n> body\n"), "<blockquote>\n<p>[!INFO]\nbody</p>\n</blockquote>\n")
+        XCTAssertEqual(body("> [!FOO]\n> body\n"), "<blockquote>\n<p>[!FOO]\nbody</p>\n</blockquote>\n")
         XCTAssertEqual(body("> [!NOTE]\n"), "<blockquote>\n<p>[!NOTE]</p>\n</blockquote>\n")
         XCTAssertEqual(body("> [!NOTE]\n>\n"), "<blockquote>\n<p>[!NOTE]</p>\n</blockquote>\n")
-        XCTAssertEqual(body("> [!NOTE]+\n> body\n"), "<blockquote>\n<p>[!NOTE]+\nbody</p>\n</blockquote>\n")
+        XCTAssertEqual(body("> [!NOTE]+x\n> body\n"), "<blockquote>\n<p>[!NOTE]+x\nbody</p>\n</blockquote>\n")
         XCTAssertEqual(body("> hello\n> [!NOTE]\n> body\n"), "<blockquote>\n<p>hello\n[!NOTE]\nbody</p>\n</blockquote>\n")
         XCTAssertEqual(body("> **[!NOTE]**\n> body\n"), "<blockquote>\n<p><strong>[!NOTE]</strong>\nbody</p>\n</blockquote>\n")
     }

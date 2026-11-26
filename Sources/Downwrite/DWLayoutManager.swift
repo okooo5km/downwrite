@@ -130,6 +130,37 @@ final class DWLayoutManager: NSLayoutManager {
                                      withAttributes: [.font: mark.font, .foregroundColor: mark.color])
     }
 
+    // MARK: Emoji
+
+    /// Where the emoji of the `EmojiMark` on the character at `index` (the first character of a hidden `:shortcode:`) is drawn, in text
+    /// container coordinates: from that character's x, as wide as its advance, from the emoji's ascent above the line's baseline to its
+    /// descent below. `nil` if the character carries no mark.
+    func emojiRect(forCharacterAt index: Int) -> NSRect? {
+        guard let storage = textStorage, index >= 0, index < storage.length,
+              let mark = storage.attribute(.dwEmoji, at: index, effectiveRange: nil) as? EmojiMark else { return nil }
+        let glyph = glyphIndexForCharacter(at: index)
+        guard glyph < numberOfGlyphs else { return nil }
+        let line = lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        let at = location(forGlyphAt: glyph)
+        let baseline = line.minY + at.y
+        return NSRect(x: line.minX + at.x, y: baseline - mark.ascent, width: mark.width, height: mark.ascent + mark.descent)
+    }
+
+    private func drawEmoji(forCharacterAt index: Int, origin: NSPoint) {
+        guard let storage = textStorage, let rect = emojiRect(forCharacterAt: index),
+              let mark = storage.attribute(.dwEmoji, at: index, effectiveRange: nil) as? EmojiMark,
+              let context = NSGraphicsContext.current?.cgContext else { return }
+        let flipped = NSGraphicsContext.current?.isFlipped ?? true
+        context.saveGState()
+        // CoreText draws upwards from the baseline; the text view is flipped.
+        context.translateBy(x: rect.minX + origin.x, y: rect.minY + mark.ascent + origin.y)
+        if flipped { context.scaleBy(x: 1, y: -1) }
+        context.textMatrix = .identity
+        context.textPosition = .zero
+        CTLineDraw(mark.line, context)
+        context.restoreGState()
+    }
+
     // MARK: Fold controls
 
     /// Edge length of a chevron's click target, and the gap between it and the text.
@@ -443,6 +474,12 @@ final class DWLayoutManager: NSLayoutManager {
         storage.enumerateAttribute(.dwFootnote, in: charRange, options: []) { value, range, _ in
             guard value is FootnoteMark else { return }
             self.drawFootnote(forCharacterAt: range.location, origin: origin)
+        }
+
+        // Emoji (they stand in for hidden `:shortcode:`s). A selection that could cover one touches its shortcode and so shows it.
+        storage.enumerateAttribute(.dwEmoji, in: charRange, options: []) { value, range, _ in
+            guard value is EmojiMark else { return }
+            self.drawEmoji(forCharacterAt: range.location, origin: origin)
         }
 
         // Block-quote bars: one bar per nesting level, spanning contiguous quoted lines.

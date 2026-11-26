@@ -15,6 +15,7 @@ software, each under a licence that is compatible with GPL-3.0, except the math 
 | [SwiftMath](https://github.com/mgriebling/SwiftMath) (commit `dc079d8`, vendored with patches in `Vendor/SwiftMath`) | LaTeX math typesetting (Swift source, compiled into the app) | MIT | © 2023 Computer Inspirations | `ThirdParty/SwiftMath-LICENSE.txt` |
 | [iosMath](https://github.com/kostub/iosMath) (math table `latinmodern-math.plist`, via SwiftMath; SwiftMath is a Swift translation of iosMath) | Font metrics for math layout | MIT | © 2013 MathChat | `ThirdParty/iosMath-LICENSE.txt` |
 | [Latin Modern Math](https://www.gust.org.pl/projects/e-foundry/lm-math) 1.959 (`latinmodern-math.otf`, via SwiftMath) | The math font formulas are drawn in (a separate, unmodified font file) | GUST Font License (LPPL 1.3c with a naming request) | © 2012–2014 B. Jackowski, P. Strzelczyk and P. Pianowski | `ThirdParty/LatinModernMath-GUST-FONT-LICENSE.txt`, `ThirdParty/LPPL-1.3c.txt` |
+| [gemoji](https://github.com/github/gemoji) v4.1.0 (`db/emoji.json`) | The `:shortcode:` emoji names and characters (data only, generated into `EmojiTable.swift` by `scripts/generate-emoji.py`; no code) | MIT | © 2019 GitHub, Inc. | `ThirdParty/gemoji-LICENSE.txt` |
 
 ## Libraries inside the Mermaid bundle
 

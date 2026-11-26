@@ -57,7 +57,9 @@ public enum DocumentHTML {
         // note's Markdown. Slotting the formulas in the same rewrite keeps their U+E003/U+E004 (the document's own become U+FFFD), and
         // the analyzer never takes a formula's content for a reference or a definition, so neither does the export.
         let math = MathExport.exported(text, math: analysis.math, table: footnotes)
-        let markdown = Footnotes.exportText(text, table: footnotes, replacements: math.body)
+        // Every shortcode the editor shows as an emoji becomes that emoji in the same pass (E5, plan D3): the export takes the editor's
+        // decision instead of making its own (none is inside a formula: the analyzer protects formulas from the inline extensions).
+        let markdown = Footnotes.exportText(text, table: footnotes, emoji: analysis.emoji, replacements: math.body)
 
         // Smart punctuation off: the text is shown as typed (the editor's own parse turns it on because only ranges are used there).
         // Through `TableTails`, as the editor's analysis is: a table ends at its last row, and the renderer reads the text that was parsed.
@@ -65,7 +67,9 @@ public enum DocumentHTML {
         let renderer = DocumentRenderer(headingIDs: ids, headingAttributes: attributes, tocRows: TableOfContents(headings: analysis.headings).rows,
                                         source: SourceText(parsed.text), ledger: FootnoteLedger(footnotes), math: math.slots)
         renderer.render(parsed.document)
-        renderer.renderNotes(footnotes) { Footnotes.exportMarkdown(of: $0, table: footnotes, replacements: math.notes[$0.number] ?? []) }
+        renderer.renderNotes(footnotes, emoji: analysis.emoji) {
+            Footnotes.exportMarkdown(of: $0, table: footnotes, emoji: analysis.emoji, replacements: math.notes[$0.number] ?? [])
+        }
 
         let scanned = HTMLSanitizer.scan(renderer.html, openDetails: options.target == .print, allowImageSource: LinkPolicy.isCandidateImageSource)
         let body = scanned.html.replacingOccurrences(of: DocumentRenderer.boundary, with: "")

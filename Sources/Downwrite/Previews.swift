@@ -297,20 +297,184 @@ final class DiagramOverlay {
     init(textView: EditorTextView, palette: Palette) {
         self.textView = textView
         self.palette = palette
+        // CSV/TSV cards exist as views only near what is on screen, so scrolling decides which ones are drawn.
+        if let clip = textView.enclosingScrollView?.contentView {
+            clip.postsBoundsChangedNotifications = true
+            scrollObserver = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.updateTableViews() }
+            }
+        }
     }
 
-    var reservedHeights: [Int: CGFloat] { entries.filter { !hiddenLines.contains($0.key) }.mapValues(\.reserved) }
+    deinit {
+        if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
+    }
+
+    var reservedHeights: [Int: CGFloat] {
+        var out = entries.filter { !hiddenLines.contains($0.key) }.mapValues(\.reserved)
+        for (key, card) in tableCards where !hiddenLines.contains(key) { out[key] = card.reserved }
+        return out
+    }
     var diagramViews: [DiagramView] { entries.values.map(\.view) }
+
+    // MARK: CSV/TSV cards
+
+    /// One CSV/TSV block's card: its table, its measurement for the current width and font (which is its reserved room, made
+    /// synchronously), and a view only while the card is near the visible part of the document.
+    private struct TableCard {
+        var table: DataTable
+        var layout: DataTableCardLayout
+        var lastLine: Int
+        var view: DataTableCardView?
+        var reserved: CGFloat { layout.height + 14 }
+    }
+
+    private var tableCards: [Int: TableCard] = [:]
+    private var tableStyle: DataTableCardStyle?
+    /// Views that scrolled out of view, kept for the next card that scrolls in.
+    private var tableViewPool: [DataTableCardView] = []
+    private var scrollObserver: NSObjectProtocol?
+    /// The most CSV/TSV card views alive at once, and the most kept aside for reuse.
+    static let maxLiveTableCards = 24
+    static let maxPooledTableCards = 6
+    /// How many layouts were measured (for tests: a keystroke measures only the card of the block it changed).
+    private(set) var tableLayoutsMeasured = 0
+
+    /// The live CSV/TSV card views (near the visible area, not folded away).
+    var tableCardViews: [DataTableCardView] { tableCards.values.compactMap(\.view) }
+    /// The card measurement of the block starting at `firstLine` (for tests).
+    func tableCardLayout(firstLine: Int) -> DataTableCardLayout? { tableCards[firstLine]?.layout }
+    func tableCardView(firstLine: Int) -> DataTableCardView? { tableCards[firstLine]?.view }
+
+    /// Keeps one measured card per CSV/TSV block. A block whose table did not change (same source, so the same fingerprint) keeps
+    /// its measurement and its view, wherever it moved; only a changed or new block is measured. Returns whether any room changed.
+    private func syncTables(_ blocks: [(block: PreviewBlock, table: DataTable)], style: DataTableCardStyle?) -> Bool {
+        let width = availableWidth
+        var orphans: [Int: [Int]] = [:]          // fingerprint -> old first lines
+        for (key, card) in tableCards { orphans[card.table.fingerprint, default: []].append(key) }
+        let old = tableCards
+        var next: [Int: TableCard] = [:]
+        var changed = old.count != blocks.count
+        func claim(_ table: DataTable, preferring line: Int) -> TableCard? {
+            guard var keys = orphans[table.fingerprint], !keys.isEmpty else { return nil }
+            let best = keys.indices.min { abs(keys[$0] - line) < abs(keys[$1] - line) }!
+            let key = keys.remove(at: best)
+            orphans[table.fingerprint] = keys
+            guard let card = old[key], card.table == table else { return nil }
+            return card
+        }
+        for (block, table) in blocks {
+            if var card = claim(table, preferring: block.firstLine), let style, card.layout.style == style, abs(card.layout.width - width) < 0.5 {
+                card.lastLine = block.lastLine
+                next[block.firstLine] = card
+                if old[block.firstLine]?.reserved != card.reserved { changed = true }
+                continue
+            }
+            guard let style else { continue }
+            let layout = DataTableCardLayout(table: table, style: style, width: width)
+            tableLayoutsMeasured += 1
+            next[block.firstLine] = TableCard(table: table, layout: layout, lastLine: block.lastLine, view: nil)
+            if old[block.firstLine]?.reserved != layout.height + 14 { changed = true }
+        }
+        // Views of cards that are gone or were measured again go back to the pool; the visible ones are placed in `updateTableViews`.
+        let liveViews = Set(next.values.compactMap { $0.view.map(ObjectIdentifier.init) })
+        for card in old.values { if let v = card.view, !liveViews.contains(ObjectIdentifier(v)) { recycle(v) } }
+        tableCards = next
+        if let style { tableStyle = style }
+        return changed
+    }
+
+    private func recycle(_ view: DataTableCardView) {
+        view.removeFromSuperview()
+        if tableViewPool.count < Self.maxPooledTableCards { tableViewPool.append(view) }
+    }
+
+    /// Measures every card again for the current column width (after a resize or the sidebar opening). Returns whether any room changed.
+    private func remeasureTablesIfWidthChanged() -> Bool {
+        let width = availableWidth
+        guard let style = tableStyle, tableCards.values.contains(where: { abs($0.layout.width - width) >= 0.5 }) else { return false }
+        var changed = false
+        for (key, card) in tableCards {
+            let layout = DataTableCardLayout(table: card.table, style: style, width: width)
+            tableLayoutsMeasured += 1
+            if layout.height != card.layout.height { changed = true }
+            tableCards[key]?.layout = layout
+            card.view?.show(layout)
+        }
+        return changed
+    }
+
+    /// Where the card of the block whose last line is `lastLine` goes: directly under that line's text, as wide as the column.
+    private func tableCardFrame(lastLine: Int, card: TableCard, analysis: MarkdownAnalysis) -> NSRect? {
+        guard let tv = textView, let lm = tv.layoutManager, let total = tv.textStorage?.length, total > 0,
+              lastLine < analysis.lines.count else { return nil }
+        let line = analysis.lines[lastLine]
+        let glyph = lm.glyphIndexForCharacter(at: min(max(0, line.range.location), total - 1))
+        let used = lm.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+        return NSRect(x: tv.textContainerOrigin.x, y: used.maxY + tv.textContainerOrigin.y + 4, width: card.layout.width,
+                      height: max(24, card.layout.height))
+    }
+
+    /// Gives a view to each CSV/TSV card near the visible area (a screen's height above and below it) and takes it from the others,
+    /// laying out text only as far as the visible area reaches. Runs on every scroll and reposition; cheap when nothing changes.
+    func updateTableViews() {
+        guard let tv = textView, let lm = tv.layoutManager, let container = tv.textContainer, let analysis = lastAnalysis,
+              analysis.length == (tv.textStorage?.length ?? -1), !tableCards.isEmpty else { return }
+        let visible = tv.visibleRect
+        let margin = max(visible.height, 200)
+        let near = visible.insetBy(dx: 0, dy: -margin)
+        // Lay out (contiguous layout: everything before it too) only as far as the bottom of the area near the screen.
+        let origin = tv.textContainerOrigin
+        let glyphs = lm.glyphRange(forBoundingRect: near.offsetBy(dx: -origin.x, dy: -origin.y), in: container)
+        let lastChar = glyphs.length > 0 ? lm.characterIndexForGlyph(at: NSMaxRange(glyphs) - 1) : 0
+        var wanted: [(key: Int, frame: NSRect)] = []
+        for key in tableCards.keys.sorted() {
+            guard let card = tableCards[key], !hiddenLines.contains(key), card.lastLine < analysis.lines.count else { continue }
+            if analysis.lines[card.lastLine].range.location > lastChar { break }
+            guard let frame = tableCardFrame(lastLine: card.lastLine, card: card, analysis: analysis), frame.intersects(near) else { continue }
+            wanted.append((key, frame))
+        }
+        if wanted.count > Self.maxLiveTableCards {
+            // (Many tiny cards near the screen: the ones nearest its middle win.)
+            wanted.sort { abs($0.frame.midY - visible.midY) < abs($1.frame.midY - visible.midY) }
+            wanted = Array(wanted.prefix(Self.maxLiveTableCards))
+        }
+        let keep = Set(wanted.map(\.key))
+        for (key, card) in tableCards where card.view != nil && !keep.contains(key) {
+            recycle(card.view!)
+            tableCards[key]?.view = nil
+        }
+        for (key, frame) in wanted {
+            guard var card = tableCards[key] else { continue }
+            if card.view == nil {
+                let v = tableViewPool.popLast() ?? DataTableCardView(palette: palette)
+                v.applyPalette(palette)
+                v.show(card.layout)
+                tv.addSubview(v)
+                card.view = v
+                tableCards[key] = card
+            } else if card.view!.layout?.height != card.layout.height || card.view!.layout?.width != card.layout.width
+                        || card.view!.layout?.shown != card.layout.shown {
+                card.view!.show(card.layout)
+            }
+            if card.view!.frame != frame { card.view!.frame = frame }
+        }
+    }
 
     /// Shows and hides the cards to match the folds (call before `sync`, which also applies it to new cards).
     func setHiddenLines(_ lines: FoldedLines) {
         hiddenLines = lines
         for (key, e) in entries where e.view.isHidden != lines.contains(key) { e.view.isHidden = lines.contains(key) }
+        for (key, card) in tableCards where lines.contains(key) && card.view != nil {
+            recycle(card.view!)
+            tableCards[key]?.view = nil
+        }
     }
 
     func setPalette(_ p: Palette) {
         palette = p
         entries.values.forEach { $0.view.applyPalette(p) }
+        tableCards.values.forEach { $0.view?.applyPalette(p) }
     }
 
     private var availableWidth: CGFloat {
@@ -326,9 +490,20 @@ final class DiagramOverlay {
 
     /// Shows a card for each block and drops the cards of blocks that are gone. `style` is how HTML blocks are drawn: a
     /// different one (theme, font) renders them again.
-    func sync(blocks: [PreviewBlock], dark: Bool, style: HTMLPageStyle) {
+    func sync(blocks allBlocks: [PreviewBlock], dark: Bool, style: HTMLPageStyle, tableStyle: DataTableCardStyle? = nil) {
         guard let tv = textView else { return }
-        let blocks = blocks.filter { if case .math = $0.kind { return false } else { return true } }   // drawn by the math overlay
+        // CSV/TSV cards are measured here and drawn natively; their room is ready before this returns, so the caller's restyle
+        // reserves it (no callback). Everything else is a rendered card below.
+        var tables: [(block: PreviewBlock, table: DataTable)] = []
+        var blocks: [PreviewBlock] = []
+        for b in allBlocks {
+            switch b.kind {
+            case .dataTable(let t): tables.append((b, t))
+            case .math: continue                                    // drawn by the math overlay
+            default: blocks.append(b)
+            }
+        }
+        _ = syncTables(tables, style: tableStyle ?? self.tableStyle)
         // Cards are filed under their block's first line, which moves whenever a line is typed above them. A card whose block
         // has the same content at another line moves with it instead of being thrown away and rendered again.
         let keep = Set(blocks.map(\.firstLine))
@@ -432,6 +607,8 @@ final class DiagramOverlay {
                 }
             case .math:
                 return
+            case .dataTable:
+                return                                     // (never an entry: see `syncTables`)
             case .html(let source):
                 if !firstRender { try? await Task.sleep(nanoseconds: Self.htmlDebounce) }      // typing in the block
                 guard !Task.isCancelled, let self, let style, self.entries[key]?.kind == kind, self.entries[key]?.style == style else { return }
@@ -462,12 +639,15 @@ final class DiagramOverlay {
     /// Places every card just below its block. Call after layout changes.
     func reposition(analysis: MarkdownAnalysis?) {
         lastAnalysis = analysis
+        if remeasureTablesIfWidthChanged() { onReservedHeightsChanged?() }
+        updateTableViews()
         guard let tv = textView, let lm = tv.layoutManager, let analysis else { return }
         let origin = tv.textContainerOrigin
         let width = availableWidth
         let total = tv.textStorage?.length ?? 0
         guard total > 0 else { return }
         for block in analysis.previewBlocks {
+            if case .dataTable = block.kind { continue }
             guard let e = entries[block.firstLine], block.lastLine < analysis.lines.count, !hiddenLines.contains(block.firstLine) else { continue }
             // HTML reflows with the column: after the sidebar opens or the window is resized, measure again.
             if case .html = e.kind, e.hasRendered, abs(e.renderedWidth - width) > 0.5 { start(block.firstLine) }
@@ -497,6 +677,19 @@ final class DiagramOverlay {
         var out: [String] = []
         var previousBottom = -CGFloat.infinity
         for block in analysis.previewBlocks {
+            if case .dataTable = block.kind {
+                // A CSV/TSV card is checked while it has a view (near the screen): under its block, as wide as the column, tall
+                // enough for its rows, and inside the room its block reserves.
+                guard let card = tableCards[block.firstLine], let view = card.view, !hiddenLines.contains(block.firstLine),
+                      let expected = tableCardFrame(lastLine: block.lastLine, card: card, analysis: analysis) else { continue }
+                let frame = view.frame
+                if abs(frame.minY - expected.minY) > 1 { out.append("card for line \(block.firstLine) is at y \(Int(frame.minY)), its text ends at \(Int(expected.minY))") }
+                if abs(frame.width - availableWidth) > 1 { out.append("table card for line \(block.firstLine) is \(Int(frame.width)) pt wide, the column \(Int(availableWidth))") }
+                if frame.height + 0.5 < card.layout.height { out.append("table card for line \(block.firstLine) is \(Int(frame.height)) pt tall, its rows \(Int(card.layout.height))") }
+                if frame.minY < previousBottom - 0.5 { out.append("card for line \(block.firstLine) overlaps the one above it") }
+                previousBottom = frame.maxY
+                continue
+            }
             guard let e = entries[block.firstLine], e.hasRendered, block.lastLine < analysis.lines.count,
                   !hiddenLines.contains(block.firstLine) else { continue }
             let line = analysis.lines[block.lastLine]

@@ -64,9 +64,11 @@ public enum MarkdownAnalyzer {
             MathInfo(kind: $0.kind, range: moved($0.range), sourceRange: moved($0.sourceRange), source: $0.source, firstLine: 0, lastLine: 0)
         }
         let line = LineStyle(range: NSRange(location: 0, length: units.count), contentEnd: units.count)
-        return MarkdownAnalysis(length: units.count, spans: spans, markers: markers, lines: [line], links: links, images: [],
-                                taskBoxes: [], mermaid: [], tables: [], headings: [], imageBlocks: [], htmlBlocks: [], codeBlocks: [],
-                                callouts: [], foldRegions: [], math: math)   // a cell has no footnote definitions: `[^1]` in it stays text
+        var cellAnalysis = MarkdownAnalysis(length: units.count, spans: spans, markers: markers, lines: [line], links: links, images: [],
+                                            taskBoxes: [], mermaid: [], tables: [], headings: [], imageBlocks: [], htmlBlocks: [],
+                                            codeBlocks: [], callouts: [], foldRegions: [], math: math)   // a cell has no footnote definitions: `[^1]` in it stays text
+        cellAnalysis.emoji = whole.emoji.filter { inside($0.range) }.map { EmojiSpan(range: moved($0.range), emoji: $0.emoji) }
+        return cellAnalysis
     }
 }
 
@@ -95,6 +97,9 @@ private struct Builder {
     /// Every formula `MathSyntax` found, in document order.
     var math: [MathInfo] = []
     var tocBlocks: [TOCBlock] = []
+    var emoji: [EmojiSpan] = []
+    var definitionLists: [DefinitionListInfo] = []
+    var dataTables: [DataTableBlock] = []
     /// Top-level headings in document order, with every line each one occupies (`finish` turns them into fold regions).
     var foldHeadings: [(level: Int, lines: ClosedRange<Int>)] = []
     /// List items with content after their first paragraph: the header lines (the paragraph) and the item's last line.
@@ -378,8 +383,15 @@ private struct Builder {
                 lines[l].quoteDepth = line.quoteDepth
                 lines[l].listDepth = line.listDepth
                 lines[l].isListStart = line.isListStart
+                lines[l].definition = line.definition
                 lines[l].listPrefixLength = line.listPrefixLength > 0
                     ? offset(line.range.location + line.listPrefixLength) - lines[l].range.location : 0
+            }
+            emoji += sub.emoji.map { EmojiSpan(range: map($0.range), emoji: $0.emoji) }
+            definitionLists += sub.definitionLists.map {
+                DefinitionListInfo(terms: $0.terms.map { ($0.lowerBound + d.firstLine)...($0.upperBound + d.firstLine) },
+                                   definitions: $0.definitions.map { ($0.lowerBound + d.firstLine)...($0.upperBound + d.firstLine) },
+                                   markers: $0.markers.map(map))
             }
             foundReferences += sub.foundReferences.map { Footnotes.FoundReference(range: map($0.range), labelRange: map($0.labelRange), key: $0.key) }
             math += sub.math.map {
@@ -391,6 +403,7 @@ private struct Builder {
         taskBoxes.sort { $0.range.location < $1.range.location }
         codeBlocks.sort { $0.range.location < $1.range.location }
         tables.sort { $0.range.location < $1.range.location }
+        definitionLists.sort { ($0.terms.first?.lowerBound ?? 0) < ($1.terms.first?.lowerBound ?? 0) }
         links.sort { $0.range.location < $1.range.location }
         math.sort { $0.range.location < $1.range.location }
     }
@@ -445,12 +458,17 @@ private struct Builder {
                 blocks.append(ImageBlock(line: l, range: img.range, alt: img.alt, source: img.source))
             }
         }
-        return MarkdownAnalysis(
+        let sortedEmoji = emoji.sorted { $0.range.location < $1.range.location }
+        var analysis = MarkdownAnalysis(
             length: src.length, spans: spans, markers: markers, lines: lines, links: links, images: images,
-            taskBoxes: taskBoxes, mermaid: mermaid, tables: tables, headings: withPlainTitles(headings), imageBlocks: blocks,
+            taskBoxes: taskBoxes, mermaid: mermaid, tables: tables, headings: withPlainTitles(headings, emoji: sortedEmoji), imageBlocks: blocks,
             htmlBlocks: htmlBlocks, codeBlocks: codeBlocks, callouts: callouts, foldRegions: cellMode || subMode ? [] : foldRegions(),
             math: math, footnotes: footnotes, tocBlocks: tocBlocks
         )
+        analysis.emoji = sortedEmoji
+        analysis.definitionLists = definitionLists
+        analysis.dataTables = dataTables
+        return analysis
     }
 
     /// The regions that can fold. A top-level heading hides everything up to the next top-level heading of the same or a
@@ -496,10 +514,20 @@ private struct Builder {
         return unique
     }
 
-    /// Fills in `HeadingInfo.plainTitle`: each heading line minus the marker ranges that fall on it.
-    private func withPlainTitles(_ headings: [HeadingInfo]) -> [HeadingInfo] {
+    /// Fills in `HeadingInfo.plainTitle`: each heading line minus the marker ranges that fall on it, except that a shortcode's marker
+    /// is replaced by its emoji, as the editor shows it (E6). `title`, which anchors come from, keeps the shortcode.
+    private func withPlainTitles(_ headings: [HeadingInfo], emoji: [EmojiSpan]) -> [HeadingInfo] {
         guard !headings.isEmpty else { return headings }
         let sorted = markers.sorted { $0.range.location < $1.range.location }
+        /// The shortcode whose range is exactly `m` (`emoji` is sorted by location), by binary search.
+        func emojiAt(_ m: NSRange) -> EmojiSpan? {
+            var lo = 0, hi = emoji.count
+            while lo < hi {
+                let mid = (lo + hi) / 2
+                if emoji[mid].range.location < m.location { lo = mid + 1 } else { hi = mid }
+            }
+            return lo < emoji.count && emoji[lo].range == m ? emoji[lo] : nil
+        }
         return headings.map { h in
             var lo = 0, hi = sorted.count
             while lo < hi {
@@ -516,6 +544,7 @@ private struct Builder {
                 if sorted[i].flags.contains(.math) { i += 1; continue }      // a formula's source stays in the title (as specified)
                 if sorted[i].flags.contains(.headingMarker) { sawHeadingMarker = true }
                 if m.location > p { visible += src.units[p..<m.location] }
+                if m.location >= p, let e = emojiAt(m) { visible += Array(e.emoji.utf16) }
                 p = max(p, min(NSMaxRange(m), end))
                 i += 1
             }
@@ -758,6 +787,31 @@ private struct Builder {
             if ls.count == 1 { tocBlocks.append(TOCBlock(line: ls.lowerBound, range: lines[ls.lowerBound].contentRange)) }
         }
         inlineContent(of: p)
+        definitionList(p)
+    }
+
+    /// Records the paragraph as a definition list when `DefinitionListSyntax` says it is one: a role per line, and per definition a plain
+    /// marker (the `:` and its whitespace) that reveals with its line. Lines and offsets are read from the parsed text and mapped back.
+    private mutating func definitionList(_ p: Paragraph) {
+        guard !cellMode, let found = DefinitionListSyntax.match(p, in: parsedSrc) else { return }
+        func line(_ parsed: Int) -> Int { min(tails.map { $0.originalLine(ofParsed: parsed) } ?? parsed, src.lineCount - 1) }
+        var info = DefinitionListInfo(terms: [], definitions: [], markers: [])
+        for item in found.items {
+            let lines = line(item.lines.lowerBound)...max(line(item.lines.lowerBound), line(item.lines.upperBound))
+            for l in lines { self.lines[l].definition = item.isTerm ? .term : .definition }
+            if item.isTerm {
+                info.terms.append(lines)
+            } else {
+                info.definitions.append(lines)
+                if let m = item.marker {
+                    let start = original(m.location)
+                    let r = NSRange(location: start, length: original(NSMaxRange(m)) - start)
+                    info.markers.append(r)
+                    addMarker(r, reveal: lineReveal(lines.lowerBound))
+                }
+            }
+        }
+        definitionLists.append(info)
     }
 
     private mutating func blockQuote(_ q: BlockQuote, _ ctx: Context) {
@@ -820,6 +874,11 @@ private struct Builder {
         let whole = NSRange(location: src.lineStarts[l0], length: src.lineContentEnds[l1] - src.lineStarts[l0])
         addSpan(whole, .codeBlock)
         recordCopyableText(c, range: whole, lines: l0...l1)
+        // A CSV/TSV fence gets a card at any depth (V4). Before the fence check below, which reads a fence inside a quote (`> ```csv`) as an
+        // indented block because its first non-space character is the `>`: cmark's info string is the one decider, as in the export.
+        if !cellMode, let table = DataTableSyntax.table(for: c) {
+            dataTables.append(DataTableBlock(range: whole, firstLine: l0, lastLine: l1, table: table))
+        }
         guard fenceLen >= 3 else {                      // indented code block
             for l in ls { lines[l].kind = .codeBlock }
             return
@@ -1025,9 +1084,10 @@ private struct Builder {
 
     private mutating func inlineContent(of container: Markup) {
         var protected: [NSRange] = []
+        let firstLink = links.count
         inline(container, &protected, parent: nil)
         guard let cr = range(of: container), cr.length > 0 else { return }
-        extensions(in: cr, protected: protected)
+        extensions(in: cr, protected: protected, firstLink: firstLink)
         // Superscripts come from the one recogniser the export uses too, run on the tree and the text cmark parsed.
         for run in SupSubSyntax.superscripts(in: container, positions: positions) {
             let r = original(run.range), open = original(run.open), close = original(run.close)
@@ -1218,9 +1278,20 @@ private struct Builder {
         return math[lo..<end]
     }
 
-    private mutating func extensions(in container: NSRange, protected given: [NSRange]) {
-        // Nothing inside a formula is highlight, a footnote or a bare URL, and a bare URL that runs into one is not linked.
-        let protected = given + formulas(overlapping: container).map(\.range)
+    /// True when a link's source is a CommonMark autolink: `<scheme:…>` or `<name@host>`, with no whitespace inside. An `<a href="…">`
+    /// pair (which also starts with `<`) has a space and is not one.
+    static func isAutolinkSource(_ text: String) -> Bool {
+        guard text.hasPrefix("<"), text.hasSuffix(">"), text.count > 2 else { return false }
+        let inner = text.dropFirst().dropLast()
+        guard !inner.contains(where: { $0 == " " || $0 == "\t" || $0 == "\n" || $0 == "\r" || $0 == "<" || $0 == ">" }) else { return false }
+        return inner.contains("@") || inner.contains(":")
+    }
+
+    /// `firstLink`: the first entry of `links` recorded for this container (its autolinks are among the ones after it).
+    private mutating func extensions(in container: NSRange, protected given: [NSRange], firstLink: Int) {
+        // Nothing inside a formula is highlight, a footnote, a bare URL or an emoji, and a bare URL that runs into one is not linked.
+        let formulaRanges = formulas(overlapping: container).map(\.range)
+        let protected = given + formulaRanges
         var units = Array(src.units[container.location..<NSMaxRange(container)])
         for p in protected {
             let a = max(container.location, p.location), b = min(NSMaxRange(container), NSMaxRange(p))
@@ -1236,14 +1307,30 @@ private struct Builder {
             addMarker(NSRange(location: r.location, length: 2), reveal: r)
             addMarker(NSRange(location: NSMaxRange(r) - 2, length: 2), reveal: r)
         }
+        var bareURLs: [NSRange] = []
         for m in InlineExtensions.bareURL.matches(in: s, range: whole) {
             let r = shift(m.range)
+            bareURLs.append(r)
             let overlapsLink = links.contains { NSIntersectionRange($0.range, r).length > 0 }
             let inProtected = protected.contains { NSIntersectionRange($0, r).length > 0 }
             guard !overlapsLink, !inProtected else { continue }
             let text = src.string(r)
             addSpan(r, .link)
             links.append(LinkSpan(range: r, textRange: r, destination: InlineExtensions.destination(forBareURL: text)))
+        }
+        // `:shortcode:` emoji (E1, E2), on the same buffer (code, link destinations and inline HTML are already masked), but never in a
+        // bare URL, an autolink (`<https://…>` is a `Link` whose text is the URL) or a formula (`$a :x: b$`, `$$…$$`: TeX, not prose; `MathSyntax`'s, masked above, and refused again here). A link
+        // written as `<a href>…</a>` is not one: its text counts as text (E1).
+        let hits = Emoji.shortcodes(in: units)
+        guard !hits.isEmpty else { return }
+        let autolinks = links[firstLink...].filter { $0.range.length > 0 && Self.isAutolinkSource(src.string($0.range)) }.map(\.range)
+        for hit in hits {
+            let r = shift(hit.range)
+            guard !bareURLs.contains(where: { NSIntersectionRange($0, r).length > 0 }),
+                  !autolinks.contains(where: { NSIntersectionRange($0, r).length > 0 }),
+                  !formulaRanges.contains(where: { NSIntersectionRange($0, r).length > 0 }) else { continue }
+            emoji.append(EmojiSpan(range: r, emoji: hit.emoji))
+            addMarker(r, reveal: r)
         }
     }
 }

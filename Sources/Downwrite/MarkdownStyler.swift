@@ -239,10 +239,12 @@ final class MarkdownStyler {
         look.bold = header
         storage.beginEditing()
         storage.setAttributes(base, range: all)
-        for run in analysis.runs(in: all, selection: selection) {
+        let runs = analysis.runs(in: all, selection: selection)
+        for run in runs {
             let attrs = runAttributes(run.flags, line: line, look: look)
             if !attrs.isEmpty { storage.addAttributes(attrs, range: run.range) }
         }
+        applyEmoji(analysis.emoji, line: line, runs: runs, storage: storage, look: look)
         storage.endEditing()
     }
 
@@ -362,6 +364,12 @@ final class MarkdownStyler {
 
         applyInlineMath(line: index, analysis: analysis, runs: runs, storage: storage, look: look, font: font, preview: preview)
         applyFootnoteMarks(onLine: index, analysis: analysis, runs: runs, storage: storage, look: look, font: font)
+        // Hidden shortcodes are drawn as their emoji (after the branches above: a line that is only `:tada:` has every character
+        // hidden, and the emoji's own advance replaces the zero one `keepLineMetrics` gave it there).
+        let shortcodes = analysis.emojiIndices(onLine: index)
+        if !shortcodes.isEmpty {
+            applyEmoji(analysis.emoji[shortcodes], line: line, runs: runs, storage: storage, look: look)
+        }
 
         if let header = preview.foldHeaders[index] {
             applyFoldMarks(header, line: line, index: index, runs: runs, storage: storage, task: task)
@@ -395,6 +403,43 @@ final class MarkdownStyler {
                                     font: typography.font(size: look.size, bold: look.bold, mono: look.mono), raise: 0, gap: 0)
             storage.addAttribute(.dwFootnote, value: mark, range: NSRange(location: token.location, length: 1))
             keepLineMetrics(storage, at: token.location, font: font, advance: mark.advance)
+        }
+    }
+
+    /// CoreText's measurement of each emoji in each font, so a restyle does not measure 5,800 shortcodes again (it was about a fifth of
+    /// opening a document full of them). Each mark is still a new object with the same values, so `StyleDiff` compares them by value.
+    /// Bounded: emptied when it reaches `maxEmojiMetrics` entries.
+    private var emojiMetricsCache: [EmojiMetricsKey: EmojiMark.Metrics] = [:]
+    private struct EmojiMetricsKey: Hashable { var emoji: String; var font: NSFont }
+    static let maxEmojiMetrics = 512
+
+    private func emojiMetrics(_ emoji: String, _ font: NSFont) -> EmojiMark.Metrics {
+        let key = EmojiMetricsKey(emoji: emoji, font: font)
+        if let hit = emojiMetricsCache[key] { return hit }
+        if emojiMetricsCache.count >= Self.maxEmojiMetrics { emojiMetricsCache.removeAll(keepingCapacity: true) }
+        let m = EmojiMark.Metrics(emoji: emoji, font: font)
+        emojiMetricsCache[key] = m
+        return m
+    }
+
+    /// How many measurements are cached (for tests).
+    var emojiMetricsCount: Int { emojiMetricsCache.count }
+
+    /// Every shortcode in `spans` whose marker is hidden (decided by the marker's reveal, through the runs: a table shown as source keeps
+    /// every marker visible) gets an `EmojiMark` on its first character. That character takes the font the shortcode would have if it
+    /// showed (heading size, bold …) and a kern that makes it advance exactly the emoji's width; the rest of the shortcode stays hidden.
+    private func applyEmoji<S: Sequence, R: Collection>(_ spans: S, line: LineStyle, runs: R, storage: NSTextStorage, look: LineLook)
+        where S.Element == EmojiSpan, R.Element == StyleRun {
+        for span in spans {
+            let at = span.range.location
+            guard span.range.length > 0, NSMaxRange(span.range) <= storage.length,
+                  let run = runs.first(where: { NSLocationInRange(at, $0.range) }), run.flags.contains(.hidden) else { continue }
+            var shown = run.flags
+            shown.remove(.hidden)
+            let font = (runAttributes(shown, line: line, look: look)[.font] as? NSFont) ?? typography.font(size: look.size, bold: look.bold, mono: look.mono)
+            let mark = EmojiMark(emoji: span.emoji, font: font, metrics: emojiMetrics(span.emoji, font))
+            storage.addAttribute(.dwEmoji, value: mark, range: NSRange(location: at, length: 1))
+            keepLineMetrics(storage, at: at, font: font, advance: mark.width)
         }
     }
 
@@ -450,6 +495,9 @@ final class MarkdownStyler {
         let width = (storage.attributedSubstring(from: range).string as NSString).size(withAttributes: [.font: font]).width
         storage.addAttributes([.font: font, .kern: advance - width], range: range)
     }
+
+    /// The indent of a definition: the print page's list indent (1.6 em), so editor and paper use the same step.
+    func definitionIndent(_ size: CGFloat) -> CGFloat { (1.6 * size).rounded() }
 
     /// Edge length of a task checkbox for body text of `size`.
     private func checkboxSide(_ size: CGFloat) -> CGFloat { (size * 0.82).rounded() }
@@ -533,6 +581,17 @@ final class MarkdownStyler {
         // Every line of a footnote definition (numbered, unused or duplicate) reads as a note (spec R8); inline styling inside it still
         // colours its own runs.
         if case .body = line.kind, footnoteLines.isDefinitionLine(index) { look.color = palette.secondaryText.nsColor }
+        // Definition lists (D3): a term is bold, a definition hangs one list indent in, wrapped lines too (its `: ` hides off the line).
+        if case .body = line.kind {
+            switch line.definition {
+            case .term: look.bold = true
+            case .definition:
+                let indent = definitionIndent(look.size)
+                p.firstLineHeadIndent += indent
+                p.headIndent += indent
+            case .none: break
+            }
+        }
         if line.listPrefixLength > 0, case .body = line.kind {
             var prefixRange = NSRange(location: line.range.location, length: min(line.listPrefixLength, line.contentEnd - line.range.location))
             var extra: CGFloat = 0

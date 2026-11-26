@@ -75,6 +75,8 @@ extension EditorHarness {
         lines.append("grids " + (grids.isEmpty ? "none" : grids.enumerated().map { "\($0.offset) \(r($0.element.frame))" }.joined(separator: ", ")))
         let cards = coordinator.overlay.diagramViews
         lines.append("cards " + (cards.isEmpty ? "none" : cards.enumerated().map { "\($0.offset) \(r($0.element.frame))" }.joined(separator: ", ")))
+        let tables = coordinator.overlay.tableCardViews
+        lines.append("table cards " + (tables.isEmpty ? "none" : tables.enumerated().map { "\($0.offset) \(r($0.element.frame))" }.joined(separator: ", ")))
         return lines.joined(separator: "\n")
     }
 }
@@ -221,4 +223,13 @@ func longPlainDocument(paragraphs: Int = 300, words: Int = 60) -> String {
     return (0..<paragraphs).map { p in
         (0..<words).map { vocabulary[(p * 7 + $0 * 3) % vocabulary.count] }.joined(separator: " ")
     }.joined(separator: "\n\n")
+}
+
+extension XCTestCase {
+    /// Closes the harness's window when the test ends (the harness itself leaves it open, so a long run piles windows up).
+    @MainActor func closeWhenDone(_ h: EditorHarness) {
+        let w = h.window
+        w.isReleasedWhenClosed = false                     // the test owns the window; closing must not release it a second time
+        addTeardownBlock { MainActor.assumeIsolated { w.close() } }
+    }
 }

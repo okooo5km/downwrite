@@ -264,6 +264,13 @@ final class PrintStyleTests: XCTestCase {
         XCTAssertEqual(declarations("li>ul", in: print)["margin-bottom"], "0", "a nested list adds no gap after itself")
     }
 
+    func testADefinitionListHasBoldTermsAndIndentedDefinitions() {
+        for css in [screen, print] {
+            XCTAssertEqual(declarations("dt", in: css)["font-weight"], "700")
+            XCTAssertEqual(declarations("dd", in: css)["margin"], "0 0 .3em 1.6em", "one list indent, as in the editor")
+        }
+    }
+
     func testBackgroundsAreKeptWhenPrinting() {
         for css in [screen, print] {
             XCTAssertTrue(css.contains("print-color-adjust:exact"))

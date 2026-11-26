@@ -40,7 +40,7 @@ final class DocumentRenderer {
     /// Where the sub/superscript recogniser's inline nodes are in `source`, measured once per block (`InlinePositions`).
     private let positions: InlinePositions
     private var nextHeading = 0
-    /// Whether a top-level quote may be a callout: not in a footnote's body, where the editor does not show one either.
+    /// Whether a top-level quote may be a callout and a CSV/TSV fence a table: not in a footnote's body, where the editor shows neither.
     private let allowsCallouts: Bool
     /// The number of the first diagram slot this renderer writes (a note's renderer continues the body's numbering).
     private let firstDiagram: Int
@@ -118,7 +118,7 @@ final class DocumentRenderer {
     /// The notes section (footnotes spec R14), after everything else: one `<li id="fn-N">` per numbered note in number order, its body
     /// rendered from its Markdown like the rest of the document (no heading ids, no callouts), and one back-link per reference at the
     /// end of its last paragraph, or in a paragraph of its own when it does not end with one.
-    func renderNotes(_ table: FootnoteTable, markdown: ((FootnoteNote) -> String)? = nil) {
+    func renderNotes(_ table: FootnoteTable, emoji: [EmojiSpan] = [], markdown: ((FootnoteNote) -> String)? = nil) {
         guard !table.notes.isEmpty else { return }
         html += "<section class=\"footnotes\" data-footnotes>\n<ol>\n"
         endBlock()
@@ -126,7 +126,7 @@ final class DocumentRenderer {
             let n = note.number
             html += "<li id=\"fn-\(n)\">\n"
             endBlock()
-            let text = markdown?(note) ?? Footnotes.exportMarkdown(of: note, table: table)
+            let text = markdown?(note) ?? Footnotes.exportMarkdown(of: note, table: table, emoji: emoji)
             let parsed = TableTails.parse(text, options: [.disableSmartOpts])
             let inner = DocumentRenderer(headingIDs: [], source: SourceText(parsed.text), allowsCallouts: false, allowsTOC: false,
                                          firstDiagram: firstDiagram + diagrams.count, ledger: ledger, math: math)
@@ -147,7 +147,8 @@ final class DocumentRenderer {
 
     private func note(_ document: Document, backlinks: String) {
         let kids = Array(document.children)
-        if let last = kids.last as? Paragraph {
+        // A last paragraph that is a definition list is a `<dl>` here too (as in the editor), so its back-links get a paragraph of their own.
+        if let last = kids.last as? Paragraph, DefinitionListSyntax.match(last, in: source) == nil {
             blocks(Array(kids.dropLast()))
             html += "<p>" + inlines(of: last) + " " + backlinks + "</p>\n"
         } else {
@@ -200,19 +201,73 @@ final class DocumentRenderer {
     /// block is raw HTML, which may open a tag that closes several blocks later.
     private func blocks(of parent: Markup) { blocks(Array(parent.children)) }
 
+    /// One block, or a run of sibling paragraphs that are definition lists (D4: one `<dl>`, kept with a heading before it as a whole).
+    private enum Unit {
+        case node(Markup)
+        case definitions([(Paragraph, DefinitionListMatch)])
+    }
+
+    private func units(_ kids: [Markup]) -> [Unit] {
+        var out: [Unit] = []
+        var group: [(Paragraph, DefinitionListMatch)] = []
+        for kid in kids {
+            if let p = kid as? Paragraph, let m = DefinitionListSyntax.match(p, in: source) { group.append((p, m)); continue }
+            if !group.isEmpty { out.append(.definitions(group)); group = [] }
+            out.append(.node(kid))
+        }
+        if !group.isEmpty { out.append(.definitions(group)) }
+        return out
+    }
+
+    private func unit(_ u: Unit) {
+        switch u {
+        case .node(let n): block(n)
+        case .definitions(let group): definitionList(group)
+        }
+    }
+
     private func blocks(_ kids: [Markup]) {
+        let us = units(kids)
+        // (A display formula's pseudo-heading is no heading: `isHeading(_:)`.)
+        func isHeadingUnit(_ u: Unit) -> Bool { if case .node(let n) = u { return isHeading(n) }; return false }
+        func mayJoin(_ u: Unit) -> Bool { if case .node(let n) = u { return Self.mayJoinAHeading(n) }; return true }
         var i = 0
-        while i < kids.count {
-            guard isHeading(kids[i]) else { block(kids[i]); i += 1; continue }
+        while i < us.count {
+            guard isHeadingUnit(us[i]) else { unit(us[i]); i += 1; continue }
             var j = i
-            while j < kids.count, isHeading(kids[j]) { j += 1 }
-            let end = (j < kids.count && Self.mayJoinAHeading(kids[j])) ? j + 1 : j
+            while j < us.count, isHeadingUnit(us[j]) { j += 1 }
+            let end = (j < us.count && mayJoin(us[j])) ? j + 1 : j
             let wrap = end - i > 1
             if wrap { html += "<div class=\"keep\">\n" }
-            for k in i..<end { block(kids[k]) }
+            for k in i..<end { unit(us[k]) }
             if wrap { html += "</div>\n"; endBlock() }
             i = end
         }
+    }
+
+    /// A `<dl>` from definition-list paragraphs (decided by `DefinitionListSyntax`, the editor's own rule): a `<dt>` per term and a `<dd>`
+    /// per definition, with the inline content a paragraph would get; a definition's first text loses its `:` and the whitespace after it.
+    private func definitionList(_ group: [(Paragraph, DefinitionListMatch)]) {
+        html += "<dl>\n"
+        for (paragraph, match) in group {
+            let kids = Array(paragraph.inlineChildren)
+            for item in match.items {
+                var part = Array(kids[item.children])
+                var lead = 0
+                // The marker text node stays (cut at the front when written), so its place in the source is still known: superscripts,
+                // subscripts and footnote references in it are read from the paragraph as anywhere else (as a callout's title is).
+                if !item.isTerm, let marker = part.first as? Text {
+                    let rest = marker.string.dropFirst().drop(while: { $0 == " " || $0 == "\t" })
+                    if rest.isEmpty { part.removeFirst() } else { lead = marker.string.utf16.count - rest.utf16.count }
+                }
+                let tag = item.isTerm ? "dt" : "dd"
+                html += "<\(tag)>" + inlines(of: Paragraph(part), dropLeading: lead, runsOf: paragraph,
+                                             caretBase: Self.carets(in: Array(kids[..<item.children.lowerBound]))) + "</\(tag)>\n"
+                endBlock()
+            }
+        }
+        html += "</dl>\n"
+        endBlock()
     }
 
     /// Whether a block can be wrapped together with the heading before it: anything but raw HTML that is not self-contained (a `<details>`
@@ -260,8 +315,12 @@ final class DocumentRenderer {
                 if !tocHTML.isEmpty { html += tocHTML; endBlock() }
                 return
             }
-            html += "<p>" + inlines(of: p) + "</p>\n"
-            endBlock()
+            if let m = DefinitionListSyntax.match(p, in: source) {
+                definitionList([(p, m)])
+            } else {
+                html += "<p>" + inlines(of: p) + "</p>\n"
+                endBlock()
+            }
         case let q as BlockQuote:
             if allowsCallouts, let match = CalloutSyntax.match(q, in: source) {
                 callout(q, match)
@@ -309,6 +368,7 @@ final class DocumentRenderer {
                 calloutTitleSentinels = sentinels(inSourceOf: marker)
                 var rest = Substring(marker.string)
                 rest = rest.firstIndex(of: "]").map { rest[rest.index(after: $0)...] } ?? ""
+                if rest.first == "+" || rest.first == "-" { rest = rest.dropFirst() }   // the fold sign (`CalloutSyntax` accepted it)
                 rest = rest.drop(while: { $0 == " " || $0 == "\t" })
                 // The node itself stays (cut at the front when written), so its place in the source is still known.
                 if rest.isEmpty { kids.removeFirst() } else { lead = marker.string.utf16.count - rest.utf16.count }
@@ -336,6 +396,9 @@ final class DocumentRenderer {
         if language.lowercased() == "mermaid" {
             diagrams.append(c.code.hasSuffix("\n") ? String(c.code.dropLast()) : c.code)
             html += Self.slot(firstDiagram + diagrams.count - 1) + "\n"
+        } else if allowsCallouts, let table = DataTableSyntax.match(c) {
+            // A CSV/TSV fence (V5): the markup a GFM table of the same cells gets, from the one function the editor's card uses too.
+            html += DataTableHTML.table(table)
         } else {
             let cls = HighlightMarkup.languageClass(language).map { " class=\"language-\($0)\"" } ?? ""
             // Only a block the editor can place is coloured, so the two agree on every block (`CodePlacement.isPlaceable`).
@@ -380,16 +443,17 @@ final class DocumentRenderer {
         html += task == nil ? "<li>" : (task == .checked ? "<li class=\"task done\">" : "<li class=\"task\">")
         var rest = kids[...]
         if task != nil { html += "<span class=\"box\"></span>" }
-        if let first = kids.first as? Paragraph, tight || task != nil {
+        let firstIsList = (kids.first as? Paragraph).map { DefinitionListSyntax.match($0, in: source) != nil } ?? false
+        if let first = kids.first as? Paragraph, !firstIsList, tight || task != nil {
             // The item's own text, without a paragraph around it: a tight list, or the line a task box belongs to.
             html += (task != nil ? "<span class=\"t\">" : "") + inlines(of: first) + (task != nil ? "</span>" : "")
             rest = kids.dropFirst()
-        } else if !tight {
+        } else if !tight || firstIsList {
             html += "\n"
         }
-        for child in rest {
-            if tight || task != nil, !(child is Paragraph) { html += "\n" }
-            block(child)
+        for u in units(Array(rest)) {
+            if tight || task != nil, case .node(let child) = u, !(child is Paragraph) { html += "\n" }
+            unit(u)
         }
         html += "</li>\n"
         endBlock()
@@ -409,8 +473,7 @@ final class DocumentRenderer {
                 for line in plainText(of: cell).components(separatedBy: "\n") { longest[i] = max(longest[i], Footnotes.drawnLength(line)) }
             }
         }
-        let weights = longest.count > PrintStyle.maxWeightedColumns ? "" :
-            longest.enumerated().map { "--w\($0.offset + 1):\(min(max($0.element, 4), 40))" }.joined(separator: ";")
+        let weights = PrintStyle.columnWeights(longest)
         html += "<div class=\"dw-table\"><table" + (weights.isEmpty ? "" : " style=\"\(weights)\"") + ">\n<thead>\n"
         tableRow(headCells, tag: "th", alignments: alignments)
         html += "</thead>\n"

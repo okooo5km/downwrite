@@ -119,12 +119,12 @@ final class ThemeCatalogTests: XCTestCase {
         }
     }
 
-    /// Any two of the five are told apart by colour alone on the six built-in themes: CIE76 ΔE*ab of at least 25 (the closest
+    /// Any two of the GitHub five are told apart by colour alone on the six built-in themes: CIE76 ΔE*ab of at least 25 (the closest
     /// pair, Note and Important, is about 31 at worst, so there is room). Imported pages near luminance 0.18 can converge; the
     /// icon and the type name still tell those apart (spec R16).
     func testCalloutColoursArePairwiseDistinctOnEveryBuiltInTheme() {
         for t in ThemeCatalog.builtIn {
-            let kinds = CalloutKind.allCases
+            let kinds = CalloutKind.github
             for i in kinds.indices {
                 for j in kinds.indices where j > i {
                     let d = deltaE(t.palette.calloutColor(kinds[i]), t.palette.calloutColor(kinds[j]))
@@ -187,6 +187,24 @@ final class ThemeCatalogTests: XCTestCase {
                 for j in named.indices where j > i {
                     let d = deltaE(named[i].1, named[j].1)
                     XCTAssertGreaterThanOrEqual(d, 15, "\(t.id): \(named[i].0) vs \(named[j].0) ΔE*ab \(d)")
+                }
+            }
+        }
+    }
+
+    /// C5: Obsidian's kinds share hues as Obsidian does (info and todo are note's blue, failure, danger and bug are caution's red,
+    /// success is tip's green, example is important's purple); abstract, question and quote have hues of their own.
+    func testObsidianKindsShareOrOwnTheirHues() {
+        for t in ThemeCatalog.builtIn {
+            let p = t.palette
+            for (kind, same) in [(CalloutKind.info, CalloutKind.note), (.todo, .note), (.success, .tip), (.failure, .caution),
+                                 (.danger, .caution), (.bug, .caution), (.example, .important)] {
+                XCTAssertEqual(p.calloutColor(kind), p.calloutColor(same), "\(t.id) \(kind) is \(same)'s colour")
+            }
+            let own = [CalloutKind.abstract, .question, .quote]
+            for kind in own {
+                for other in CalloutKind.allCases where other != kind {
+                    XCTAssertNotEqual(p.calloutColor(kind), p.calloutColor(other), "\(t.id) \(kind) vs \(other)")
                 }
             }
         }

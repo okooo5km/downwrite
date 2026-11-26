@@ -95,6 +95,34 @@ final class MathOverlayTests: XCTestCase {
         XCTAssertEqual(h.coordinator.tocOverlay.layoutProblems(), [], h.geometryReport())
     }
 
+    /// Merge with the extension pack: a CSV card directly above and below display blocks: each overlay reserves room on its own
+    /// block's line, and no card overlaps another.
+    func testACSVCardBesideDisplayBlocksDoesNotCollide() throws {
+        let text = "Intro.\n\n$$\n\(Self.quadratic)\n$$\n```csv\na,b\n1,$2\n```\n$$\n\\sum_{i=1}^{n} i\n$$\n\nThe end.\n"
+        let h = MathProbe.harness(text)
+        h.pinColumnWidth()
+        h.select(h.storage.length)
+        for _ in 0..<2 {
+            settle(h)
+            h.coordinator.overlay.reposition(analysis: h.coordinator.analysis)
+        }
+        XCTAssertEqual(blocks(h).count, 2, "precondition: two display blocks")
+        XCTAssertEqual(h.coordinator.analysis.dataTables.count, 1, "precondition: a CSV card")
+        let csvLine = h.coordinator.analysis.dataTables[0].firstLine
+        let heights = h.coordinator.preview.heights
+        let lines = blocks(h).map(\.firstLine) + [csvLine]
+        XCTAssertEqual(Set(lines).count, 3)
+        for l in lines { XCTAssertGreaterThan(heights[l] ?? 0, 10, "room for line \(l): \(heights)") }
+        var frames = overlay(h).cards.map(\.frame) + h.coordinator.overlay.tableCardViews.map(\.frame)
+        XCTAssertEqual(frames.count, 3)
+        frames.sort { $0.minY < $1.minY }
+        for (a, b) in zip(frames, frames.dropFirst()) {
+            XCTAssertLessThanOrEqual(a.maxY, b.minY + 0.5, "cards overlap: \(a) and \(b)\n\(h.geometryReport())")
+        }
+        XCTAssertEqual(overlay(h).layoutProblems(analysis: h.coordinator.analysis), [], h.geometryReport())
+        XCTAssertEqual(h.coordinator.overlay.layoutProblems(analysis: h.coordinator.analysis), [], h.geometryReport())
+    }
+
     func testEveryDisplayBlockHasOneCardAndInlineFormulasHaveNone() throws {
         let h = MathProbe.harness(Self.document)
         settle(h)

@@ -194,4 +194,33 @@ final class EditorBehaviourTests: XCTestCase {
         h.textView.undoManager?.undo()
         XCTAssertEqual(h.textView.string, "x\n\n", "one undo takes the whole block back out")
     }
+
+    // MARK: Emoji (E3)
+
+    func testArrowKeysAcrossAHiddenShortcodeShowItAndCopyGivesTheShortcode() throws {
+        let text = "Party :tada: end"
+        let h = EditorHarness(text: text)
+        closeWhenDone(h)
+        h.window.makeFirstResponder(h.textView)
+        let at = h.index(of: ":tada:"), end = at + 6
+        h.select(at - 1)
+        XCTAssertNotNil(h.attrs(at: at)[.dwEmoji], "precondition: the emoji shows next to the caret")
+        h.textView.moveRight(nil)
+        XCTAssertEqual(h.textView.selectedRange().location, at)
+        XCTAssertNil(h.attrs(at: at)[.dwEmoji], "the caret touches the shortcode: its text shows")
+        for _ in 0..<6 { h.textView.moveRight(nil) }
+        XCTAssertEqual(h.textView.selectedRange().location, end, "the caret walks through the shortcode one character at a time")
+        XCTAssertNil(h.attrs(at: at)[.dwEmoji])
+        h.textView.moveRight(nil)
+        XCTAssertNotNil(h.attrs(at: at)[.dwEmoji], "past it, the emoji is back")
+        for _ in 0..<2 { h.textView.moveLeft(nil) }
+        XCTAssertEqual(h.textView.selectedRange().location, end - 1, "moving left enters it again")
+        XCTAssertNil(h.attrs(at: at)[.dwEmoji])
+
+        // What Copy writes is the selected characters (a named pasteboard refuses `writeSelection` in the test process).
+        h.select(0, text.utf16.count)
+        XCTAssertEqual(h.textView.attributedSubstring(forProposedRange: h.textView.selectedRange(), actualRange: nil)?.string, text,
+                       "the selection holds the shortcode, not the emoji")
+        XCTAssertEqual(h.box.value, text, "the document keeps the shortcode")
+    }
 }
