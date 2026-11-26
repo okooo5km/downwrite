@@ -20,6 +20,19 @@ final class DiagramCanvas: NSView {
 
     required init?(coder: NSCoder) { fatalError("not supported") }
 
+    /// The picture is fitted to the bounds, so a new size is a new picture: without a redraw the layer would stretch the
+    /// old bitmap to the new shape (the column narrowing squashed diagrams). A new backing scale needs one too.
+    override func setFrameSize(_ newSize: NSSize) {
+        let changed = newSize != frame.size
+        super.setFrameSize(newSize)
+        if changed { needsDisplay = true }
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        needsDisplay = true
+    }
+
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override var isOpaque: Bool { false }
@@ -31,7 +44,13 @@ final class DiagramCanvas: NSView {
         setAccessibilityLabel(label)
     }
 
+    /// How many times the view drew, and at what size the last time (tests).
+    private(set) var drawCount = 0
+    private(set) var lastDrawnSize: CGSize?
+
     override func draw(_ dirtyRect: NSRect) {
+        drawCount += 1
+        lastDrawnSize = bounds.size
         guard let drawing, let ctx = NSGraphicsContext.current?.cgContext else { return }
         Self.draw(drawing, in: ctx, fitting: bounds)
     }

@@ -394,6 +394,125 @@ final class DiagramCanvasTests: XCTestCase {
         XCTAssertEqual(pie.accessibilityLabel(), "Diagram: pie")
     }
 
+    // MARK: A resized canvas is drawn again (final review P1)
+
+    /// The ink box of what the canvas's layer renders at its current bounds. `CALayer.render(in:)` on a view's backing
+    /// layer draws through the view (an honest readout of the stale bitmap does not exist: the layer's contents are a private
+    /// `NSViewBackingLayerContents`), so this checks the shape a draw at the new size gives; whether that draw happened at all
+    /// is what `drawCount` and `lastDrawnSize` show.
+    private func layerInk(_ view: NSView) -> (width: CGFloat, height: CGFloat, pixels: Int) {
+        let layer = view.layer!
+        let scale: CGFloat = 2
+        let w = Int(view.bounds.width * scale), h = Int(view.bounds.height * scale)
+        let lum = luminance(width: w, height: h) { ctx in
+            ctx.scaleBy(x: scale, y: scale)
+            layer.render(in: ctx)
+        }
+        var box = (minX: Int.max, minY: Int.max, maxX: -1, maxY: -1), count = 0
+        for y in 0..<h {
+            for x in 0..<w where lum[y * w + x] < 0.9 {
+                count += 1
+                box = (min(box.minX, x), min(box.minY, y), max(box.maxX, x), max(box.maxY, y))
+            }
+        }
+        guard count > 0 else { return (0, 0, 0) }
+        return (CGFloat(box.maxX - box.minX + 1) / scale, CGFloat(box.maxY - box.minY + 1) / scale, count)
+    }
+
+    private func hostedCanvas(_ drawing: DiagramDrawing, size: NSSize) -> DiagramCanvas {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        windows.append(window)
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 400))
+        content.wantsLayer = true
+        window.contentView = content
+        let canvas = DiagramCanvas(frame: NSRect(origin: .zero, size: size))
+        canvas.drawing = drawing
+        content.addSubview(canvas)
+        window.orderFront(nil)
+        return canvas
+    }
+
+    private func display(_ view: NSView) {
+        view.window?.displayIfNeeded()
+        view.displayIfNeeded()
+        CATransaction.flush()
+    }
+
+    private func wideDrawing() throws -> DiagramDrawing {
+        let source = "flowchart LR\n  A[Alpha] --> B[Beta] --> C[Gamma] --> D[Delta]"
+        guard case .svg(let svg, _, _) = NativeMermaid.render(source, theme: Self.lightPalette.diagramTheme()) else {
+            throw XCTSkip("no picture")
+        }
+        return try XCTUnwrap(DiagramSVG.parse(svg))
+    }
+
+    func testAResizedCanvasIsDrawnAgainAtItsNewSize() throws {
+        let drawing = try wideDrawing()
+        XCTAssertGreaterThan(drawing.size.width, 300, "the test needs a picture wider than the narrowed canvas")
+        let canvas = hostedCanvas(drawing, size: NSSize(width: 700, height: 200))
+        display(canvas)
+        XCTAssertEqual(canvas.lastDrawnSize, CGSize(width: 700, height: 200))
+        let wide = layerInk(canvas)
+        XCTAssertGreaterThan(wide.pixels, 100, "nothing in the layer")
+
+        // Narrower: a different aspect ratio, so a stretched old bitmap would be squashed sideways.
+        let draws = canvas.drawCount
+        canvas.setFrameSize(NSSize(width: 250, height: 200))
+        display(canvas)
+        XCTAssertGreaterThan(canvas.drawCount, draws, "the canvas was not drawn again after its size changed")
+        XCTAssertEqual(canvas.lastDrawnSize, CGSize(width: 250, height: 200))
+        let resized = layerInk(canvas)
+
+        let fresh = hostedCanvas(drawing, size: NSSize(width: 250, height: 200))
+        display(fresh)
+        let expected = layerInk(fresh)
+        let message = "resized ink \(resized), a fresh canvas \(expected), before the resize \(wide)"
+        XCTAssertEqual(resized.width, expected.width, accuracy: 1.5, message)
+        XCTAssertEqual(resized.height, expected.height, accuracy: 1.5, message)
+
+        // A new backing scale (the window moved to another screen) draws again too.
+        display(canvas)
+        let settled = canvas.drawCount
+        canvas.viewDidChangeBackingProperties()
+        display(canvas)
+        XCTAssertGreaterThan(canvas.drawCount, settled, "a backing-scale change does not draw again")
+    }
+
+    func testACardIsDrawnAgainWhenTheColumnNarrows() async throws {
+        let source = "flowchart LR\n  A[\(fresh("Alpha"))] --> B[Beta] --> C[Gamma] --> D[Delta] --> E[Epsilon] --> F[Zeta]"
+        let h = EditorHarness(text: "intro\n\n" + fence(source) + "\nafter\n")
+        h.pinColumnWidth()
+        h.select(h.storage.length)
+        let shown = await waitUntil { cards(h).first?.drawing != nil && (h.coordinator.overlay.reservedHeights[2] ?? 0) > 60 }
+        XCTAssertTrue(shown)
+        let card = try XCTUnwrap(cards(h).first)
+        let canvas = card.diagramCanvas
+        let drawing = try XCTUnwrap(card.drawing)
+        h.coordinator.overlay.reposition(analysis: h.coordinator.analysis)
+        card.layoutSubtreeIfNeeded()
+        display(canvas)
+        let before = canvas.bounds.size
+        XCTAssertEqual(canvas.lastDrawnSize, before)
+        XCTAssertGreaterThan(CGFloat(drawing.size.width), 500, "the picture must be wider than the narrowed column")
+
+        h.textView.setFrameSize(NSSize(width: 560, height: h.textView.frame.height))
+        let moved = await waitUntil(timeout: 8) { card.frame.width < before.width + 32 - 1 }
+        XCTAssertTrue(moved, "the card did not follow the column: \(h.geometryReport())")
+        card.layoutSubtreeIfNeeded()
+        display(canvas)
+        XCTAssertNotEqual(canvas.bounds.size, before)
+        XCTAssertEqual(canvas.lastDrawnSize, canvas.bounds.size, "the canvas was not drawn at its new size")
+        let ink = layerInk(canvas)
+        let fresh = hostedCanvas(drawing, size: canvas.bounds.size)
+        display(fresh)
+        let expected = layerInk(fresh)
+        XCTAssertGreaterThan(ink.pixels, 100)
+        let message = "the card's layer \(ink), a fresh canvas of its size \(expected)"
+        XCTAssertEqual(ink.width, expected.width, accuracy: 1.5, message)
+        XCTAssertEqual(ink.height, expected.height, accuracy: 1.5, message)
+    }
+
     // MARK: The renderer
 
     func testTheCacheIsBoundedAndLeastRecentlyUsedGoesFirst() async {
