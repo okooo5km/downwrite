@@ -2,7 +2,8 @@
 type: spec
 id: 2026-11-26-syntax-highlight
 intent: ./intent.md
-status: proposed
+status: approved
+approved: 2026-11-26
 ---
 
 # Spec: Syntax highlighting in fenced code blocks
