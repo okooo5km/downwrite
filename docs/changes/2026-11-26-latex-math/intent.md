@@ -3,8 +3,9 @@ type: intent
 id: 2026-11-26-latex-math
 title: Typeset LaTeX math in the editor and in export
 track: feature
-status: proposed
+status: accepted
 raised: 2026-11-26
+accepted: 2026-11-26
 backlog: "DW-004 (docs/ROADMAP.md#dw-004--typeset-math)"
 ---
 
@@ -70,4 +71,4 @@ Parts of the system involved (as known now, to be confirmed in the spec and plan
 
 ## Decision
 
-Awaiting acceptance.
+Accepted on 2026-11-26 as a feature, so the next stage is the spec. The open questions above carry forward to it, and the spec answers them for approval.
