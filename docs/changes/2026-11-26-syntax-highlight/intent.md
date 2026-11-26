@@ -3,8 +3,9 @@ type: intent
 id: 2026-11-26-syntax-highlight
 title: Syntax highlighting in fenced code blocks
 track: feature
-status: proposed
+status: accepted
 raised: 2026-11-26
+accepted: 2026-11-26
 backlog: "DW-003 (docs/ROADMAP.md#dw-003--syntax-highlighting-in-code-blocks)"
 ---
 
@@ -73,4 +74,4 @@ Parts of the system involved (as known now, to be confirmed in the spec and plan
 
 ## Decision
 
-Awaiting approval.
+Accepted on 2026-11-26 as a feature, so the next stage is the spec. The open questions above carry forward to it, and the spec answers them for approval.
