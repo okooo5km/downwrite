@@ -57,6 +57,9 @@ final class CLikeSpec: @unchecked Sendable {
     var attributes = false
     /// JavaScript: `/` starts a regex only where a value can start (spec R4).
     var regexLiterals = false
+    /// Swift: a bare `/…/` regex literal where a value can start, which does not start or end with a blank and closes on its
+    /// line (otherwise `/` is an operator), and the extended `#/…/#` with any number of `#`s, which may span lines.
+    var swiftRegexLiterals = false
     var hashbang = false
     var capitalisedIsType = false
     /// Objective-C: a capitalised word before `(` is a function (`NSLog(`, `CGRectMake(`), not a type.
@@ -84,6 +87,7 @@ final class CLikeSpec: @unchecked Sendable {
         cStringPrefixes = other.cStringPrefixes; cppRawStrings = other.cppRawStrings
         digitQuoteSeparators = other.digitQuoteSeparators; objcAt = other.objcAt; atKeywords = other.atKeywords
         preprocessor = other.preprocessor; attributes = other.attributes; regexLiterals = other.regexLiterals
+        swiftRegexLiterals = other.swiftRegexLiterals
         hashbang = other.hashbang; capitalisedIsType = other.capitalisedIsType; callBeatsCapital = other.callBeatsCapital
         dollarIdentifiers = other.dollarIdentifiers; phpMode = other.phpMode; phpHeredocs = other.phpHeredocs
     }
@@ -98,6 +102,9 @@ struct CLikeLexer {
     /// What came before, for the JavaScript regex rule (no scanning backwards).
     private enum Last { case regexAllowed, value }
     private var last: Last = .regexAllowed
+    /// Swift: no bare regex literal starts before this offset. A `/` whose literal found no closer looked as far as the end of
+    /// its line (or the first `/` it could not close at); no `/` before that point is tried again, so the scan stays linear.
+    private var bareRegexBlockedUntil = 0
     private var atLineStart = true
     private var pending: CLikeSpec.Declares?
 
@@ -176,10 +183,18 @@ struct CLikeLexer {
                 last = .value
                 continue
             }
+            if u == U.slash, spec.swiftRegexLiterals, last == .regexAllowed, start >= bareRegexBlockedUntil, let end = swiftBareRegexEnd() {
+                s.i = end
+                sink.add(start, end, .string)
+                pending = nil
+                last = .value
+                continue
+            }
             // Punctuation and operators: plain.
             s.i += 1
             // `=>` ends with `>`, but a value starts after an arrow too (`x => /re/.test(x)`).
             if spec.regexLiterals { last = Self.regexMayFollow(u) || (u == U.gt && s.before(start) == U.equals) ? .regexAllowed : .value }
+            if spec.swiftRegexLiterals { last = Self.regexMayFollow(u) ? .regexAllowed : .value }
             if u != U.dot { pending = nil }
         }
     }
@@ -263,6 +278,15 @@ struct CLikeLexer {
                 swiftRaw(hashes: j - start)
                 sink.add(start, s.i, .string)
                 pending = nil
+                last = .value
+                return true
+            }
+            if spec.swiftRegexLiterals, j < units.count, units[j] == U.slash {
+                s.i = j
+                swiftExtendedRegex(hashes: j - start)
+                sink.add(start, s.i, .string)
+                pending = nil
+                last = .value
                 return true
             }
             if j > start + 1 {
@@ -603,6 +627,49 @@ struct CLikeLexer {
         if s.i > s.end { s.i = s.end }
     }
 
+    /// Swift: where a bare regex literal that starts at the cursor's `/` ends (after its closing `/`), or nil when the `/` is
+    /// an operator: the next unit is a blank or a line break, or no closing `/` outside a character class follows on the line,
+    /// or the unit before the closer is a blank (SE-0354). A nil also blocks every `/` up to the point the scan reached.
+    private mutating func swiftBareRegexEnd() -> Int? {
+        let next = s.peek(1)
+        guard s.i + 1 < s.end, !U.isBlank(next), !U.isLineBreak(next) else { return nil }
+        var j = s.i + 1, depth = 0
+        while j < s.end {
+            let u = units[j]
+            if U.isLineBreak(u) { break }
+            if u == U.backslash {
+                j += (j + 1 < s.end && !U.isLineBreak(units[j + 1])) ? 2 : 1
+                continue
+            }
+            if u == U.lbracket { depth += 1 } else if u == U.rbracket, depth > 0 { depth -= 1 } else if u == U.slash, depth == 0 {
+                if U.isBlank(units[j - 1]) { bareRegexBlockedUntil = j; return nil }
+                return j + 1
+            }
+            j += 1
+        }
+        bareRegexBlockedUntil = j
+        return nil
+    }
+
+    /// Swift `#/…/#` with `hashes` `#`s, the cursor on the `/`: `/` followed by as many `#`s closes it. It is multi-line when a
+    /// line break follows the opener; otherwise an unclosed one ends at its line, like an unclosed string. Each `#` after a `/`
+    /// is looked at once, so the cost stays linear.
+    private mutating func swiftExtendedRegex(hashes: Int) {
+        s.i += 1
+        let multi = U.isLineBreak(s.peek())
+        while !s.atEnd {
+            let u = s.current
+            if !multi, U.isLineBreak(u) { return }
+            if u == U.backslash, !U.isLineBreak(s.peek(1)) { s.i = min(s.i + 2, s.end); continue }
+            if u == U.slash {
+                var j = s.i + 1, k = 0
+                while k < hashes, j < units.count, units[j] == U.hash { j += 1; k += 1 }
+                if k == hashes { s.i = j; return }
+            }
+            s.i += 1
+        }
+    }
+
     // MARK: - Identifiers
 
     private mutating func identifier(into sink: inout TokenSink) {
@@ -631,6 +698,8 @@ struct CLikeLexer {
         if let w = word, isKeyword, !(pending == .function && spec.isDeclarer(w) == nil) {
             sink.add(range, .keyword)
             if spec.regexLiterals, w == "return" { last = .regexAllowed }
+            // In Swift a value can follow any keyword but those that are values themselves (`case /x/`, `try /x/`).
+            if spec.swiftRegexLiterals, w != "self", w != "Self", w != "super", w != "init" { last = .regexAllowed }
             if let d = spec.isDeclarer(w) { pending = d }
             return
         }

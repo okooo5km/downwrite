@@ -179,6 +179,7 @@ extension CLikeSpec {
         s.backtick = .identifier
         s.tripleQuotes = true
         s.swiftRawStrings = true
+        s.swiftRegexLiterals = true
         s.hashDirectives = true
         s.attributes = true
         s.capitalisedIsType = true

@@ -284,6 +284,25 @@ final class VSCodeThemeTests: XCTestCase {
                        "a narrower rule does not colour the kind's scope")
     }
 
+    /// Review finding 5: a theme that colours a kind's scope only for one language (`support.type.property-name.json`) colours
+    /// that kind; a generic rule for the scope wins over any language's, and the scopes keep their order.
+    func testALanguageSpecificRuleColoursItsKindWhenNoGenericOneDoes() throws {
+        func tokens(_ rules: String) throws -> TokenColors {
+            try VSCodeTheme.convert(##"{ "colors": { "editor.background": "#ffffff" }, "tokenColors": [\##(rules)] }"##, fallbackName: "x").palette.tokens
+        }
+        let page = try VSCodeTheme.convert(##"{ "colors": { "editor.background": "#ffffff" } }"##, fallbackName: "x").palette
+        func legible(_ hex: UInt32) -> RGBA { RGBA(hex: hex).ensuringContrast(4.5, against: page.codeBackground, toward: RGBA(0, 0, 0)) }
+        let json = try tokens(##"{ "scope": "support.type.property-name.json", "settings": { "foreground": "#0451a5" } }"##)
+        XCTAssertEqual(json[.property], legible(0x0451A5), "the JSON-only rule colours property names")
+        XCTAssertEqual(try tokens(##"{ "scope": "support.type.property-name.json", "settings": { "foreground": "#0451a5" } }, { "scope": "support.type.property-name", "settings": { "foreground": "#a31515" } }"##)[.property],
+                       legible(0xA31515), "a generic rule wins over a language's")
+        XCTAssertEqual(try tokens(##"{ "scope": "variable.other.property", "settings": { "foreground": "#a31515" } }, { "scope": "support.type.property-name.css", "settings": { "foreground": "#0451a5" } }"##)[.property],
+                       legible(0x0451A5), "the first scope's language form comes before the next scope")
+        XCTAssertEqual(try tokens(##"{ "scope": "entity.name.function.js", "settings": { "foreground": "#795e26" } }"##)[.function], legible(0x795E26))
+        XCTAssertEqual(try tokens(##"{ "scope": "keyword.control.js", "settings": { "foreground": "#aa0000" } }"##)[.keyword], TokenColors.derived(from: page)[.keyword],
+                       "a narrower rule than `keyword.js` still does not colour keywords")
+    }
+
     func testAThemeWithoutTokenRulesHasNoSetOfItsOwn() throws {
         let t = try VSCodeTheme.convert(paper, fallbackName: "x")
         XCTAssertNil(t.palette.customTokens)

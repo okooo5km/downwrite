@@ -30,6 +30,8 @@ final class HighlightInvariantTests: XCTestCase {
         "a/",               // a long line of divisions (M2)
         "(/",               // regex openers
         "/[",               // unterminated regex classes
+        "(/a[",             // Swift bare regex openers whose line never closes them
+        "#/",               // Swift extended regex openers
         "<?php ?>",         // PHP mode switches
         "<!--",             // markup comments
         "@",                // attribute markers
@@ -81,6 +83,7 @@ final class HighlightInvariantTests: XCTestCase {
         ("/*", "/*"),             // ever deeper nesting
         ("<<<EOT\n", "EO\n"),    // a heredoc with near-terminators
         ("x = /", "[\\/"),        // one regex literal
+        ("x = ##/\n", "/#"),      // one Swift extended regex full of near-closers
         ("cat <<EOF\n", "line\n"),         // an unterminated shell heredoc
         ("x = <<~EOS\n", "  EO\n"),        // an unterminated Ruby heredoc with near-terminators
         ("\"", "$(\""),                     // ever deeper command substitutions in one string

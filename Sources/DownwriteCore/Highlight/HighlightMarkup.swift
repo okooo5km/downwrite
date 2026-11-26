@@ -25,8 +25,10 @@ public enum HighlightMarkup {
 
     /// The escaped code of a block (cmark's `CodeBlock.code`, final line break included) for its info-string word: each
     /// token wrapped in its span, every gap escaped as text. A word that names no supported language, or code over the cap,
-    /// gives exactly `escapeText(code)`. Each segment is escaped on its own, so removing the tags gives that same text.
-    public static func code(_ code: String, infoWord: String) -> String {
+    /// gives exactly `escapeText(code)`, as does `highlight: false` (a block the editor cannot place, `CodePlacement.isPlaceable`).
+    /// Each segment is escaped on its own, so removing the tags gives that same text.
+    public static func code(_ code: String, infoWord: String, highlight: Bool = true) -> String {
+        guard highlight else { return DocumentRenderer.escapeText(code) }
         let text = code.hasSuffix("\n") ? String(code.dropLast()) : code
         let tokens = Highlighter.tokens(text, infoWord: infoWord)
         guard !tokens.isEmpty else { return DocumentRenderer.escapeText(code) }

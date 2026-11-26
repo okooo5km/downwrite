@@ -125,6 +125,26 @@ final class HighlightExportTests: XCTestCase {
         }
     }
 
+    /// The three blocks the editor cannot place (plan "Probe": a tab partly consumed by `>`, by a fence's indentation, by a list
+    /// item's content indent) are plain in the export too, with their class; the same code placed normally is coloured.
+    func testBlocksTheEditorCannotPlaceArePlainInTheExport() {
+        let unplaceable = [
+            ">\t```swift\n>\tlet a = 1\n>\t\tlet b\n",
+            "  ```swift\n\tlet a = 1\n  ```\n",
+            "- a\n\n\t```swift\n\tlet a = 1\n\t```\n",
+        ]
+        for doc in unplaceable {
+            let analysis = MarkdownAnalyzer.analyze(doc)
+            XCTAssertEqual(analysis.codeBlocks.count, 1, doc.debugDescription)
+            XCTAssertNil(analysis.codeBlocks.first?.lineStarts, "precondition: the editor cannot place \(doc.debugDescription)")
+            let html = body(doc)
+            XCTAssertTrue(html.contains("<code class=\"language-swift\">"), html)
+            XCTAssertFalse(html.contains("<span class=\"tok-"), "\(doc.debugDescription) is plain in the export: \(html)")
+        }
+        XCTAssertTrue(body("```swift\nlet a = 1\n```\n").contains("<span class=\"tok-keyword\">let</span>"))
+        XCTAssertTrue(body("> ```swift\n> let a = 1\n> ```\n").contains("<span class=\"tok-keyword\">let</span>"))
+    }
+
     /// The pieces the editor places, with their document text, in order; and the export's spans split the same way.
     func testTheExportsTokensAreTheEditorsInEveryNesting() throws {
         var placedInContainers = 0
@@ -142,8 +162,10 @@ final class HighlightExportTests: XCTestCase {
                     XCTFail("\(c.name), \(nesting): one block"); continue
                 }
                 guard block.lineStarts != nil else {
-                    // A tab the container's prefix partly consumes (plan "Probe"): the editor shows the block plain.
+                    // A tab the container's prefix partly consumes (plan "Probe"): the editor shows the block plain, and so
+                    // does the export (review finding 4).
                     XCTAssertNotEqual(nesting, "top level", c.name)
+                    XCTAssertFalse(body(doc).contains("<span class=\"tok-"), "\(c.name), \(nesting): plain in the export too")
                     continue
                 }
                 if nesting != "top level" { placedInContainers += 1 }

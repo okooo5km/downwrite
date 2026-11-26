@@ -1,4 +1,5 @@
 import Foundation
+import Markdown
 
 /// Where the lines of a fenced block's code sit in the document (spec R6, plan "Probe" and D6).
 ///
@@ -36,6 +37,18 @@ public enum CodePlacement {
             lineStart = i
             line += 1
         }
+    }
+
+    /// Whether the export may highlight `c`, a block of the text `src` was made from: exactly when the editor can place it
+    /// (`lineStarts` on the same lines the analyzer gives the block), so a block the editor shows plain, such as one under a
+    /// `>\t` prefix, is plain in print and HTML too (review finding 4). `text` is the block's code minus one final line break.
+    static func isPlaceable(_ c: CodeBlock, text: String, in src: SourceText) -> Bool {
+        guard let r = c.range, !text.isEmpty else { return false }
+        let start = src.offset(line: r.lowerBound.line, column: r.lowerBound.column)
+        let end = src.offset(line: r.upperBound.line, column: r.upperBound.column)
+        let first = src.lineIndex(containing: start)
+        let last = max(first, src.lineIndex(containing: max(start, end - 1)))
+        return lineStarts(text: text, firstLine: first, lastLine: last, in: src) != nil
     }
 
     /// The UTF-16 offset in `text` where each of its `\n`-separated lines starts.

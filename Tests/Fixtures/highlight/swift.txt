@@ -236,3 +236,83 @@ type      "DEBUG"
 keyword   "let"
 type      "URL"
 meta      "#endif"
+
+### a bare regex literal where a value can start
+~~~ code
+let re = /"(.*)"/
+~~~ tokens
+keyword   "let"
+string    "/\"(.*)\"/"
+
+### division and compound assignment are operators
+~~~ code
+let q = a / b
+x /= 2
+let r = (a) / (b) / c
+~~~ tokens
+keyword   "let"
+number    "2"
+keyword   "let"
+
+### a bare regex cannot start with a blank
+~~~ code
+let r = / not a regex/
+~~~ tokens
+keyword   "let"
+
+### a bare regex closes on its line, or it is an operator
+~~~ code
+let r = /abc
+let s = 1
+~~~ tokens
+keyword   "let"
+keyword   "let"
+number    "1"
+
+### a bare regex cannot end with a blank
+~~~ code
+f(/a /)
+~~~ tokens
+function  "f"
+
+### a bare regex after a keyword, with a class and escapes
+~~~ code
+if case /[a/]+/ = s { return /\d+\// }
+~~~ tokens
+keyword   "if"
+keyword   "case"
+string    "/[a/]+/"
+keyword   "return"
+string    "/\\d+\\//"
+
+### extended regex literals
+~~~ code
+let e = #/a/b"c/#
+let m = ##/x/#y/##
+~~~ tokens
+keyword   "let"
+string    "#/a/b\"c/#"
+keyword   "let"
+string    "##/x/#y/##"
+
+### a multi-line extended regex
+~~~ code
+let e = #/
+  \d+ # digits
+  /#
+let n = 1
+~~~ tokens
+keyword   "let"
+string    "#/\n  \\d+ # digits\n  /#"
+keyword   "let"
+number    "1"
+
+### an unclosed extended regex ends at its line
+~~~ code
+let e = #/abc
+let n = 1
+~~~ tokens
+keyword   "let"
+string    "#/abc"
+keyword   "let"
+number    "1"
