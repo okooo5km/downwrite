@@ -1,0 +1,375 @@
+import XCTest
+import AppKit
+import Darwin
+@testable import Downwrite
+import DownwriteCore
+
+// Perf baseline probes (okooo5km(十里)). Skipped unless DW_PERF is set; document from DW_PERF_DOC, plain control from DW_PERF_PLAIN
+// (a built-in 50-line document is used when it is unset). Every probe prints `PERF: <name> <value>` lines.
+
+@MainActor
+final class PerfProbeTests: XCTestCase {
+
+    // MARK: helpers
+
+    private func benchText() throws -> String {
+        let path = try XCTUnwrap(ProcessInfo.processInfo.environment["DW_PERF_DOC"], "DW_PERF_DOC not set")
+        return try String(contentsOfFile: path, encoding: .utf8)
+    }
+
+    private func plainText() -> String {
+        if let p = ProcessInfo.processInfo.environment["DW_PERF_PLAIN"], let t = try? String(contentsOfFile: p, encoding: .utf8) { return t }
+        return longPlainDocument(paragraphs: 25, words: 40)
+    }
+
+    private func wall() -> Double { Double(DispatchTime.now().uptimeNanoseconds) / 1e9 }
+
+    private func median(_ xs: [Double]) -> Double { let s = xs.sorted(); return s.isEmpty ? 0 : s[s.count / 2] }
+
+    private func ms(_ x: Double) -> String { String(format: "%.2f", x * 1000) }
+
+    /// (cpu, wall) seconds of `body`.
+    private func timed(_ body: () -> Void) -> (cpu: Double, wall: Double) {
+        let c0 = threadCPUSeconds(), w0 = wall()
+        body()
+        return (threadCPUSeconds() - c0, wall() - w0)
+    }
+
+    struct Series { var cpu: [Double] = [], wall: [Double] = [] }
+
+    /// Runs `prep` (untimed), `body` (timed), `after` (untimed) `warm + n` times; prints median/max cpu and wall in ms.
+    @discardableResult
+    private func probe(_ name: String, warm: Int = 2, n: Int = 10, prep: () -> Void = {}, body: () -> Void, after: () async -> Void = {}) async -> Series {
+        var s = Series()
+        for i in 0..<(warm + n) {
+            prep()
+            let t = timed(body)
+            await after()
+            if i >= warm { s.cpu.append(t.cpu); s.wall.append(t.wall) }
+        }
+        report(name, s)
+        return s
+    }
+
+    private func report(_ name: String, _ s: Series) {
+        print("PERF: \(name) cpu_ms median=\(ms(median(s.cpu))) max=\(ms(s.cpu.max() ?? 0)) min=\(ms(s.cpu.min() ?? 0)) | wall_ms median=\(ms(median(s.wall))) max=\(ms(s.wall.max() ?? 0)) n=\(s.cpu.count)")
+    }
+
+    /// Runs the run loop (GCD closures) and yields the main actor (Swift concurrency tasks, e.g. card renders) `times` times.
+    private func pump(_ times: Int = 3) async {
+        for _ in 0..<times { RunLoop.current.run(until: Date().addingTimeInterval(0.002)); await Task.yield() }
+    }
+
+    private func timedA(_ body: () async -> Void) async -> (cpu: Double, wall: Double) {
+        let c0 = threadCPUSeconds(), w0 = wall()
+        await body()
+        return (threadCPUSeconds() - c0, wall() - w0)
+    }
+
+    /// Pumps the run loop until the diagram renderer has stopped rendering for 0.6 s (cards settled). Returns the wall seconds it took.
+    private func settle(_ h: EditorHarness, timeout: TimeInterval = 40) async -> Double {
+        let t0 = wall()
+        var last = DiagramRenderer.shared.renderCount
+        var stableSince = wall()
+        while wall() - t0 < timeout {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+            try? await Task.sleep(nanoseconds: 10_000_000)
+            let c = DiagramRenderer.shared.renderCount
+            if c != last { last = c; stableSince = wall() }
+            if wall() - stableSince > 0.6 && wall() - t0 > 0.8 { break }
+        }
+        return wall() - stableSince > 0.6 ? (stableSince - t0) : (wall() - t0)
+    }
+
+    private func footprintMB() -> Double {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let kr = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+        }
+        return kr == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : -1
+    }
+
+    private func residentMB() -> Double {
+        var info = mach_task_basic_info()
+        var count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size / MemoryLayout<integer_t>.size)
+        let kr = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count) }
+        }
+        return kr == KERN_SUCCESS ? Double(info.resident_size) / 1_048_576 : -1
+    }
+
+    private func layoutAll(_ h: EditorHarness) {
+        let lm = h.textView.layoutManager!
+        lm.ensureLayout(for: h.textView.textContainer!)
+    }
+
+    private func lines(_ t: String) -> [Substring] { t.split(separator: "\n", omittingEmptySubsequences: false) }
+
+    /// The first `fraction` of the text, cut at a blank line outside a fence.
+    private func truncated(_ t: String, fraction: Double) -> String {
+        let ls = lines(t)
+        var cut = Int(Double(ls.count) * fraction)
+        var inFence = false
+        var best = cut
+        for (i, l) in ls.enumerated() {
+            if l.hasPrefix("```") { inFence.toggle() }
+            if i >= cut, !inFence, l.isEmpty { best = i; break }
+        }
+        cut = best
+        return ls[0..<cut].joined(separator: "\n") + "\n"
+    }
+
+    /// UTF-16 offsets of the end of plain prose paragraphs (a line starting with a capital that holds `**bold`).
+    private func paragraphEnds(_ t: String) -> [Int] {
+        var out: [Int] = []
+        var offset = 0
+        for l in lines(t) {
+            let n = l.utf16.count
+            if let f = l.first, f.isUppercase, l.contains("**bold"), !l.hasPrefix("|") { out.append(offset + n) }
+            offset += n + 1
+        }
+        return out
+    }
+
+    private func codeBlockInnerOffset(_ t: String, language: String = "swift", after skip: Int = 0) -> Int? {
+        var offset = 0, seen = 0, inFence = false, inTarget = false, lineInBlock = 0
+        for l in lines(t) {
+            let n = l.utf16.count
+            if l.hasPrefix("```") {
+                if !inFence { inFence = true; inTarget = l == Substring("```" + language) && { seen += 1; return seen > skip }(); lineInBlock = 0 }
+                else { inFence = false; inTarget = false }
+            } else if inFence, inTarget {
+                lineInBlock += 1
+                if lineInBlock == 4 { return offset + n }
+            }
+            offset += n + 1
+        }
+        return nil
+    }
+
+    private func makeHarness(_ text: String, size: NSSize = NSSize(width: 1100, height: 800)) -> EditorHarness {
+        let h = EditorHarness(text: text, size: size)
+        closeWhenDone(h)
+        return h
+    }
+
+    // MARK: a. open
+
+    func testOpen() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["DW_PERF"] != nil)
+        let text = try benchText()
+        print("PERF: doc lines=\(lines(text).count) utf16=\(text.utf16.count)")
+        _ = NSApplication.shared
+
+        await probe("open.analyze", body: { _ = MarkdownAnalyzer.analyze(text) })
+
+        // Full open, N times (each builds a fresh window, cold diagram cache).
+        var initS = Series(), layoutS = Series(), settleS = Series()
+        var styleS = Series(), restyleS = Series()
+        for i in 0..<6 {
+            DiagramRenderer.shared.clearCache()
+            var h: EditorHarness!
+            let tInit = timed { h = EditorHarness(text: text, size: NSSize(width: 1100, height: 800)) }
+            let tLayout = timed { self.layoutAll(h) }
+            let settleWall = await settle(h)
+            let tStyle = timed {
+                h.coordinator.styler.styleAll(storage: h.storage, analysis: h.coordinator.analysis, selection: h.textView.selectedRange(), preview: h.coordinator.preview)
+            }
+            let tRestyle = timed { h.coordinator.restyleAll() }
+            if i >= 1 {
+                initS.cpu.append(tInit.cpu); initS.wall.append(tInit.wall)
+                layoutS.cpu.append(tLayout.cpu); layoutS.wall.append(tLayout.wall)
+                settleS.wall.append(settleWall); settleS.cpu.append(0)
+                styleS.cpu.append(tStyle.cpu); styleS.wall.append(tStyle.wall)
+                restyleS.cpu.append(tRestyle.cpu); restyleS.wall.append(tRestyle.wall)
+            }
+            if i == 5 {
+                print("PERF: open.diagramRenders=\(DiagramRenderer.shared.renderCount) cache=\(DiagramRenderer.shared.cacheStatistics)")
+                print("PERF: open.mathTypeset styler=\(h.coordinator.styler.mathCache.typesetCount) overlay=\(h.coordinator.mathOverlay.cache.typesetCount) tableMeasures=\(h.coordinator.overlay.tableLayoutsMeasured)")
+            }
+            h.window.isReleasedWhenClosed = false
+            h.window.close()
+            h = nil
+            await pump(5)
+        }
+        report("open.init(attach: analysis+styleAll+first layout of visible)", initS)
+        report("open.ensureLayoutAfterInit(rest of container)", layoutS)
+        report("open.settleCards(wall after layout; cpu col unused)", settleS)
+        report("open.styleAll-again(no-op diff)", styleS)
+        report("open.restyleAll-again", restyleS)
+    }
+
+    // MARK: b. keystroke
+
+    private func keystroke(_ label: String, text: String, caretAt offset: Int) async {
+        let h = makeHarness(text)
+        h.pinColumnWidth()
+        layoutAll(h)
+        _ = await settle(h, timeout: 25)
+        h.placeCaret(at: offset)
+        await pump(3)
+        var total = Series(), layout = Series(), pumpS = Series(), display = Series()
+        for i in 0..<12 {
+            h.window.makeFirstResponder(h.textView)
+            let t = timed { h.type("x") }
+            let l = timed { self.layoutAll(h) }
+            let p = await timedA { await self.pump(3) }
+            let d = timed { h.textView.displayIfNeeded() }
+            if i >= 2 { total.cpu.append(t.cpu); total.wall.append(t.wall); layout.cpu.append(l.cpu); layout.wall.append(l.wall)
+                pumpS.cpu.append(p.cpu); pumpS.wall.append(p.wall); display.cpu.append(d.cpu); display.wall.append(d.wall) }
+            h.textView.deleteBackward(nil)
+            await pump(2)
+        }
+        report("key.\(label).insertText(analyze+style+textDidChange)", total)
+        report("key.\(label).ensureLayoutAfter", layout)
+        report("key.\(label).pumpRunLoop(overlay sync/reposition)", pumpS)
+        report("key.\(label).displayIfNeeded", display)
+        // standalone phases at this state
+        let cur = h.textView.string
+        await probe("key.\(label).phase.analyze", body: { _ = MarkdownAnalyzer.analyze(cur) })
+        await probe("key.\(label).phase.styleAll(noop diff)", body: {
+            h.coordinator.styler.styleAll(storage: h.storage, analysis: h.coordinator.analysis, selection: h.textView.selectedRange(), preview: h.coordinator.preview)
+        })
+    }
+
+    func testKeystroke() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["DW_PERF"] != nil)
+        let text = try benchText()
+        let ends = paragraphEnds(text)
+        XCTAssertGreaterThan(ends.count, 20)
+        await keystroke("top", text: text, caretAt: ends[2])
+        await keystroke("middle", text: text, caretAt: ends[ends.count / 2])
+        await keystroke("nearEnd", text: text, caretAt: ends[ends.count - 3])
+        if let o = codeBlockInnerOffset(text, after: 2) { await keystroke("inCodeBlock", text: text, caretAt: o) }
+        // scaling: quarter, half, full middle paragraph
+        for f in [0.25, 0.5] {
+            let t = truncated(text, fraction: f)
+            let e = paragraphEnds(t)
+            print("PERF: scale.doc fraction=\(f) lines=\(lines(t).count)")
+            await keystroke("scale\(Int(f * 100))pct.middle", text: t, caretAt: e[e.count / 2])
+        }
+    }
+
+    // MARK: c. caret move
+
+    func testCaretMove() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["DW_PERF"] != nil)
+        let text = try benchText()
+        let ends = paragraphEnds(text)
+        let h = makeHarness(text)
+        h.pinColumnWidth()
+        layoutAll(h)
+        _ = await settle(h, timeout: 25)
+        let a = ends[ends.count / 2], b = ends[ends.count / 2 + 1]
+        h.placeCaret(at: a)
+        await pump(3)
+        var flip = false
+        await probe("caretMove.middle(paragraph to next paragraph)", n: 20, body: {
+            flip.toggle()
+            h.textView.setSelectedRange(NSRange(location: flip ? b : a, length: 0))
+        }, after: { await self.pump(2) })
+    }
+
+    // MARK: d/e. resize
+
+    private func resizeRun(_ label: String, text: String, scrolledToMiddle: Bool) async {
+        let h = makeHarness(text)
+        layoutAll(h)
+        _ = await settle(h, timeout: 25)
+        h.textView.setFrameSize(h.textView.frame.size)
+        layoutAll(h)
+        if scrolledToMiddle {
+            let clip = h.scroll.contentView
+            clip.scroll(to: NSPoint(x: 0, y: max(0, (h.textView.frame.height - clip.bounds.height) / 2)))
+            h.scroll.reflectScrolledClipView(clip)
+        }
+        h.textView.displayIfNeeded()
+        await pump(5)
+        let base = h.window.frame
+        // 1100 -> 780 -> 1100 in 8 pt steps = 80 steps. Variant A: set frame, pump (async closure), display.
+        func widths() -> [CGFloat] { (0...40).map { 1100 - CGFloat($0) * 8 } + (1...40).map { 780 + CGFloat($0) * 8 } }
+        var setS = Series(), pumpS = Series(), dispS = Series(), totS = Series()
+        let tm0 = h.coordinator.overlay.tableLayoutsMeasured
+        let r0 = DiagramRenderer.shared.renderCount
+        let ty0 = h.coordinator.styler.mathCache.typesetCount + h.coordinator.mathOverlay.cache.typesetCount
+        for (i, w) in widths().enumerated() {
+            var f = base; f.size.width = w
+            let t1 = timed { h.window.setFrame(f, display: false) }
+            let t2 = await timedA { await self.pump(3) }
+            let t3 = timed { h.window.displayIfNeeded() }
+            if i > 1 {
+                setS.cpu.append(t1.cpu); setS.wall.append(t1.wall); pumpS.cpu.append(t2.cpu); pumpS.wall.append(t2.wall)
+                dispS.cpu.append(t3.cpu); dispS.wall.append(t3.wall)
+                totS.cpu.append(t1.cpu + t2.cpu + t3.cpu); totS.wall.append(t1.wall + t2.wall + t3.wall)
+            }
+        }
+        report("resize.\(label).A.setFrame(relayout)", setS)
+        report("resize.\(label).A.pumpAsync(reposition+mathColumn)", pumpS)
+        report("resize.\(label).A.displayIfNeeded", dispS)
+        report("resize.\(label).A.TOTAL", totS)
+        print("PERF: resize.\(label).counters tableLayoutsMeasured+\(h.coordinator.overlay.tableLayoutsMeasured - tm0) diagramRenders+\(DiagramRenderer.shared.renderCount - r0) mathTypeset+\(h.coordinator.styler.mathCache.typesetCount + h.coordinator.mathOverlay.cache.typesetCount - ty0) (80 steps)")
+
+        // Variant B: set frame (no pump), then each reposition piece timed by hand, then drain.
+        var setB = Series(), dg = Series(), mt = Series(), tb = Series(), tc = Series(), mc = Series(), drain = Series()
+        for (i, w) in widths().enumerated() {
+            var f = base; f.size.width = w
+            let t1 = timed { h.window.setFrame(f, display: false) }
+            let an = h.coordinator.analysis
+            let t2 = timed { h.coordinator.overlay.reposition(analysis: an) }
+            let t3 = timed { h.coordinator.mathOverlay.reposition(analysis: an) }
+            let t4 = timed { h.coordinator.tableOverlay.reposition() }
+            let t5 = timed { h.coordinator.tocOverlay.reposition() }
+            let t6 = timed { h.coordinator.mathColumnMayHaveChanged() }
+            let t7 = await timedA { await self.pump(3); h.window.displayIfNeeded() }
+            if i > 1 {
+                setB.cpu.append(t1.cpu); setB.wall.append(t1.wall)
+                dg.cpu.append(t2.cpu); dg.wall.append(t2.wall); mt.cpu.append(t3.cpu); mt.wall.append(t3.wall)
+                tb.cpu.append(t4.cpu); tb.wall.append(t4.wall); tc.cpu.append(t5.cpu); tc.wall.append(t5.wall)
+                mc.cpu.append(t6.cpu); mc.wall.append(t6.wall); drain.cpu.append(t7.cpu); drain.wall.append(t7.wall)
+            }
+        }
+        report("resize.\(label).B.setFrame", setB)
+        report("resize.\(label).B.diagramOverlay.reposition", dg)
+        report("resize.\(label).B.mathOverlay.reposition", mt)
+        report("resize.\(label).B.tableOverlay.reposition", tb)
+        report("resize.\(label).B.tocOverlay.reposition", tc)
+        report("resize.\(label).B.mathColumnMayHaveChanged", mc)
+        report("resize.\(label).B.drain+display(second reposition by scheduled closure)", drain)
+    }
+
+    func testResizeBench() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["DW_PERF"] != nil)
+        let text = try benchText()
+        await resizeRun("bench.top", text: text, scrolledToMiddle: false)
+        await resizeRun("bench.middle", text: text, scrolledToMiddle: true)
+    }
+
+    func testResizePlainControl() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["DW_PERF"] != nil)
+        await resizeRun("plain50.top", text: plainText(), scrolledToMiddle: false)
+    }
+
+    // MARK: f. memory
+
+    func testMemory() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["DW_PERF"] != nil)
+        let text = try benchText()
+        _ = NSApplication.shared
+        await pump(5)
+        print("PERF: memory.before footprint_MB=\(String(format: "%.1f", footprintMB())) resident_MB=\(String(format: "%.1f", residentMB()))")
+        var h: EditorHarness? = EditorHarness(text: text, size: NSSize(width: 1100, height: 800))
+        layoutAll(h!)
+        _ = await settle(h!)
+        h!.textView.displayIfNeeded()
+        print("PERF: memory.afterOpen footprint_MB=\(String(format: "%.1f", footprintMB())) resident_MB=\(String(format: "%.1f", residentMB())) diagramCache=\(DiagramRenderer.shared.cacheStatistics)")
+        h!.window.isReleasedWhenClosed = false
+        h!.window.close()
+        h = nil
+        for _ in 0..<20 { await pump(5); autoreleasepool {} }
+        print("PERF: memory.afterClose footprint_MB=\(String(format: "%.1f", footprintMB())) resident_MB=\(String(format: "%.1f", residentMB())) diagramCache=\(DiagramRenderer.shared.cacheStatistics)")
+        DiagramRenderer.shared.clearCache()
+        await pump(5)
+        print("PERF: memory.afterClearDiagramCache footprint_MB=\(String(format: "%.1f", footprintMB())) resident_MB=\(String(format: "%.1f", residentMB()))")
+    }
+}

@@ -1,0 +1,136 @@
+---
+type: plan
+id: 2026-11-27-perf-pass
+intent: ./intent.md
+status: draft            # draft | approved | in-progress | done
+branch: claude/perf-pass-939d5f
+---
+
+# Plan: performance pass
+
+## Baseline (commit b343f31, release build, 2026-11-27)
+
+Machine: 18 cores, 64 GB, external display at **120 Hz** (`NSScreen.maximumFramesPerSecond`), frame budget 8.33 ms.
+Documents come from `make-bench-doc.py` (this folder): `bench.md` (1,787 lines: 25 tables, 30 code blocks, 15 `$$` blocks,
+6 Mermaid, 6 CSV, `[TOC]`, callouts, footnotes), `bench-tables.md`, `bench-cards.md`, `plain.md` (2,002 lines of prose),
+`empty.md`.
+
+### Frames (real app, real mouse drag for 6 s, 1100×800 window; a display link on the main run loop records every tick)
+
+A = corner resize, B = right-edge resize, C = title-bar move. "Over" = share of intervals above 1.5× the budget.
+
+| document | drag | view | median | P95 | worst | over | effective fps |
+|---|---|---|---|---|---|---|---|
+| bench | A | top | 190.5 ms | 266 ms | 506 ms | 90 % | 6.0 |
+| bench | B | top | 187.9 ms | 550 ms | 685 ms | 86 % | 5.2 |
+| bench | A | middle | 48.0 ms | 222 ms | 278 ms | 77 % | 13.3 |
+| bench | B | middle | 41.5 ms | 193 ms | 283 ms | 75 % | 14.7 |
+| bench | C | top | 12.1 ms | 26 ms | 464 ms | 20 % | 43 |
+| bench | C | middle | 10.1 ms | 69 ms | 277 ms | 34 % | 46 |
+| bench-tables | A | top | 157.4 ms | 436 ms | 476 ms | 89 % | 5.6 |
+| bench-cards | A | top | 58.1 ms | 101 ms | 125 ms | 68 % | 19.1 |
+| plain | A | top | 8.3 ms | 11.5 ms | 13.4 ms | 0 % | 119.9 |
+| empty | A | top | 8.3 ms | 10.6 ms | 15.6 ms | 0 % | 119.9 |
+
+### Other numbers
+
+| item | value |
+|---|---|
+| app bundle / binary / resources | 12,952 KB / 10.27 MB / 2,900 KB |
+| cold launch to idle, no document | 0.65 s wall, 0.15 s CPU |
+| cold launch to idle, `bench.md` | 1.89 s wall, 1.76 s CPU |
+| cold launch to idle, 20 diagrams + 20 `$$` + 40 formulas | 0.62 s wall, 0.56 s CPU |
+| footprint idle: no document / plain / bench | 41–47 MB / 86 MB / 142 MB (peak while opening bench: 441 MB) |
+| footprint after closing bench (in-process probe) | 276.4 MB open → 276.8 MB closed: nothing returned |
+| keystroke CPU, bench (top / middle / end) | 40.7 / 41.5 / 42.8 ms; 9.9 and 19.4 ms at 453 and 911 lines (linear) |
+| keystroke inside a code block | 43.4 ms + 29.4 ms of layout |
+| caret move | 0.13 ms |
+| resize step in-process (bench top / middle / 50 plain lines) | 58 / 60 / 3 ms CPU |
+
+## Findings, ranked (evidence: 1 ms main-thread samples of the real drags, in-process probes)
+
+1. **Resize: the overlays force the whole document's layout on every width step.** A width change invalidates TextKit's
+   layout; plain text is then laid out only as far as the screen needs (hence 120 fps). With cards, the reposition scheduled
+   from `setFrameSize` asks `ensureLayout(0 ..< each card's last line)`, the last card is near the end, so every frame lays
+   out everything: `DiagramOverlay.reposition` is 2,565 ms of 4,527 busy ms, nearly all TextKit. Confirmed.
+2. **Resize in the middle: contiguous layout itself.** With the view scrolled down, `setFrameSize` lays out everything above
+   the screen (1,181 ms; 27.6 ms per step in-process), and the repositions then pay for the rest. Confirmed.
+3. **Resize: every table grid is re-measured on every step** (`TableGridView.relayout`, about 10 %; 5.5 ms per step),
+   and CSV cards about 2 %. Confirmed, minor.
+4. **Window move: isolated stalls of 95–464 ms with tables or cards, none with plain text, while the main thread is idle**
+   (3 % busy, no Downwrite code runs). Not explained yet. Lead: the 25 grids keep about 1,200 cell views with 4,800
+   autoresizing constraints and 16 layer surfaces in the window for the whole document, on screen or not.
+5. **Keystroke: 22 ms whole-document analysis + 16.5 ms whole-document restyle whose diff then writes nothing**, linear in
+   size, the same wherever the caret is. A key inside a code block adds 29 ms of layout.
+6. **Open: 66 % of the main thread's time is TextKit layout**, forced early by the same repositions; grids 276 ms; the
+   analyzer is 67 ms. Diagram and formula drawing is *not* a problem in a release build (0.56 s CPU for 20 + 60).
+7. **Memory: 56 MB more than plain text** (heap 77 MB against 35 MB, layer surfaces 33 MB against 20 MB), a 441 MB peak
+   while opening, and nothing given back when the document closes.
+
+Ruled out by the data: cards re-rendered or re-typeset on a width change (0 renders in 80 steps), the restyle from
+`mathColumnMayHaveChanged` (0.00 ms), WebKit (0 samples), the 1 s file-watch timer, SwiftUI/toolbar work (present, but the
+plain control with the same chrome holds 120 fps), title-bar or background redraws during a move.
+
+## Targets
+
+| measure | baseline | target |
+|---|---|---|
+| bench, resize A and B, view at top: intervals over 1.5× budget | 86–90 % | **≤ 5 %**, median 8.3 ms |
+| bench, resize A and B, view in the middle | 75–77 % | **≤ 10 %** if stage 2 holds; otherwise report the measured floor |
+| bench, move C: worst interval / over | 464 ms / 20–34 % | **≤ 25 ms / ≤ 2 %** if a cause is found; otherwise report |
+| keystroke CPU, bench | 41 ms | **≤ 25 ms** (restyle gone); analyzer wins on top, reported as measured |
+| key inside a code block, extra layout | 29 ms | **≤ 3 ms** |
+| launch `bench.md`: window usable | 1.89 s to idle | first screen ≤ 0.8 s; longest main-thread block ≤ 100 ms after it |
+| footprint, bench open / peak / after close | 142 MB / 441 MB / not returned | ≤ 115 MB / ≤ 250 MB / within 15 MB of before opening |
+
+Reaching 8.3 ms per keystroke on a 2,000-line document needs an incremental analyzer, which is a redesign and out of scope.
+Any target missed is reported with the measured gap and what blocks it; the maintainer decides.
+
+## Order of work
+
+Each stage: implement (Opus subagent), guard test, mutation-check the guard, re-measure with the baseline's tools, commit.
+
+1. **Lazy reposition during live resize.** While `inLiveResize`, the four overlays place (and grids/CSV cards re-measure)
+   only cards whose block is within one screen of the visible rect, asking layout only that far; cards further down are
+   hidden until placed; one full reposition at `viewDidEndLiveResize`. Outside a live resize nothing changes, so
+   `TableLayoutTests` and every `layoutProblems` guard see today's behaviour. Guard: a test that counts the characters
+   laid out by a resize step with the view at the top (bounded by the screen, not the document) and that `layoutProblems`
+   is empty after the resize ends; a CPU-ratio test of a resize step against the plain control.
+2. **Resize in the middle (spike first, half a day at most).** Try non-contiguous layout only between
+   `viewWillStartLiveResize` and `viewDidEndLiveResize`, with the first visible line held in place, contiguous again at
+   the end. Keep it only if the frame table improves and the text on screen does not jump at either end (recorded with
+   `recordGeometry`); `TypingStabilityTests` must stay untouched and green. If it fails, stop and report the floor.
+3. **Window-move stalls.** Reproduce with the frame logger, then bisect by document (tables only, cards only) and by
+   removing off-screen views; fix what is found with the smallest change (likely: no views for grids far from the
+   screen, or cells without autoresizing constraints). No fix without a confirmed cause.
+4. **Keystroke.** (a) After an edit, when the new analysis equals the old one outside the edited lines (compared with
+   the edit's offset shift), call `style(lines:)` for the changed lines instead of `styleAll`; fall back to `styleAll`
+   otherwise. Guard: equivalence with a fresh style over random edits of the fixture corpora, and a CPU-ratio test
+   (key in a long document against a full restyle), both mutation-checked. (b) Find why a key in a code block re-lays
+   out 29 ms and write only what changed. (c) Profile `MarkdownAnalyzer.analyze` on `bench.md` and take only cheap,
+   local wins (repeated per-line work, avoidable re-parses); no structural change.
+5. **Open.** Use stage 1's rule until the first full layout has completed, so the first screen does not wait for the
+   whole document; find the 441 MB peak and remove it if it is ours.
+6. **Memory.** Attribute the 56 MB (heap by class, surfaces by view), bound the caches (highlight tokens, math, diagram
+   renders, CSV parse, card pools), release what off-screen cards hold, and find why a closed document returns nothing.
+7. **Close.** After-numbers with the same tools into `review.md`, the shortest manual repro for the maintainer,
+   `scripts/ci-local.sh --no-e2e` once, no new failures.
+
+## Risks
+
+- Stage 1: a card hidden too long or left stale after the resize ends. The end-of-resize full reposition and the
+  `layoutProblems` guards cover it; the sidebar's width animation is not a live resize and keeps today's path.
+- Stage 2: content jumping when layout mode switches; that is why it is a spike with a stop rule.
+- Stage 4a: a styling input missed by the "unchanged outside the edit" comparison would leave stale attributes. The
+  equivalence test over random edits is the guard, and `styleAll` remains the fallback for anything not proven equal.
+- DW-024 is not touched by stages 1–3; stage 4 changes what a keystroke writes and must keep `TypingStabilityTests` green.
+
+## Proof
+
+`PerfProbeTests` (env `DW_PERF=1`, skipped otherwise) for the in-process numbers; the frame logger, drag driver and
+launch scripts live outside the repo (scratchpad, copied to the sessions' shared notes folder under `perf-pass-tools/`).
+`make-bench-doc.py` in this folder regenerates the documents.
+
+## Deviations
+
+None yet.
