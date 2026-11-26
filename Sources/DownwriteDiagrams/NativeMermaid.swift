@@ -26,6 +26,7 @@ public enum NativeMermaid {
     static let maxSequenceActors = 100
     static let maxSequenceMessages = 1_000
     static let maxChartPoints = 5_000
+    // Pie slices, gantt tasks, mindmap nodes and timeline events: `Pie.maxSlices` and its siblings in each type's file.
     static let tooLarge = "Diagram is too large to draw"
     static let maxMessageLength = 160
 
@@ -74,7 +75,7 @@ public enum NativeMermaid {
         "classdiagram": vendored(), "classdiagram-v2": vendored(header: "classDiagram"),
         "erdiagram": vendored(),
         "xychart-beta": vendored(), "xychart": vendored(),
-        "pie": nil, "gantt": nil, "mindmap": nil, "timeline": nil,  // steps 7–10
+        "pie": Pie.render, "gantt": nil, "mindmap": nil, "timeline": nil,  // steps 8–10
         "journey": nil, "gitgraph": nil, "quadrantchart": nil, "sankey-beta": nil, "sankey": nil,
         "requirementdiagram": nil, "requirement": nil,
         "c4context": nil, "c4container": nil, "c4component": nil, "c4dynamic": nil, "c4deployment": nil,
@@ -120,6 +121,9 @@ enum Preamble {
         var keyword: String
         /// `title` / `accTitle` (or the front matter's `title:`).
         var title: String?
+        /// For each line of `text`, its 1-based number in the block as written (front matter, comments and removed
+        /// accessibility lines counted), so an error can name the line the reader sees.
+        var lineNumbers: [Int] = []
     }
 
     enum Outcome { case empty, unclosedFrontMatter, body(Body) }
@@ -162,9 +166,10 @@ enum Preamble {
         // `accTitle:` / `accDescr:` lines and `accDescr { … }` blocks are accessibility text, not diagram statements;
         // the vendored parsers do not know them (a flowchart would read `accTitle` as a node), so they are taken out.
         var kept: [String] = [lines[i]]
+        var numbers: [Int] = [i + 1]
         var accTitle: String?
         var inDescription = false
-        for raw in lines[(i + 1)...] {
+        for (offset, raw) in lines[(i + 1)...].enumerated() {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if inDescription {
                 if line.contains("}") { inDescription = false }
@@ -180,18 +185,22 @@ enum Preamble {
                 if rest.hasPrefix("{") { inDescription = !rest.contains("}"); continue }
             }
             kept.append(raw)
+            numbers.append(i + 2 + offset)
         }
         let title = titled.contains(keyword.lowercased()) ? Self.title(in: kept) : nil
         return .body(Body(text: kept.joined(separator: "\n"), keyword: keyword,
-                          title: [title, accTitle, frontTitle].compactMap { $0 }.first { !$0.isEmpty }))
+                          title: [title, accTitle, frontTitle].compactMap { $0 }.first { !$0.isEmpty },
+                          lineNumbers: numbers))
     }
 
     /// The types whose body may have a `title …` line.
     static let titled: Set<String> = ["sequencediagram", "xychart-beta", "xychart", "pie", "gantt", "timeline", "journey",
                                       "quadrantchart", "radar-beta", "kanban"]
 
-    /// The first `title …` line after the keyword line; for xychart the title is quoted (`title "Sales"`).
+    /// The first `title …` line after the keyword line; for xychart the title is quoted (`title "Sales"`). A pie chart
+    /// may also have it on the keyword line (`pie showData title Pets`).
     static func title(in lines: [String]) -> String? {
+        if let first = lines.first, let t = Pie.keywordLineTitle(first) { return t }
         for raw in lines.dropFirst() {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("title ") || line.hasPrefix("title\t") {

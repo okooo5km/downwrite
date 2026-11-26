@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 385.4" width="520" height="385.4">
+<text x="260" y="39.7" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="18" font-weight="600" fill="#27272a" dy="6.3">2025 年度预算分配（单位：万元）</text>
+<path d="M188.46,212.4 L188.46,67.4 C254.65,67.4 312.44,112.23 328.9,176.34 C345.36,240.45 316.32,307.58 258.31,339.46 Z" fill="#3b82f6" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+<path d="M188.46,212.4 L258.31,339.46 C223.23,358.75 181.73,362.68 143.65,350.3 C105.57,337.93 74.3,310.36 57.26,274.14 Z" fill="#0d5ba5" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+<path d="M188.46,212.4 L57.26,274.14 C33.34,223.32 40.93,163.25 76.73,119.97 Z" fill="#5f79f2" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+<path d="M188.46,212.4 L76.73,119.97 C94.27,98.77 117.48,83 143.65,74.5 Z" fill="#0a5076" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+<path d="M188.46,212.4 L143.65,74.5 C158.12,69.79 173.24,67.4 188.46,67.4 Z" fill="#9592f6" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+<text x="272.72" y="190.76" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#000000" dy="4.55">42%</text>
+<text x="161.57" y="295.14" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#ffffff" dy="4.55">26%</text>
+<text x="102.14" y="201.5" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#000000" dy="4.55">18%</text>
+<text x="139.56" y="140.44" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#ffffff" dy="4.55">9%</text>
+<text x="171.22" y="103.56" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#000000" dy="4.55">5%</text>
+<rect x="379.46" y="158.4" width="12" height="12" rx="2" fill="#3b82f6"/>
+<text x="399.46" y="164.4" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#a9a9aa" dy="4.55">研发</text>
+<rect x="379.46" y="182.4" width="12" height="12" rx="2" fill="#0d5ba5"/>
+<text x="399.46" y="188.4" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#a9a9aa" dy="4.55">市场推广</text>
+<rect x="379.46" y="206.4" width="12" height="12" rx="2" fill="#5f79f2"/>
+<text x="399.46" y="212.4" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#a9a9aa" dy="4.55">运营与客服</text>
+<rect x="379.46" y="230.4" width="12" height="12" rx="2" fill="#0a5076"/>
+<text x="399.46" y="236.4" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#a9a9aa" dy="4.55">行政 Admin</text>
+<rect x="379.46" y="254.4" width="12" height="12" rx="2" fill="#9592f6"/>
+<text x="399.46" y="260.4" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#a9a9aa" dy="4.55">其他</text>
+</svg>

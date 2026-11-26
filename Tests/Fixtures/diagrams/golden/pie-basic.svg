@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 346" width="520" height="346">
+<path d="M209.06,173 L209.06,28 C271.39,28 326.75,67.84 346.55,126.95 C366.35,186.05 346.16,251.2 296.4,288.75 C246.64,326.29 178.45,327.83 127.05,292.58 C75.64,257.32 52.52,193.15 69.62,133.21 Z" fill="#3b82f6" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+<path d="M209.06,173 L69.62,133.21 C84.58,80.81 127.65,41.22 181.12,30.72 Z" fill="#0d5ba5" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+<path d="M209.06,173 L181.12,30.72 C190.32,28.91 199.68,28 209.06,28 Z" fill="#5f79f2" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+<text x="261.46" y="242.45" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#000000" dy="4.55">79%</text>
+<text x="150.18" y="108.95" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#ffffff" dy="4.55">17%</text>
+<rect x="400.06" y="143" width="12" height="12" rx="2" fill="#3b82f6"/>
+<text x="420.06" y="149" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#a9a9aa" dy="4.55">Dogs</text>
+<rect x="400.06" y="167" width="12" height="12" rx="2" fill="#0d5ba5"/>
+<text x="420.06" y="173" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#a9a9aa" dy="4.55">Cats</text>
+<rect x="400.06" y="191" width="12" height="12" rx="2" fill="#5f79f2"/>
+<text x="420.06" y="197" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#a9a9aa" dy="4.55">Rats</text>
+</svg>

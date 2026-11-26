@@ -270,9 +270,11 @@ struct ResolvedTheme: Sendable {
     func seriesFill(_ index: Int) -> DiagramColor { bg.mixed(with: series(index), 0.75) }
 
     /// Text drawn on a series colour: black or white, whichever contrasts more.
-    func onSeries(_ index: Int) -> DiagramColor {
-        let c = series(index)
-        return DiagramColor.black.contrastRatio(with: c) >= DiagramColor.white.contrastRatio(with: c)
+    func onSeries(_ index: Int) -> DiagramColor { onColor(series(index)) }
+
+    /// Text drawn on any filled colour: black or white, whichever contrasts more (the rule of `onSeries`).
+    func onColor(_ c: DiagramColor) -> DiagramColor {
+        DiagramColor.black.contrastRatio(with: c) >= DiagramColor.white.contrastRatio(with: c)
             ? DiagramColor.black : DiagramColor.white
     }
 

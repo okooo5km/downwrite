@@ -61,6 +61,8 @@ final class SVGOutputTests: XCTestCase {
             "hostile-class": ["onerror=alert(1)", "javascript:run()", "</text><script>", "<img src=x onerror=y>", "\" onload=\"x"],
             "hostile-er": ["onerror=alert", "<script>alert(1)</script>"],
             "hostile-state": ["x onerror=alert(1)", "javascript:alert(1)", "<img src=x onerror=y>", "</text><script>"],
+            "hostile-pie": ["<script>alert(1)</script>", "x onerror=alert(1)", "javascript:alert(1)", "</text><script>",
+                            "<img src=x onerror=y>", "a & b < c"],
             "hostile-xychart": ["<script>alert(1)</script>", "javascript:alert(1)", "x onerror=alert(1)", "a onerror=b"],
         ]
         for (name, labels) in expectations.sorted(by: { $0.key < $1.key }) {

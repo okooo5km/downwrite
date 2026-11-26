@@ -1,5 +1,6 @@
 import XCTest
 @testable import DownwriteDiagrams
+import DownwriteCore
 
 /// Geometry of the positioned graphs the dagre adapter produces (plan D2, step 3),
 /// checked on every fixture in `Tests/Fixtures/diagrams` that the assertion applies to.
@@ -209,25 +210,37 @@ final class LayoutGeometryTests: XCTestCase {
     }
 
     func testTheSameFixtureGivesTheSameSVGTwice() throws {
-        for fixture in try LayoutScene.fixtures() {
-            let first = try renderMermaidSVG(fixture.source)
-            let second = try renderMermaidSVG(fixture.source)
+        for fixture in try DiagramFixtures.all() {
+            let first = try DiagramFixtures.svg(fixture.source)
+            let second = try DiagramFixtures.svg(fixture.source)
             XCTAssertEqual(first, second, "\(fixture.name) differs between two renders")
         }
     }
 
-    /// Writes every fixture's SVG (light, and dark for three) into the folder named by
-    /// `DW_DIAGRAM_DUMP`, for the by-eye check. Does nothing when it is unset.
+    /// Writes every fixture's SVG into the folder named by `DW_DIAGRAM_DUMP`, for the by-eye check: zinc-light for
+    /// all (or for the fixtures whose names start with one of the comma-separated `DW_DIAGRAM_DUMP_ONLY` prefixes),
+    /// zinc-dark for the names in `DW_DIAGRAM_DUMP_DARK` and Catppuccin Latte's palette (an accent colour) for those in
+    /// `DW_DIAGRAM_DUMP_PALETTE`. Each SVG gets a `.bg` file beside it with the page colour. Does nothing when unset.
     func testDumpFixtureSVGsWhenAsked() throws {
-        guard let folder = ProcessInfo.processInfo.environment["DW_DIAGRAM_DUMP"], !folder.isEmpty else { return }
+        let env = ProcessInfo.processInfo.environment
+        guard let folder = env["DW_DIAGRAM_DUMP"], !folder.isEmpty else { return }
         let dir = URL(fileURLWithPath: folder, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let dark: Set<String> = ["flowchart-readme", "state-composite", "er-readme"]
-        for fixture in try LayoutScene.fixtures() {
-            try renderMermaidSVG(fixture.source).write(to: dir.appendingPathComponent(fixture.name + "-light.svg"), atomically: true, encoding: .utf8)
-            if dark.contains(fixture.name) {
-                let svg = try renderMermaidSVG(fixture.source, RenderOptions(bg: "#18181B", fg: "#FAFAFA"))
-                try svg.write(to: dir.appendingPathComponent(fixture.name + "-dark.svg"), atomically: true, encoding: .utf8)
+        func names(_ key: String, _ fallback: [String]) -> Set<String> {
+            Set(env[key].map { $0.split(separator: ",").map(String.init) } ?? fallback)
+        }
+        let only = env["DW_DIAGRAM_DUMP_ONLY"].map { $0.split(separator: ",").map(String.init) }
+        let dark = names("DW_DIAGRAM_DUMP_DARK", ["flowchart-readme", "state-composite", "er-readme"])
+        let palette = names("DW_DIAGRAM_DUMP_PALETTE", [])
+        let latte = ThemeCatalog.builtIn.first { $0.id == "catppuccin-latte" }!.palette.diagramTheme()
+        for fixture in try DiagramFixtures.all() where only.map({ $0.contains { fixture.name.hasPrefix($0) } }) ?? true {
+            var variants: [(String, DiagramTheme)] = [("light", .zincLight)]
+            if dark.contains(fixture.name) { variants.append(("dark", .zincDark)) }
+            if palette.contains(fixture.name) { variants.append(("latte", latte)) }
+            for (suffix, theme) in variants {
+                let base = dir.appendingPathComponent("\(fixture.name)-\(suffix)")
+                try DiagramFixtures.svg(fixture.source, theme).write(to: base.appendingPathExtension("svg"), atomically: true, encoding: .utf8)
+                try theme.resolvedColors.page.hex.write(to: base.appendingPathExtension("bg"), atomically: true, encoding: .utf8)
             }
         }
     }
