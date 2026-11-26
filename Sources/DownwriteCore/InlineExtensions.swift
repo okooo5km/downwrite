@@ -32,7 +32,7 @@ enum InlineExtensions {
 
     /// The superscript runs in `text` (UTF-16 ranges, delimiters included), left to right and without overlap, minus any that overlap
     /// math (`$x^2^$`). A run is `^`, one or more characters that are not whitespace, `^` or the placeholder U+0001 (code, an image or
-    /// raw HTML in the text), and `^`; the opening `^` is not directly after `[` (a footnote), `\` (an escape) or another `^`, and not
+    /// raw HTML in the text), and `^`; a `^` directly after `[` (a footnote) neither opens nor closes a run, the opening `^` is not directly after `\` (an escape) or another `^`, and not
     /// at an offset in `noOpen` (the renderer's way of saying "a backslash stood here in the source": the tree has dropped it). What
     /// else may not hold a run (a bare URL, an autolink) is the caller's to leave out, because only it knows which text is a link.
     static func superscripts(in text: String, noOpen: Set<Int> = []) -> [NSRange] {
@@ -44,7 +44,8 @@ enum InlineExtensions {
             guard u[i] == 94, !noOpen.contains(i), i == 0 || (u[i - 1] != 91 && u[i - 1] != 92 && u[i - 1] != 94) else { i += 1; continue }
             var j = i + 1
             while j < u.count, u[j] != 94, u[j] != 1, !isWhitespace(u[j]) { j += 1 }
-            if j > i + 1, j < u.count, u[j] == 94 {
+            // A `^` directly after `[` is a footnote's: it neither opens (above) nor closes a run.
+            if j > i + 1, j < u.count, u[j] == 94, u[j - 1] != 91 {
                 found.append(NSRange(location: i, length: j + 1 - i))
                 i = j + 1
             } else {

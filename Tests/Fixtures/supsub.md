@@ -161,3 +161,53 @@ Text[^1][^2] here.
 [^1]: one
 
 [^2]: two
+
+## sup-around-link none
+
+x^a[b](u)c^ y
+
+## sup-inside-link-text sup:"2"
+
+x [a^2^](u) y
+
+## sup-ending-in-link none
+
+x^a [b^c](u) y^
+
+## sup-before-footnote none
+
+O(2^n)[^1]
+
+[^1]: one
+
+## sup-then-footnote sup:"2"
+
+x^2^[^1]
+
+[^1]: one
+
+## sup-footnote-only none
+
+See[^1] and[^2].
+
+[^1]: one
+
+[^2]: two
+
+## sup-caret-footnote-closer none
+
+a^b[^1]c^ d
+
+[^1]: one
+
+## sup-footnote-definition none
+
+[^note]: plain text
+
+Body[^note].
+
+## sup-footnote-definition-tail none
+
+[^note]: E=mc^2^
+
+Body[^note].

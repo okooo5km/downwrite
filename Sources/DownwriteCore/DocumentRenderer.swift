@@ -457,9 +457,18 @@ final class DocumentRenderer {
                 let r = u.range.location..<NSMaxRange(u.range)
                 if !linked.contains(where: { $0.overlaps(r) }) { exempt.append(r) }
             }
+            // A footnote definition's first line (`[^id]: …`) holds no superscript: the editor's cmark reads it as a link reference
+            // definition, so it has none either (spec R2).
+            var definitionEnd = 0
+            if flat.hasPrefix("[^"), let close = flat.range(of: "]:"), !flat[..<close.lowerBound].contains(where: { $0 == " " || $0 == "\n" }) {
+                definitionEnd = flat.firstIndex(of: "\n").map { flat.utf16.distance(from: flat.startIndex, to: $0) } ?? flat.utf16.count
+            }
             for r0 in InlineExtensions.superscripts(in: flat, noOpen: escaped) {
                 let a = r0.location, b = NSMaxRange(r0)
+                if a < definitionEnd { continue }
                 if exempt.contains(where: { $0.overlaps(a..<b) }) { continue }
+                // A run never spans a link boundary: it lies wholly in one link's text or wholly outside every link.
+                if linked.contains(where: { $0.overlaps(a..<b) && !($0.lowerBound <= a && b <= $0.upperBound) }) { continue }
                 marks.delimiters += [a..<(a + 1), (b - 1)..<b]
                 marks.sup.append((a + 1)..<(b - 1))
             }

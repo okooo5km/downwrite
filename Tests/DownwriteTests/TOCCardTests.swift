@@ -9,8 +9,19 @@ import DownwriteCore
 final class TOCCardTests: XCTestCase {
     private let doc = "# One\n\n## Two\n\n[TOC]\n\n### Three\n\nBody paragraph.\n"
 
+    /// Every window these tests open is closed when the test ends (the harness leaves it on the desktop).
+    private func harness(_ text: String) -> EditorHarness {
+        let h = EditorHarness(text: text, size: NSSize(width: 900, height: 700))
+        let window = h.window
+        addTeardownBlock { @MainActor in
+            window.isReleasedWhenClosed = false
+            window.close()
+        }
+        return h
+    }
+
     private func make(_ text: String? = nil) -> EditorHarness {
-        let h = EditorHarness(text: text ?? doc, size: NSSize(width: 900, height: 700))
+        let h = harness(text ?? doc)
         h.pinColumnWidth()
         h.select(h.index(of: "Body"))
         return h
@@ -135,7 +146,7 @@ final class TOCCardTests: XCTestCase {
     }
 
     func testAFoldedPlaceholderLineShowsNoCard() async throws {
-        let h = EditorHarness(text: "# A\n\n[TOC]\n\ntext\n\n# B\n\nmore\n", size: NSSize(width: 900, height: 700))
+        let h = harness("# A\n\n[TOC]\n\ntext\n\n# B\n\nmore\n")
         h.select(h.index(of: "more"))
         let c = try XCTUnwrap(card(h))
         XCTAssertFalse(c.isHidden)
