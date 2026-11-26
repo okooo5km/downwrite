@@ -73,7 +73,15 @@ routing, container spacing and direction overrides are in `DagreRouting.swift` a
    `_nodeOrder` with a scan of every edge or node, per removal (the dummy chains' undo removes thousands). Removed ids
    are now tombstones, compacted before the node list is next read, when an id is added again, or (edges) when half
    the list is removed; `edges()` and `nodes()` return what upstream's lists held, in the same order.
-9. **Reviewed, unchanged:** the force unwraps in `SortSubgraph` (after nil tests), `Graph.children` (after
+9. **Children and re-added edges without a scan (step 6).** `Graph.children(_:)` filtered every node for every call
+   (a third of a 500-node chain's layout); a set smaller than a quarter of the graph is now sorted by each node's
+   insertion number (`_nodeSeq`, the same order as `_nodeOrder`, a node added again going to the end), and a larger
+   one still filters. An edge added again after its removal (Normalize's undo does it for every long edge) scanned
+   `_edgeOrder` to take out its old place; each entry now carries the insertion number it was added with and is live
+   only while `_edgeSeq` holds that number, so the old place is simply stale (compacted when half the list is), and
+   the step-5 edge tombstones are gone. `edges()`, `nodes()` and `children(_:)` return what upstream's did, in the
+   same order (the goldens are byte-identical).
+10. **Reviewed, unchanged:** the force unwraps in `SortSubgraph` (after nil tests), `Graph.children` (after
    `v == nil`), `GraphUtil` (dictionary entries set just before), `BrandesKopf` (after `w != nil`), `ParentDummyChains`
    (postorder numbers exist for every node) and `Normalize` (the dummy node just added) hold by construction, not by
    the input; the median indices in `BrandesKopf` come from counts.

@@ -158,3 +158,10 @@ local change is marked with a `// DW:` comment in the file; `grep -rn "// DW:" .
       `?.isEmpty == false` test), every `Int(…)` of a computed `Double` (the xychart grid gap above; the colour and tick
       conversions are bounded) and the index lookups the mutation run reaches (no further trap in 2,000 fixed-seed and
       12,000 exploratory sources).
+14. **Bundle check without a scan of the whole graph (step 6).** `src_layout.swift` `_dwBundleIsClear` (item 9)
+    checked every node and every other edge's segments for every fan-out and fan-in, and measured each labelled
+    edge's text once per proposed segment: a graph with many fan-outs was quadratic (a 500-node comb spent half its
+    layout there). It now leaves out the nodes and edges whose boxes cannot come within reach of the proposal's
+    bounding box (each test needs the segment inside an obstacle's box, within 3 pt of another segment or within
+    8 pt of an end; nothing is left out when a proposed segment is not axis-aligned) and measures each label once per
+    graph (`labelSizes`, owned by `_bundleEdgePaths`). Same answers: the goldens are byte-identical.

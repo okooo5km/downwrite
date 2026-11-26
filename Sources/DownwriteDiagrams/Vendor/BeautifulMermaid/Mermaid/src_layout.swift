@@ -746,6 +746,7 @@ private func _bundleEdgePaths(
 ) {
     let nodeMap = Dictionary(nodes.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
     var processed = Set<Int>() // edge indices
+    var labelSizes: [String: (w: Double, h: Double)] = [:]  // DW: see `_dwBundleIsClear`
 
     let isLR = direction == .LR
     let isRL = direction == .RL
@@ -797,7 +798,7 @@ private func _bundleEdgePaths(
                     _PositionedPointPayload(x: entryX, y: entryY),
                 ]
             }
-            if _dwBundleIsClear(proposed, edges, nodes, groups) {
+            if _dwBundleIsClear(proposed, edges, nodes, groups, &labelSizes) {
                 for idx in forward { if let p = proposed[idx] { edges[idx].points = p; processed.insert(idx) } }
             }
         } else {
@@ -821,7 +822,7 @@ private func _bundleEdgePaths(
                     _PositionedPointPayload(x: entryX, y: entryY),
                 ]
             }
-            if _dwBundleIsClear(proposed, edges, nodes, groups) {
+            if _dwBundleIsClear(proposed, edges, nodes, groups, &labelSizes) {
                 for idx in forward { if let p = proposed[idx] { edges[idx].points = p; processed.insert(idx) } }
             }
         }
@@ -872,7 +873,7 @@ private func _bundleEdgePaths(
                     _PositionedPointPayload(x: entryX, y: entryY),
                 ]
             }
-            if _dwBundleIsClear(proposed, edges, nodes, groups) {
+            if _dwBundleIsClear(proposed, edges, nodes, groups, &labelSizes) {
                 for idx in forward { if let p = proposed[idx] { edges[idx].points = p } }
             }
         } else {
@@ -896,7 +897,7 @@ private func _bundleEdgePaths(
                     _PositionedPointPayload(x: entryX, y: entryY),
                 ]
             }
-            if _dwBundleIsClear(proposed, edges, nodes, groups) {
+            if _dwBundleIsClear(proposed, edges, nodes, groups, &labelSizes) {
                 for idx in forward { if let p = proposed[idx] { edges[idx].points = p } }
             }
         }
@@ -911,9 +912,51 @@ private func _dwBundleIsClear(
     _ proposed: [Int: [_PositionedPointPayload]],
     _ edges: [_PositionedEdgePayload],
     _ nodes: [_PositionedNodePayload],
-    _ groups: [_PositionedGroupPayload]
+    _ groups: [_PositionedGroupPayload],
+    _ labelSizes: inout [String: (w: Double, h: Double)]
 ) -> Bool {
     let flat = _flattenGroupBounds(groups)
+    // DW (step 6): every fan-out and fan-in checked every node and every other edge's segments, measuring each
+    // labelled edge's text again for every segment: a graph with many fan-outs (a 500-node comb spent half its layout
+    // here) was quadratic. Only what comes near the bundle can stop it: a crossing needs the segment inside the
+    // obstacle's box, a shared track a segment within 3 pt, a shared end a point within 8 pt, and every proposed
+    // segment lies in `box`. So nodes and edges farther away are left out (the same answer), and each label is
+    // measured once per graph. A proposed segment that is not axis-aligned counts as crossing anything, so then
+    // nothing is left out.
+    var box = (minX: Double.infinity, minY: Double.infinity, maxX: -Double.infinity, maxY: -Double.infinity)
+    var axisAligned = true
+    for pts in proposed.values {
+        for (k, p) in pts.enumerated() {
+            box = (min(box.minX, p.x), min(box.minY, p.y), max(box.maxX, p.x), max(box.maxY, p.y))
+            if k > 0, abs(p.x - pts[k - 1].x) >= 0.01, abs(p.y - pts[k - 1].y) >= 0.01 { axisAligned = false }
+        }
+    }
+    func near(_ x: Double, _ y: Double, _ w: Double, _ h: Double, margin m: Double) -> Bool {
+        !axisAligned || (x <= box.maxX + m && x + w >= box.minX - m && y <= box.maxY + m && y + h >= box.minY - m)
+    }
+    func labelSize(_ label: String) -> (w: Double, h: Double) {
+        if let size = labelSizes[label] { return size }
+        let m = original_src_text_metrics.measureMultilineText(label, fontSize: original_src_styles.FONT_SIZES.edgeLabel,
+                                                               fontWeight: original_src_styles.FONT_WEIGHTS.edgeLabel)
+        let size = (w: m.width + 20, h: m.height + 20)
+        labelSizes[label] = size
+        return size
+    }
+    let nodes = nodes.filter { near($0.x - 3, $0.y - 3, $0.width + 6, $0.height + 6, margin: 1) }
+    var nearEdges: [(Int, _PositionedEdgePayload)] = []
+    for (o, other) in edges.enumerated() {
+        var isNear = false
+        if let label = other.label, !label.isEmpty, let c = other.labelPosition {
+            let (w, h) = labelSize(label)
+            isNear = near(c.x - w / 2, c.y - h / 2, w, h, margin: 1)
+        }
+        if !isNear, let first = other.points.first {
+            var r = (minX: first.x, minY: first.y, maxX: first.x, maxY: first.y)
+            for q in other.points { r = (min(r.minX, q.x), min(r.minY, q.y), max(r.maxX, q.x), max(r.maxY, q.y)) }
+            isNear = near(r.minX, r.minY, r.maxX - r.minX, r.maxY - r.minY, margin: 9)
+        }
+        if isNear { nearEdges.append((o, other)) }
+    }
     func crosses(_ a: _PositionedPointPayload, _ b: _PositionedPointPayload, _ x: Double, _ y: Double, _ w: Double, _ h: Double) -> Bool {
         guard w > 0, h > 0 else { return false }
         if abs(a.y - b.y) < 0.01 {
@@ -942,11 +985,9 @@ private func _dwBundleIsClear(
                 let ends = edge.points.count >= 2 ? (inside(edge.points[0], g) || inside(edge.points[edge.points.count - 1], g)) : false
                 if !ends && (crosses(a, b, g.x - 2, g.y - 2, g.width + 4, g.height + 4)) { return false }
             }
-            for (o, other) in edges.enumerated() where proposed[o] == nil && o != idx {
+            for (o, other) in nearEdges where proposed[o] == nil && o != idx {
                 if let label = other.label, !label.isEmpty, let c = other.labelPosition {
-                    let m = original_src_text_metrics.measureMultilineText(label, fontSize: original_src_styles.FONT_SIZES.edgeLabel,
-                                                                           fontWeight: original_src_styles.FONT_WEIGHTS.edgeLabel)
-                    let w = m.width + 20, h = m.height + 20
+                    let (w, h) = labelSize(label)
                     if crosses(a, b, c.x - w / 2, c.y - h / 2, w, h) { return false }
                 }
                 guard other.points.count >= 2 else { continue }
@@ -960,7 +1001,7 @@ private func _dwBundleIsClear(
                 }
             }
         }
-        for (o, other) in edges.enumerated() where proposed[o] == nil && o != idx && other.points.count >= 2 {
+        for (o, other) in nearEdges where proposed[o] == nil && o != idx && other.points.count >= 2 {
             for q in [other.points[0], other.points[other.points.count - 1]] {
                 for p in [pts[0], pts[pts.count - 1]] where abs(p.x - q.x) < 8 && abs(p.y - q.y) < 8 { return false }
             }

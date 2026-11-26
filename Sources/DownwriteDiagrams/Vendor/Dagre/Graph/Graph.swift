@@ -73,13 +73,16 @@ final class Graph<NodeLabel, EdgeLabel> {
     private var _edgeCount: Int = 0
 
     /// Edge insertion order for deterministic iteration
-    private var _edgeOrder: [EdgeId] = []
-
-    /// DW: removed edges still listed in `_edgeOrder` (`edges()` skips them, as it skips any id without an object).
-    /// Upstream removed each one from `_edgeOrder` at once, a scan of every edge per removal, which made the dummy
-    /// chains' undo quadratic (a quarter of a 500-node, 1,000-edge layout). The order seen by `edges()` is unchanged:
-    /// an edge added again is first taken out of its old place, as upstream's removal had done.
-    private var _edgeTombstones: Set<EdgeId> = []
+    /// DW: each entry carries the insertion number it was added with, and `_edgeSeq` holds the number of each live
+    /// edge, so an entry is live only while the two agree. Upstream removed an edge from the list at once, a scan of
+    /// every edge per removal (the dummy chains' undo was a quarter of a 500-node, 1,000-edge layout); step 5 kept
+    /// removed ids as tombstones but still scanned the list when one was added again, which Normalize's undo does for
+    /// every long edge (a fifth of a 500-node chain). The order `edges()` gives is upstream's: an edge added again
+    /// goes to the end, and its old entry is stale.
+    private var _edgeOrder: [(id: EdgeId, seq: Int)] = []
+    private var _edgeSeq: [EdgeId: Int] = [:]
+    private var _nextEdgeSeq = 0
+    private var _staleEdgeEntries = 0
 
     // MARK: - Compound graph storage (only used when compound = true)
 
@@ -139,6 +142,12 @@ final class Graph<NodeLabel, EdgeLabel> {
     /// once, before it is next read or a removed id is added again, so every reader sees upstream's order.
     private var _nodeTombstones: Set<String> = []
 
+    /// DW: each live node's place in insertion order (a counter, so it orders exactly as `_nodeOrder` does: a node
+    /// added again goes to the end). `children(_:)` sorts a small child set by it instead of filtering every node, which
+    /// made each call O(nodes) and the layout of a long chain quadratic (a third of a 500-node chain's layout).
+    private var _nodeSeq: [String: Int] = [:]
+    private var _nextNodeSeq = 0
+
     private func dwCompactNodeOrder() {
         guard !_nodeTombstones.isEmpty else { return }
         _nodeOrder.removeAll { _nodeTombstones.contains($0) }
@@ -182,6 +191,8 @@ final class Graph<NodeLabel, EdgeLabel> {
         _nodeSet.insert(v)
         if _nodeTombstones.contains(v) { dwCompactNodeOrder() }  // DW: see `_nodeTombstones`
         _nodeOrder.append(v)
+        _nodeSeq[v] = _nextNodeSeq  // DW: see `_nodeSeq`
+        _nextNodeSeq += 1
         if let label = label {
             _nodes[v] = label
         } else if let factory = _defaultNodeLabelFn {
@@ -248,6 +259,7 @@ final class Graph<NodeLabel, EdgeLabel> {
 
         _nodeSet.remove(v)
         _nodeTombstones.insert(v)  // DW: was `_nodeOrder.removeAll { $0 == v }`; see `_nodeTombstones`
+        _nodeSeq.removeValue(forKey: v)  // DW: see `_nodeSeq`
         _nodes.removeValue(forKey: v)
         _in.removeValue(forKey: v)
         _out.removeValue(forKey: v)
@@ -264,7 +276,7 @@ final class Graph<NodeLabel, EdgeLabel> {
 
     /// Returns all edges in the graph (in insertion order for determinism)
     func edges() -> [Edge] {
-        _edgeOrder.compactMap { _edgeObjs[$0] }
+        _edgeOrder.compactMap { _edgeSeq[$0.id] == $0.seq ? _edgeObjs[$0.id] : nil }  // DW: see `_edgeOrder`
     }
 
     /// Adds an edge to the graph
@@ -302,8 +314,9 @@ final class Graph<NodeLabel, EdgeLabel> {
         _out[v, default: []].append(edgeId)
         _in[w, default: []].append(edgeId)
         _edgeCount += 1
-        if _edgeTombstones.remove(edgeId) != nil { _edgeOrder.removeAll { $0 == edgeId } }  // DW: see `_edgeTombstones`
-        _edgeOrder.append(edgeId)
+        _edgeSeq[edgeId] = _nextEdgeSeq  // DW: see `_edgeOrder`
+        _edgeOrder.append((edgeId, _nextEdgeSeq))
+        _nextEdgeSeq += 1
 
         return self
     }
@@ -359,11 +372,12 @@ final class Graph<NodeLabel, EdgeLabel> {
         _edgeObjs.removeValue(forKey: edgeId)
         _out[edgeId.v]?.removeAll { $0 == edgeId }
         _in[edgeId.w]?.removeAll { $0 == edgeId }
-        // DW: was `_edgeOrder.removeAll { $0 == edgeId }`; compacted when half the list is removed edges.
-        _edgeTombstones.insert(edgeId)
-        if _edgeTombstones.count > 64, _edgeTombstones.count * 2 > _edgeOrder.count {
-            _edgeOrder.removeAll { _edgeTombstones.contains($0) }
-            _edgeTombstones.removeAll()
+        // DW: was `_edgeOrder.removeAll { $0 == edgeId }`; compacted when half the list is stale (see `_edgeOrder`).
+        _edgeSeq.removeValue(forKey: edgeId)
+        _staleEdgeEntries += 1
+        if _staleEdgeEntries > 64, _staleEdgeEntries * 2 > _edgeOrder.count {
+            _edgeOrder.removeAll { _edgeSeq[$0.id] != $0.seq }
+            _staleEdgeEntries = 0
         }
         _edgeCount -= 1
     }
@@ -540,6 +554,10 @@ final class Graph<NodeLabel, EdgeLabel> {
         }
 
         // Return children in node insertion order for determinism
+        // DW: a small set is sorted by `_nodeSeq` (same order); only a large one filters the whole node list.
+        if childSet.count * 4 < _nodeSet.count {
+            return childSet.sorted { (_nodeSeq[$0] ?? 0) < (_nodeSeq[$1] ?? 0) }
+        }
         dwCompactNodeOrder()  // DW: see `_nodeTombstones`
         return _nodeOrder.filter { childSet.contains($0) }
     }

@@ -10,13 +10,11 @@ import XCTest
 /// one), hence the 8 MB requirement. The smallest stacks were found by a throwaway probe outside the repository (a
 /// stack overflow ends the process); only the documented size is asserted here.
 ///
-/// Cost: thread CPU time, the graph at the bound against a 50-node graph of the same shape in the same run (CLAUDE.md:
-/// no wall-clock budget in CI). The ratio was 60 to 72 in a debug build on a Mac when step 5 fixed `maxRatio`. The
-/// layout already grows at about n^1.9, so the ratio only catches growth beyond about n^2.3: two quadratic mutations
-/// (an O(n) scan per jog height) gave ratios of 79 and 88 and were caught only by the local budget below.
+/// Cost: the graph at the bound is drawn and its thread CPU time printed beside a 50-node graph of the same shape.
+/// Step 5 asserted their ratio (at most 216, measured 60 to 72), but this dense graph already grows at about n^1.9, so
+/// the ratio could not see a quadratic mutation (two gave 79 and 88, caught only by the local budget below); step 6
+/// dropped the assertion, and `ScalingTests` guards growth with a sparse chain instead (plan C2).
 final class BoundsCostTests: XCTestCase {
-    /// Three times the measured ratio (plan step 5).
-    static let maxRatio = 216.0
     /// Local only (`CI` unset): twice the debug CPU time measured on a Mac at step 5 (14.7 s).
     static let localBudget = 30.0
 
@@ -45,7 +43,7 @@ final class BoundsCostTests: XCTestCase {
             .joined(separator: "\n")
     }
 
-    func testDeepInputsRenderOnTheDocumentedStackAndTheBoundCostsAFewTimesMore() throws {
+    func testDeepInputsAndTheBoundRenderOnTheDocumentedStack() throws {
         XCTAssertEqual(NativeMermaid.renderThreadStackSize, 8 << 20)
         let small = NativeMermaidTests.boundGraph(nodes: 50, edges: 100)
         let sources = [small, NativeMermaidTests.chain(500), Self.nested(490), small, NativeMermaidTests.boundGraph()]
@@ -63,9 +61,8 @@ final class BoundsCostTests: XCTestCase {
         let baseline = min(runs[0].cpu, runs[3].cpu)
         let bound = runs[4].cpu
         let ratio = bound / max(baseline, 1e-6)
-        print(String(format: "TIMING: diagram at the R8 bound (500 nodes, 1,000 edges) %.3f s CPU, 50-node graph %.3f s, ratio %.1f (max %.0f); 500-chain %.3f s, 490 nested subgraphs %.3f s",
-                     bound, baseline, ratio, Self.maxRatio, runs[1].cpu, runs[2].cpu))
-        XCTAssertLessThanOrEqual(ratio, Self.maxRatio, "the graph at the bound costs \(ratio)× a 50-node graph")
+        print(String(format: "TIMING: diagram at the R8 bound (500 nodes, 1,000 edges) %.3f s CPU, 50-node graph %.3f s, ratio %.1f (not asserted); 500-chain %.3f s, 490 nested subgraphs %.3f s",
+                     bound, baseline, ratio, runs[1].cpu, runs[2].cpu))
         if ProcessInfo.processInfo.environment["CI"] == nil {
             // Debug build on a Mac (release: about 1 s; R8's budget is 5 s in release). Never asserted in CI.
             XCTAssertLessThan(bound, Self.localBudget, "the graph at the bound took \(bound) s CPU")

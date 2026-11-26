@@ -601,9 +601,18 @@ private final class DLWorld {
         }
     }
 
-    func isBlock(_ leaf: Int) -> Bool {
-        p.edges.contains { ($0.source == leafIDs[leaf] && $0.sourceAnchor != nil) || ($0.target == leafIDs[leaf] && $0.targetAnchor != nil) }
-    }
+    func isBlock(_ leaf: Int) -> Bool { blockLeafIDs.contains(leafIDs[leaf]) }
+
+    /// The leaves an edge is anchored to (sequence-style blocks). Computed once: a scan of every edge per leaf made
+    /// `assignPorts` quadratic in the size of the graph (step 6's chain scaling).
+    lazy var blockLeafIDs: Set<String> = {
+        var ids = Set<String>()
+        for e in p.edges {
+            if e.sourceAnchor != nil { ids.insert(e.source) }
+            if e.targetAnchor != nil { ids.insert(e.target) }
+        }
+        return ids
+    }()
 
     func placeSelfLoops() {
         var count: [Int: Int] = [:]
@@ -858,6 +867,7 @@ private final class DLWorld {
     // MARK: Finishing
 
     func finishRoutes() {
+        finishedRouteBounds = []
         for d in drafts.indices {
             let draft = drafts[d]
             var pts: [DLPoint] = []
@@ -877,6 +887,7 @@ private final class DLWorld {
                 if let maze = mazeRoute(d) { pts = maze } else if pts.count < 2 { pts = fallbackRoute(d) }
             }
             drafts[d].route = pts
+            finishedRouteBounds.append(Self.bounds(of: pts))
             // Labels whose dummy was dropped (or rerouted) go on the longest rank-axis segment.
             let e = draft.edge
             if edges[e].spec.mode == .onEdge {
@@ -985,8 +996,24 @@ private final class DLWorld {
     }
 
     /// Runs along a route already finished (or a self-loop).
+    /// The bounding box of each route `finishRoutes` has set so far, by draft (`sharesTrack` reads the earlier ones).
+    var finishedRouteBounds: [DLRect?] = []
+
+    static func bounds(of pts: [DLPoint]) -> DLRect? {
+        guard let first = pts.first else { return nil }
+        var r = DLRect(x: first.x, y: first.y, w: 0, h: 0)
+        for q in pts.dropFirst() { r = r.union(DLRect(x: q.x, y: q.y, w: 0, h: 0)) }
+        return r
+    }
+
     func sharesTrack(_ pts: [DLPoint], _ d: Int) -> Bool {
-        var others: [[DLPoint]] = drafts.indices.filter { $0 < d }.map { drafts[$0].route }
+        // Only a route whose box comes within 2 pt of this one's can share a track with it (both tests below need
+        // the segments within 2 pt across and overlapping by more than 2 pt along), so the others are filtered by
+        // box first: the same answer, without walking every earlier route's segments for every edge.
+        guard let mine = Self.bounds(of: pts)?.inset(-2) else { return false }
+        var others: [[DLPoint]] = drafts.indices.filter { o in
+            o < d && (o >= finishedRouteBounds.count || finishedRouteBounds[o].map { $0.intersects(mine) } ?? true)
+        }.map { drafts[$0].route }
         for e in selfRoutes.keys.sorted() { others.append(selfRoutes[e]!) }
         for k in 1..<pts.count {
             let a = pts[k - 1], b = pts[k]
