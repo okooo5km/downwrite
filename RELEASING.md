@@ -17,7 +17,7 @@ gh release view v0.9.3 --web                     # check the result
 1. Everything you want to ship is merged to `main` and your working tree is clean. The workflow builds exactly the tagged commit, so tag after the PR has merged, not before.
 2. Pick the next version (semver, `MAJOR.MINOR.PATCH`). The latest so far is shown by `git tag --list 'v*' --sort=-v:refname | head -1`.
 3. There is no version number to edit in the repo. The version comes from the tag (the leading `v` is stripped) and `scripts/build-app.sh` writes it into `Packaging/Info.plist` in place of `__VERSION__`; the build number (`__BUILD__`) is the workflow's run number. The `0.9.0` defaults inside `build-app.sh`, `make-dmg.sh` and the README examples only matter for local builds.
-4. Make sure the tests pass: `scripts/linux-test.sh` (Core, anywhere Docker runs) and, on a Mac, `swift test` or `scripts/ci-local.sh`. The workflow runs `swift test` itself and publishes nothing if it fails, but it is quicker to find out locally.
+4. Make sure the tests pass: `swift test` or `scripts/ci-local.sh`. The workflow runs `swift test` itself and publishes nothing if it fails, but it is quicker to find out locally.
 5. Optional rehearsal on your own Mac: `VERSION=0.9.3 BUILD=1 scripts/build-app.sh && VERSION=0.9.3 scripts/make-dmg.sh` produces `dist/Downwrite-0.9.3.dmg` (ad-hoc signed unless you set `SIGN_IDENTITY`).
 
 ## 2. Tag and push

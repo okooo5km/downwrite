@@ -2,7 +2,7 @@
 import PackageDescription
 
 // DownwriteCore is pure Swift (Foundation + swift-markdown) so its logic can be
-// built and tested on Linux CI as well as macOS. The app target is macOS-only.
+// tested without a window. The app is macOS only.
 var products: [Product] = [
     .library(name: "DownwriteCore", targets: ["DownwriteCore"]),
 ]

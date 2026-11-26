@@ -1,26 +1,26 @@
 # CLAUDE.md — Downwrite
 
-Native macOS Markdown editor (SwiftUI + AppKit/TextKit 1). Goal: Bear-like editing — Markdown syntax hidden unless the caret is inside the pair — as a light-weight default `.md` app. See `README.md` for the user-facing description.
+Native macOS Markdown editor (SwiftUI + AppKit/TextKit 1). Goal: Bear-like editing — Markdown syntax hidden unless the caret is inside the pair — as a small, native, very fast default `.md` app. **macOS only**: there is no Linux or cross-platform target (decided 2026-11-26), so no Linux test, job or compatibility work. See `README.md` for the user-facing description.
 
 ## Layout
 
 | Path | Purpose |
 | --- | --- |
-| `Sources/DownwriteCore` | **Pure Swift** (Foundation + swift-markdown + `DownwriteDiagrams`, which is Foundation only). No AppKit/SwiftUI. Builds and tests on Linux. |
+| `Sources/DownwriteCore` | **Pure Swift** (Foundation + swift-markdown + `DownwriteDiagrams`, which is Foundation only). No AppKit/SwiftUI, so its tests need no window. |
 | `Sources/DownwriteDiagrams` | **Foundation only**: native Mermaid (vendored beautiful-mermaid-swift + dagre-swift under `Vendor/`, each with `LICENSE` and `VENDORED.md`; pie, gantt, mindmap, timeline; `NativeMermaid.render`, `DiagramSVG` display list). Core depends on it. |
 | `Sources/Downwrite` | macOS-only app target (`#if os(macOS)` in `Package.swift`). |
-| `Tests/DownwriteCoreTests` | Core unit tests — run on Linux and macOS. |
+| `Tests/DownwriteCoreTests` | Core unit tests — no window; `swift test --filter DownwriteCoreTests`. |
 | `Tests/DownwriteDiagramsTests`, `Tests/Fixtures/diagrams` | Diagram tests; `*.mmd` fixtures (every one must draw), `golden/*.svg` (`DW_REGENERATE_GOLDENS=1`), `errors/` (`%% expect:` first line), `regressions/`. |
 | `Tests/DownwriteTests` | macOS integration tests (real `NSTextView`, WKWebView). |
 | `Packaging/` | `Info.plist` (template: `__VERSION__`/`__BUILD__`), entitlements, icon artwork + `AppIcon.icon`. |
-| `scripts/` | `build-app.sh`, `make-dmg.sh`, `linux-test.sh`, `ci-local.sh`, `generate-icons.py`. |
-| `.github/workflows/` | `ci.yml` (Linux core + macOS build/test/e2e), `release.yml` (tag → DMG). |
+| `scripts/` | `build-app.sh`, `make-dmg.sh`, `ci-local.sh`, `generate-icons.py`. |
+| `.github/workflows/` | `ci.yml` (macOS build/test/e2e), `release.yml` (tag → DMG). |
 | `FEATURE-LIST.md` | Table of every user-facing feature with the release it shipped in and that release's date. Keep it current (see *Feature list* under Development workflow). |
 
 ## Commands
 
 ```bash
-scripts/linux-test.sh                  # core tests in the Swift Docker image (works without a Mac)
+swift test --filter DownwriteCoreTests # Core only: fast, opens no window
 swift test                             # macOS: everything
 swift build && swift run Downwrite     # macOS: debug run
 scripts/build-app.sh                   # macOS: dist/Downwrite.app
@@ -29,15 +29,14 @@ dist/Downwrite.app/Contents/MacOS/Downwrite --selftest-out=<dir> --selftest-inpu
 python3 scripts/generate-icons.py      # regenerate icon artwork (needs Pillow)
 ```
 
-In the cloud (Linux) container there is **no Xcode/macOS**. The app target cannot be compiled there. Workflow that works:
-1. Develop and test everything in `DownwriteCore` locally with `scripts/linux-test.sh` (Docker daemon may need `dockerd &`; pull `mirror.gcr.io/library/swift:6.1-noble` if Docker Hub rate-limits).
-2. Push the working branch; CI builds/tests the app on `macos-26` (Xcode 26.x, Swift 6.3). Read failures via the Actions logs (`get_job_logs` with a small `tail_lines`; the workflow already prints only error lines).
-   No Actions minutes? Run `scripts/ci-local.sh` on a Mac instead (same steps as the macOS job; `--shots` copies screenshots/reports into `docs/` for committing).
-3. Put `[shots]` in a commit message to make CI commit fresh screenshots to `docs/screenshots/` (normal push to the same branch — **never** force-push or push other branches from CI or by hand). `git pull --rebase` before your next push.
+CI and screenshots:
+1. Push the working branch; CI builds/tests the app on `macos-26` (Xcode 26.x, Swift 6.3). Read failures via the Actions logs (`get_job_logs` with a small `tail_lines`; the workflow already prints only error lines).
+   No Actions minutes? Run `scripts/ci-local.sh` instead (same steps as the macOS job; `--shots` copies screenshots/reports into `docs/` for committing).
+2. Put `[shots]` in a commit message to make CI commit fresh screenshots to `docs/screenshots/` (normal push to the same branch — **never** force-push or push other branches from CI or by hand). `git pull --rebase` before your next push.
 
 ## Architecture rules
 
-- **All Markdown/editing logic belongs in `DownwriteCore`** so it is unit-testable on Linux. The app target only maps results onto AppKit.
+- **All Markdown/editing logic belongs in `DownwriteCore`** so it is unit-testable without a window. The app target only maps results onto AppKit.
 - Offsets are **UTF-16** (`NSRange`) everywhere. cmark reports (line, UTF-8 column); `SourceText.offset(line:column:)` converts. Text in the editor always uses `\n`; `TextCoding` restores CRLF/BOM/encoding on save.
 - `MarkdownAnalyzer.analyze` → immutable `MarkdownAnalysis` (spans, markers + reveal ranges, per-line `LineStyle`, links, task boxes, Mermaid blocks, tables). Selection-dependent state (`hidden` markers) is computed on demand by `runs(in:selection:)` / `hiddenMarkerIndices(selection:)`. Reveal rule: selection touches `marker.reveal` inclusive of both boundaries.
 - cmark ranges are **wrong for nested emphasis sharing a delimiter run** (`***x***`, `*a **b***`); `MarkdownAnalyzer.effective(_:in:)` shifts children inward. Keep tests in `AnalyzerTests.testUnderscoreEmphasisAndTripleNesting` green.
@@ -82,7 +81,6 @@ In the cloud (Linux) container there is **no Xcode/macOS**. The app target canno
 
 ## Gotchas learned the hard way
 
-- swift-corelibs-foundation (Linux) differs from Darwin: avoid `x as NSString` (use `NSString(string:)`), no Windows-1252 codec (hand-rolled in `TextCoding`), `String(data:encoding:.utf8)` is lossy instead of failing.
 - `NSIntersectionRange`, `lineRange(for:)` etc. operate in UTF-16 — never mix with `String.Index`.
 - Don't call `NSTextStorage.setAttributes` outside `begin/endEditing`, and ignore selection callbacks while styling (`isStyling` flag in `EditorCoordinator`).
 - `textViewDidChangeSelection` fires *before* `textDidChange` when typing; the coordinator guards on `analysis.length == storage.length`.
@@ -102,7 +100,6 @@ In the cloud (Linux) container there is **no Xcode/macOS**. The app target canno
 - A synthesised `mouseDown` that is not on a control falls through to `NSTextView.mouseDown`, which tracks the mouse until the button comes up: post the matching `leftMouseUp` first or the test hangs forever.
 - Tests that wait for an animation (the contents sidebar's scroll) or for Mermaid/WebKit rendering need the display awake: with the Mac idle they time out at 25 s and fail. Run `caffeinate -u -t 2` and `caffeinate -d` first.
 - The self-test writes the app's real preferences (`theme`, `lightTheme`, `darkTheme`…) and shares them with a running copy. Run it from a copy with its own bundle ID (`PlistBuddy -c "Set :CFBundleIdentifier …"` then `codesign --force --deep -s -`) when you also use the app. Steps that depend on SwiftUI's focused scene (⌘/, Keep on Top, the fold shortcuts) need a normal desktop session.
-- `scripts/linux-test.sh` fails under macOS's bash 3.2 (`ENV_ARGS[@]: unbound variable`), and in Docker Desktop's VM a test process randomly wedges (about 1 in 100) — one `swift test` stalls within a few dozen tests. Run the same image with one test per process under a timeout and retry only a timeout.
 - `NSFilePromiseReceiver.receivePromisedFiles` raises an Objective-C exception unless it is called while the drop is being handled (`prepareForDragOperation`, `performDragOperation`, `concludeDragOperation`), and AppKit tells "during a drop" by a live dragging session, so a unit test with a fake `NSDraggingInfo` raises it too (it surfaces as a Swift runtime abort, `freed pointer was not the last allocation`, in XCTest's async wrapper). `PromisedFiles` starts the receive inside `performDragOperation` and the queued job only waits; `EditorCoordinator.promiseStarter` is the test seam. The real receive is a hand check (Photos, Safari).
 - A plain `NSTextView` with `importsGraphics = false` refuses a raw image drag and disables Edit ▸ Paste for an image-only pasteboard, so neither the drag methods nor `paste(_:)` would ever be reached: both are handled before AppKit decides (`validateUserInterfaceItem`, the drag overrides). A test of `NSWindow.close()` on a window the test owns needs `isReleasedWhenClosed = false`, or ARC releases it a second time and the whole test process crashes.
 - Do not assert wall-clock budgets in a test that CI runs: a runner about 5× slower than a Mac failed the Assemble and Styler budgets (reproduce that with 50 busy loops competing for the CPU). Compare the work against a baseline measured in the same run, in the calling thread's CPU time (`cpuSeconds` in `Harness.swift` and, privately, in `DocumentAssembleTests`, through `clock_gettime(CLOCK_THREAD_CPUTIME_ID)`: waiting for a core does not count), and assert a ratio (`DocumentAssembleTests`: a 4× document costs at most 8×; `StylerTests.testLargeDocumentStylesQuickly`: a caret move costs at most a quarter of a full restyle). Keep an absolute CPU-time budget only when `CI` is unset, and print a `TIMING:` line (the macOS job's test step greps for it) so the margin shows when the test passes.
@@ -118,7 +115,7 @@ GPL-3.0 (`LICENSE`), © Derrick Wheals. Dependencies must be GPL-3.0-compatible 
 
 ## Quality bar
 
-- Every Core change ships with unit tests; `scripts/linux-test.sh` must be green before pushing.
+- Every Core change ships with unit tests; `swift test --filter DownwriteCoreTests` must be green before pushing.
 - Keep the app **light**: no new dependencies without a strong reason (current: swift-markdown; vendored: beautiful-mermaid-swift, dagre-swift; bundled: Inter).
 - UI changes: add/adjust `StylerTests`/`EditorBehaviourTests` and look at the CI snapshots (`SnapshotTests`, `--selftest` window captures).
 
@@ -133,7 +130,7 @@ Non-trivial changes go through committed artifacts in `docs/changes/<YYYY-MM-DD>
 
 Commands:
 
-- Test: `scripts/linux-test.sh` (Core, runs anywhere Docker does); `swift test` on macOS for everything
+- Test: `swift test --filter DownwriteCoreTests` (Core, no window); `swift test` for everything
 - Lint: `<lint command>` (none configured in this repo yet)
 
 ### Feature list

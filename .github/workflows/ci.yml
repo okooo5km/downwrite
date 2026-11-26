@@ -10,14 +10,6 @@ permissions:
   contents: write
 
 jobs:
-  core-linux:
-    name: Core tests (Linux)
-    runs-on: ubuntu-latest
-    container: swift:6.1-noble
-    steps:
-      - uses: actions/checkout@v4
-      - run: swift test
-
   app-macos:
     name: App build, tests and e2e (macOS)
     runs-on: macos-26
