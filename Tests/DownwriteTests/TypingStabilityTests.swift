@@ -279,14 +279,53 @@ final class TypingStabilityTests: XCTestCase {
                     dark = true
                 }
                 if inCode.contains(change) { h.placeCaret(at: h.storage.length) }
-                let fresh = EditorHarness(text: h.textView.string, dark: dark)
-                fresh.pinColumnWidth()
-                let sel = h.textView.selectedRange()
-                fresh.select(sel.location, sel.length)
-                fresh.coordinator.restyleAll()
-                let editor = NSAttributedString(attributedString: h.storage), reference = NSAttributedString(attributedString: fresh.storage)
-                XCTAssertTrue(editor.isEqual(to: reference), "\(path), \(change.rawValue): \(firstDifference(editor, reference))")
+                assertMatchesAFreshStyle(h, dark: dark, "\(path), \(change.rawValue)")
             }
+        }
+    }
+
+    /// `h`'s storage is attribute-for-attribute what a freshly opened editor with the same text, caret and appearance shows, given the
+    /// same reserved heights. The heights are the cards' state, not the styler's: a card keeps its old picture's room while its new
+    /// picture is drawn, and a picture already in `DiagramRenderer`'s cache (shared by every editor) is shown at once, so two editors
+    /// with the same text can hold different rooms at the same moment (a light picture kept through a switch to dark against the dark
+    /// placeholder). What must agree is the editor's storage with its own overlay, and the restyle with a full style of the same inputs.
+    private func assertMatchesAFreshStyle(_ h: EditorHarness, dark: Bool, _ label: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(h.coordinator.preview.heights, h.coordinator.combinedHeights(), "\(label): the styled heights are the overlay's", file: file, line: line)
+        let fresh = EditorHarness(text: h.textView.string, dark: dark)
+        fresh.pinColumnWidth()
+        let sel = h.textView.selectedRange()
+        fresh.select(sel.location, sel.length)
+        fresh.coordinator.preview.heights = h.coordinator.preview.heights
+        fresh.coordinator.restyleAll()
+        let editor = NSAttributedString(attributedString: h.storage), reference = NSAttributedString(attributedString: fresh.storage)
+        XCTAssertTrue(editor.isEqual(to: reference), "\(label): \(firstDifference(editor, reference))", file: file, line: line)
+    }
+
+    /// The order dependence `testRestyleMatchesAFreshStyle` had in a full run: an earlier test (the export draws in the light theme) left
+    /// the fixtures' diagrams in the shared cache in light only, so the editor showed them at once, kept their room through the switch to
+    /// dark while the dark pictures were drawn, and the fresh dark editor held the 72 pt placeholder. On purpose here, whatever ran before.
+    func testRestyleMatchesAFreshStyleWithTheLightPicturesCached() async throws {
+        let renderer = DiagramRenderer.shared
+        renderer.clearCache()
+        addTeardownBlock { MainActor.assumeIsolated { DiagramRenderer.shared.clearCache() } }
+        let light = Palette.palette(for: .light).diagramTheme()
+        for path in ["Tests/Fixtures/export-demo.md", "Tests/Fixtures/highlight-demo.md"] {
+            let text = try fixture(path)
+            let blocks = MarkdownAnalyzer.analyze(text).previewBlocks.compactMap { b -> (line: Int, source: String)? in
+                if case .mermaid(let source) = b.kind { return (b.firstLine, source) } else { return nil }
+            }
+            XCTAssertFalse(blocks.isEmpty, "\(path) has diagrams")
+            for b in blocks { _ = await renderer.render(source: b.source, theme: light) }
+            let h = EditorHarness(text: text)
+            h.pinColumnWidth()
+            h.placeCaret(at: h.storage.length)
+            let drawn = blocks.filter { (h.coordinator.overlay.reservedHeights[$0.line] ?? 72) != 72 }
+            XCTAssertFalse(drawn.isEmpty, "\(path): the light pictures come from the cache at once")
+            h.window.appearance = NSAppearance(named: .darkAqua)
+            h.coordinator.appearanceDidChange()
+            XCTAssertTrue(drawn.allSatisfy { (h.coordinator.overlay.reservedHeights[$0.line] ?? 72) != 72 },
+                          "\(path): the light pictures' room is kept while the dark ones are drawn")
+            assertMatchesAFreshStyle(h, dark: true, "\(path), light cached")
         }
     }
 
