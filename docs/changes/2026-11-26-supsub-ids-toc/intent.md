@@ -3,8 +3,9 @@ type: intent
 id: 2026-11-26-supsub-ids-toc
 title: Superscript/subscript shorthand, heading ids and an inline [TOC]
 track: feature
-status: proposed
+status: accepted
 raised: 2026-11-26
+accepted: 2026-11-26
 backlog: "pending — no Todoist tool in this session; card to be created (Downwrite, Agent backlogs) and linked here"
 ---
 
@@ -55,4 +56,4 @@ Anyone opening notes or documentation written for Pandoc, Typora, Obsidian-like 
 
 ## Decision
 
-Awaiting the product owner.
+Accepted 2026-11-26. The open questions are settled in the spec.
