@@ -61,4 +61,9 @@ Each step is its own commit (`build(2026-11-26-supsub-ids-toc): step N — …`)
 
 ## Deviations
 
-None yet.
+- Steps 1-3 (Core): `InlineExtensions.superscripts(in:noOpen:)` is a small scanner, not the regex of Approach 2. The renderer's flattened text has lost a `\` before `^` (the tree decodes the escape), so the renderer passes the offsets of carets that had one in the source (`noOpen`), and one rule decides both sides. A regex with a lookbehind could not take that.
+- Superscripts overlapping a bare URL or a `<…>` autolink are skipped on both sides (the analyzer by its `LinkSpan`s, the renderer by the bare-URL matches outside links and by links whose source starts with `<`); the plan only named the analyzer's check.
+- The heading attribute marker has no `StyleFlags` (the plan said `.headingMarker`): `withPlainTitles` reads `.headingMarker` as "this heading's `#` markers were found" and would then skip its quote/list prefix clean-up. It still hides and reveals with the heading line.
+- Heading ids: explicit ids are claimed before any slug, repeated ones included, so `# Intro` / `# Other {#intro}` / `# Third {#intro}` gives `intro-2` / `intro` / `intro-1` (the plan's R9 example has no repeated id).
+- `PrintStyle.reservedClassNames` holds the stylesheet's classes plus `toc`; the `dw-`/`callout` prefixes are `PrintStyle.isReservedClass`.
+- A multi-line single-tilde run (`~a\nb~`) is a `<del>` in the export but the editor has never drawn any multi-line strikethrough (cmark's inline ranges across a line break are unusable), so it is an export-only test, not a corpus row.
