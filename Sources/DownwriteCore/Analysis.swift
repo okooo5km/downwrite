@@ -125,7 +125,8 @@ public struct CalloutInfo: Equatable, Sendable {
     public var lastLine: Int
     /// The line `[!TYPE]` is on: `firstLine`, or a later one when the quote opens with blank `>` lines.
     public var markerLine: Int
-    /// `[!TYPE]` plus the whitespace after it, up to the title or the end of the line's content. This is what hides.
+    /// `[!TYPE]`, its fold sign (`+`/`-`) if any, and the whitespace after it, up to the title or the end of the line's content.
+    /// This is what hides.
     public var markerRange: NSRange
     /// The title: the rest of the marker line, trimmed. Nil when the author wrote none.
     public var titleRange: NSRange?
@@ -149,12 +150,24 @@ public struct RawHTMLBlock: Equatable, Sendable {
     public var lastLine: Int
 }
 
+/// A ```` ```csv ```` / ```` ```tsv ```` fence that is a data table (V1–V4), shown as a read-only card while the caret is outside it.
+public struct DataTableBlock: Equatable, Sendable {
+    /// Whole fenced block, fences included (the card's reveal range).
+    public var range: NSRange
+    public var firstLine: Int
+    public var lastLine: Int
+    /// The cells (shown by the editor's native card; the export renders the same table with `DataTableHTML.table`).
+    public var table: DataTable
+}
+
 /// Anything shown as a rendered card under (or instead of) its source: Mermaid diagrams, standalone images and HTML blocks.
 public struct PreviewBlock: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
         case mermaid(source: String)
         case image(source: String, alt: String)
         case html(source: String)
+        /// A CSV/TSV fence (V4): drawn natively by the app, not by WebKit.
+        case dataTable(DataTable)
     }
     public var kind: Kind
     public var firstLine: Int
@@ -264,6 +277,8 @@ public struct LineStyle: Equatable, Sendable {
     public var listPrefixLength = 0
     public var listDepth = 0
     public var isListStart = false
+    /// The line's part in a definition list (a term or a definition), `.none` elsewhere.
+    public var definition: DefinitionRole = .none
 
     public var contentRange: NSRange { NSRange(location: range.location, length: contentEnd - range.location) }
 }
@@ -299,8 +314,14 @@ public struct MarkdownAnalysis: Sendable {
     public internal(set) var footnotes: FootnoteTable = .empty
     /// `[TOC]` placeholders in document order. Not preview blocks: the editor draws their card itself (`collapsibleExtent` includes them).
     public internal(set) var tocBlocks: [TOCBlock] = []
+    /// `:shortcode:` emoji in document order (ascending location; ranges never overlap). Each has a marker with the same range.
+    public internal(set) var emoji: [EmojiSpan] = []
+    /// Paragraphs that are definition lists, in document order.
+    public internal(set) var definitionLists: [DefinitionListInfo] = []
+    /// CSV/TSV fences that are data tables, in document order.
+    public internal(set) var dataTables: [DataTableBlock] = []
 
-    /// Mermaid diagrams, standalone images and HTML blocks in document order.
+    /// Mermaid diagrams, standalone images, HTML blocks and CSV/TSV tables in document order.
     public var previewBlocks: [PreviewBlock] {
         var out: [PreviewBlock] = mermaid.map {
             PreviewBlock(kind: .mermaid(source: $0.source), firstLine: $0.firstLine, lastLine: $0.lastLine, reveal: $0.range)
@@ -311,7 +332,24 @@ public struct MarkdownAnalysis: Sendable {
         out += htmlBlocks.map {
             PreviewBlock(kind: .html(source: $0.source), firstLine: $0.firstLine, lastLine: $0.lastLine, reveal: $0.range)
         }
+        out += dataTables.map { PreviewBlock(kind: .dataTable($0.table), firstLine: $0.firstLine, lastLine: $0.lastLine, reveal: $0.range) }
         return out.sorted { $0.firstLine < $1.firstLine }
+    }
+
+    /// Indices into `emoji` of the shortcodes on line `line` (a shortcode never spans lines), by binary search.
+    public func emojiIndices(onLine line: Int) -> Range<Int> {
+        guard line >= 0, line < lines.count, !emoji.isEmpty else { return 0..<0 }
+        let r = lines[line].range
+        func first(atOrAfter offset: Int) -> Int {
+            var lo = 0, hi = emoji.count
+            while lo < hi {
+                let mid = (lo + hi) / 2
+                if emoji[mid].range.location < offset { lo = mid + 1 } else { hi = mid }
+            }
+            return lo
+        }
+        let a = first(atOrAfter: r.location)
+        return a..<max(a, first(atOrAfter: NSMaxRange(r)))
     }
 
     /// Index of the line containing `offset` (offsets past the end map to the last line).
@@ -462,8 +500,23 @@ public struct MarkdownAnalysis: Sendable {
     }
 
     /// First and last source line of whichever collapsible block (preview, grid table or `[TOC]` placeholder) contains `line`.
+    /// The styler asks this for every line, so it searches each kind of block (each in document order, never overlapping one another)
+    /// by binary search instead of building `previewBlocks`: with 376 CSV fences that was most of a restyle of a 10,000-line document.
     public func collapsibleExtent(containingLine line: Int) -> (first: Int, last: Int)? {
-        if let b = previewBlocks.first(where: { line >= $0.firstLine && line <= $0.lastLine }) { return (b.firstLine, b.lastLine) }
+        var best: (first: Int, last: Int)?
+        func consider<C: RandomAccessCollection>(_ blocks: C, _ first: (C.Element) -> Int, _ last: (C.Element) -> Int) where C.Index == Int {
+            var lo = blocks.startIndex, hi = blocks.endIndex
+            while lo < hi { let mid = (lo + hi) / 2; if first(blocks[mid]) <= line { lo = mid + 1 } else { hi = mid } }
+            guard lo > blocks.startIndex else { return }
+            let b = blocks[lo - 1]
+            guard last(b) >= line, best.map({ first(b) < $0.first }) ?? true else { return }
+            best = (first(b), last(b))
+        }
+        consider(mermaid, \.firstLine, \.lastLine)
+        consider(imageBlocks, \.line, \.line)
+        consider(htmlBlocks, \.firstLine, \.lastLine)
+        consider(dataTables, \.firstLine, \.lastLine)
+        if let best { return best }
         if let t = tables.first(where: { $0.isGrid && line >= $0.firstLine && line <= $0.lastLine }) { return (t.firstLine, t.lastLine) }
         if let b = tocBlocks.first(where: { $0.line == line }) { return (b.line, b.line) }
         return nil

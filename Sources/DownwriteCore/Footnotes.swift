@@ -725,7 +725,8 @@ public enum Footnotes {
     /// a blank line also stops a `---` under a definition from becoming an underline, as in the analyzer's parse), every other
     /// candidate protected with a backslash, and every reference replaced by its sentinel (`[` U+E003 `N-k` U+E004 `]`, brackets kept so
     /// cmark reads the text around it as before). The document's own U+E003 and U+E004 become U+FFFD, so it cannot forge a reference.
-    static func exportText(_ text: String, table: FootnoteTable) -> String {
+    /// `emoji` are the analyzer's shortcodes (`MarkdownAnalysis.emoji`), written as their emoji in the same pass (syntax-extensions E5).
+    static func exportText(_ text: String, table: FootnoteTable, emoji: [EmojiSpan] = []) -> String {
         let src = SourceText(text)
         let firstLine = FrontMatter.endLine(in: src).map { $0 + 1 } ?? 0
         var blank = Set<Int>()
@@ -733,29 +734,36 @@ public enum Footnotes {
         let starts = Set(table.allDefinitions.map(\.tokenRange.location))
         let protect = candidates(in: src, from: firstLine).map(\.bracket).filter { !starts.contains($0) }
         let exported = table.references.filter { $0.occurrence > 0 }
-        return rewrite(src, lines: firstLine..<src.lineCount, blank: blank, protect: protect, references: exported)
+        return rewrite(src, lines: firstLine..<src.lineCount, blank: blank, protect: protect,
+                       replacements: merged(exported.map { ($0.range, sentinel($0)) }, emoji.map { ($0.range, $0.emoji) }))
     }
 
-    /// A note's body Markdown for the export: references inside it replaced by sentinels, candidates protected.
-    static func exportMarkdown(of note: FootnoteNote, table: FootnoteTable) -> String {
+    /// A note's body Markdown for the export: references inside it replaced by sentinels, shortcodes by their emoji, candidates protected.
+    static func exportMarkdown(of note: FootnoteNote, table: FootnoteTable, emoji: [EmojiSpan] = []) -> String {
         let d = note.definition
         let body = SourceText(d.markdown)
-        var refs: [(NSRange, String)] = []
-        for r in table.references where r.occurrence > 0 && r.range.location >= d.range.location && NSMaxRange(r.range) <= NSMaxRange(d.range) {
-            guard let a = d.bodyOffset(ofDocument: r.range.location), let b = d.bodyOffset(ofDocument: NSMaxRange(r.range)), b > a else { continue }
-            refs.append((NSRange(location: a, length: b - a), sentinel(r)))
+        func inBody(_ r: NSRange) -> NSRange? {
+            guard r.location >= d.range.location, NSMaxRange(r) <= NSMaxRange(d.range),
+                  let a = d.bodyOffset(ofDocument: r.location), let b = d.bodyOffset(ofDocument: NSMaxRange(r)), b > a else { return nil }
+            return NSRange(location: a, length: b - a)
         }
+        var refs: [(NSRange, String)] = []
+        for r in table.references where r.occurrence > 0 { if let b = inBody(r.range) { refs.append((b, sentinel(r))) } }
+        var shortcodes: [(NSRange, String)] = []
+        for e in emoji { if let b = inBody(e.range) { shortcodes.append((b, e.emoji)) } }
         let protect = candidates(in: body).map(\.bracket)
-        return rewrite(body, lines: 0..<body.lineCount, blank: [], protect: protect,
-                       replacements: refs.sorted { $0.0.location < $1.0.location })
+        return rewrite(body, lines: 0..<body.lineCount, blank: [], protect: protect, replacements: merged(refs, shortcodes))
+    }
+
+    /// References and shortcodes as one sorted list of replacements; a shortcode that overlaps a reference (`[^:tada:]`) is dropped, the
+    /// reference wins.
+    private static func merged(_ refs: [(NSRange, String)], _ shortcodes: [(NSRange, String)]) -> [(NSRange, String)] {
+        let kept = shortcodes.filter { s in !refs.contains { NSIntersectionRange($0.0, s.0).length > 0 } }
+        return (refs + kept).sorted { $0.0.location < $1.0.location }
     }
 
     private static func sentinel(_ r: FootnoteReference) -> String {
         "[" + String(sentinelOpen) + "\(r.number)-\(r.occurrence)" + String(sentinelClose) + "]"
-    }
-
-    private static func rewrite(_ src: SourceText, lines: Range<Int>, blank: Set<Int>, protect: [Int], references: [FootnoteReference]) -> String {
-        rewrite(src, lines: lines, blank: blank, protect: protect, replacements: references.map { ($0.range, sentinel($0)) })
     }
 
     private static func rewrite(_ src: SourceText, lines: Range<Int>, blank: Set<Int>, protect: [Int], replacements: [(NSRange, String)]) -> String {

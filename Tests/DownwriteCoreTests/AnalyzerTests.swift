@@ -620,6 +620,23 @@ final class AnalyzerTests: XCTestCase {
         }
     }
 
+    func testCollapsibleExtentFindsEveryKindOfBlock() {
+        let doc = "intro\n\n```mermaid\ngraph TD\nA-->B\n```\n\n![pic](a.png)\n\n<p align=\"center\">Hi</p>\n\n```csv\na,b\n1,2\n```\n\n"
+            + "| x | y |\n| - | - |\n| 1 | 2 |\n\n> ```tsv\n> a\tb\n> ```\n\nend\n"
+        let a = MarkdownAnalyzer.analyze(doc)
+        let previews = a.previewBlocks
+        XCTAssertEqual(previews.count, 5, "mermaid, image, HTML and two data tables")
+        var found = 0
+        for line in a.lines.indices {
+            let naive = previews.first { line >= $0.firstLine && line <= $0.lastLine }.map { ($0.firstLine, $0.lastLine) }
+                ?? a.tables.first { $0.isGrid && line >= $0.firstLine && line <= $0.lastLine }.map { ($0.firstLine, $0.lastLine) }
+            let got = a.collapsibleExtent(containingLine: line)
+            XCTAssertTrue(naive?.0 == got?.first && naive?.1 == got?.last, "line \(line): \(String(describing: got)) vs \(String(describing: naive))")
+            if got != nil { found += 1 }
+        }
+        XCTAssertGreaterThan(found, 15)
+    }
+
     func testAdversarialInputsDoNotCrash() {
         let inputs = [
             "**", "* ", "[](", "![]()", "```", "~~~~~", "|", "| a |\n|---|", ">>>>>", "- [", "- [ ]", "1.", "####### x",
@@ -631,6 +648,8 @@ final class AnalyzerTests: XCTestCase {
             "> [!NOTE]", "> [!NOTE]\n> x", ">\n> [!TIP] t\n> x", "> [!NOTE]\r\n> x", "   > [!WARNING] \u{1F600}\n> x", "> [!NOTE]\nlazy",
             "> [!NOTE]\n> ```\n> x", "> [!NOTE]\n> - a\n>   - b", "[!NOTE]\n> [!NOTE]", "> [!", "> [!NOTE", "> [!NOTE]  ", "> > [!NOTE]\n> > x",
             "> [!NOTE]: x\n> y", "> [!NOTE] **", "> [!NOTE] `", String(repeating: "> [!NOTE] t\n\n", count: 20),
+            ":", "::", ":tada:", ":tada", "\\:tada:", ":tada::", "|:tada:|\n|-|", "# :tada:", "[:tada:]", "`:tada`:", "\u{1F600}:+1:\r\n",
+            "```csv", "```csv\n", "```csv\n\"", "```csv\na,b\n\"x", "> ```tsv\n> a\tb", "- ```csv\n  a\n\n  b\n  ```", "```csv\r\na\r\n```",
         ]
         for s in inputs {
             let a = MarkdownAnalyzer.analyze(s)
@@ -645,6 +664,40 @@ final class AnalyzerTests: XCTestCase {
                 XCTAssertEqual(a.codeBlock(containing: b.range.location), b, s)
                 XCTAssertEqual(a.codeBlock(containingLine: b.lastLine), b, s)
                 previousEnd = NSMaxRange(b.range)
+            }
+            var previousEmojiEnd = -1
+            for e in a.emoji {
+                XCTAssertGreaterThanOrEqual(e.range.location, previousEmojiEnd, "emoji are in order and do not overlap: \(s)")
+                XCTAssertLessThanOrEqual(NSMaxRange(e.range), s.utf16.count, s)
+                XCTAssertTrue(a.markers.contains { $0.range == e.range }, "each emoji has its marker: \(s)")
+                previousEmojiEnd = NSMaxRange(e.range)
+            }
+            for dl in a.definitionLists {
+                XCTAssertFalse(dl.terms.isEmpty || dl.definitions.isEmpty, s)
+                XCTAssertEqual(dl.markers.count, dl.definitions.count, s)
+                for r in dl.terms + dl.definitions { XCTAssertTrue(a.lines.indices.contains(r.lowerBound) && a.lines.indices.contains(r.upperBound), s) }
+                for (m, d) in zip(dl.markers, dl.definitions) {
+                    let line = a.lines[d.lowerBound]
+                    XCTAssertTrue(m.location >= line.range.location && NSMaxRange(m) <= line.contentEnd, "a marker lies on its definition's first line: \(s)")
+                    XCTAssertTrue(a.markers.contains { $0.range == m }, s)
+                }
+            }
+            // The binary-searched extent is the first preview block (or grid table) holding the line, as a scan would find it.
+            let previews = a.previewBlocks
+            for line in a.lines.indices {
+                let naive = previews.first { line >= $0.firstLine && line <= $0.lastLine }.map { ($0.firstLine, $0.lastLine) }
+                    ?? a.tables.first { $0.isGrid && line >= $0.firstLine && line <= $0.lastLine }.map { ($0.firstLine, $0.lastLine) }
+                let got = a.collapsibleExtent(containingLine: line)
+                XCTAssertTrue(naive?.0 == got?.first && naive?.1 == got?.last, "extent of line \(line): \(String(describing: got)) vs \(String(describing: naive)) in \(s)")
+            }
+            var previousTableEnd = -1
+            for t in a.dataTables {
+                XCTAssertGreaterThan(t.range.location, previousTableEnd, "data tables are in order and do not overlap: \(s)")
+                XCTAssertLessThanOrEqual(NSMaxRange(t.range), s.utf16.count, s)
+                XCTAssertTrue(a.lines.indices.contains(t.firstLine) && a.lines.indices.contains(t.lastLine) && t.firstLine <= t.lastLine, s)
+                XCTAssertEqual(t.range.location, a.lines[t.firstLine].range.location, s)
+                XCTAssertFalse(t.table.rows.isEmpty, s)
+                previousTableEnd = NSMaxRange(t.range)
             }
             var previousCalloutEnd = -1
             for (i, c) in a.callouts.enumerated() {

@@ -1,14 +1,29 @@
 import Foundation
 import Markdown
 
-/// The five GitHub callout (alert) types.
+/// The callout types: GitHub's five, then Obsidian's (C1). Each has a name (its raw value) and may have aliases.
 public enum CalloutKind: String, CaseIterable, Sendable {
     case note, tip, important, warning, caution
+    case abstract, info, todo, success, question, failure, danger, bug, example, quote
 
-    /// The name shown on the marker line and in the export: "Note", "Tip" …
+    /// GitHub's five, which keep their own colours and are told apart by colour alone.
+    public static let github: [CalloutKind] = [.note, .tip, .important, .warning, .caution]
+
+    /// The name shown on the marker line, in the export and in the announcement: "Note", "Question" (also for `[!faq]`) …
     public var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
 
-    /// `"note"`, `"NOTE"`, `"Note"` …: the word between `[!` and `]`, in any ASCII letter case.
+    /// Other words for a kind. Obsidian's, plus `hint` (tip) and `attention` (warning); in Obsidian `important` and `caution` are
+    /// aliases too, but GitHub makes them kinds of their own, and Downwrite keeps GitHub's reading.
+    static let aliases: [(name: String, kind: CalloutKind)] = [
+        ("hint", .tip), ("attention", .warning), ("summary", .abstract), ("tldr", .abstract), ("check", .success), ("done", .success),
+        ("help", .question), ("faq", .question), ("fail", .failure), ("missing", .failure), ("error", .danger), ("cite", .quote),
+    ]
+
+    /// Every word that names a kind, as UTF-16 units: the kinds' own names, then the aliases.
+    private static let words: [(units: [UInt16], kind: CalloutKind)] =
+        allCases.map { (Array($0.rawValue.utf16), $0) } + aliases.map { (Array($0.name.utf16), $0.kind) }
+
+    /// `"note"`, `"NOTE"`, `"Note"`, `"faq"` …: the word between `[!` and `]`, in any ASCII letter case.
     public init?(marker: String) {
         self.init(units: Array(marker.utf16)[...])
     }
@@ -16,12 +31,11 @@ public enum CalloutKind: String, CaseIterable, Sendable {
     /// Case-insensitive on UTF-16 units and ASCII only (no Foundation folding), so Linux and macOS agree and a dotless ı or a
     /// Kelvin sign is not a letter of the name.
     init?(units: ArraySlice<UInt16>) {
-        for kind in CalloutKind.allCases {
-            let name = kind.rawValue.utf16
-            guard units.count == name.count else { continue }
+        for word in CalloutKind.words {
+            guard units.count == word.units.count else { continue }
             var same = true
-            for (u, n) in zip(units, name) where (u >= 65 && u <= 90 ? u + 32 : u) != n { same = false; break }
-            if same { self = kind; return }
+            for (u, n) in zip(units, word.units) where (u >= 65 && u <= 90 ? u + 32 : u) != n { same = false; break }
+            if same { self = word.kind; return }
         }
         return nil
     }
@@ -32,7 +46,8 @@ struct CalloutMatch: Equatable {
     var kind: CalloutKind
     /// The line the marker is on (0-based). Not always the quote's first line: `>` / `> [!NOTE]` / `> body` is a callout.
     var markerLine: Int
-    /// `[!TYPE]` plus the spaces and tabs after it, up to the title or the end of the line's content. This is what hides.
+    /// `[!TYPE]`, its fold sign if any, and the spaces and tabs after it, up to the title or the end of the line's content. This is
+    /// what hides.
     var markerRange: NSRange
     /// The title: the rest of the marker line, trimmed at both ends; nil when there is none.
     var titleRange: NSRange?
@@ -44,15 +59,17 @@ struct CalloutMatch: Equatable {
 /// only where the tree cannot tell (a trailing hard break, the exact characters of the marker).
 enum CalloutSyntax {
     private static let openBracket: UInt16 = 91, bang: UInt16 = 33, closeBracket: UInt16 = 93, greater: UInt16 = 62
+    private static let plus: UInt16 = 43, minus: UInt16 = 45
 
     /// The callout `quote` is, or nil. `src` must be the text the quote was parsed from.
     ///
     /// - It is top level: its parent is the document (not another quote, a list item or a table cell).
     /// - Its first block is a paragraph that starts with plain text, which is how cmark reports `[!NOTE]` (a reference named
     ///   `!note` turns it into a link; `**[!NOTE]**`, a heading or an indented code block start with another node).
-    /// - At the paragraph's first character the source reads `[!`, a name from `CalloutKind`, `]`, then the end of the line
-    ///   or a space or tab. This rules out `+`, `-`, `:`, `\` and the like, and it also guards against a column cmark
-    ///   reports differently than expected: an offset that does not hold `[` is a plain quote, never a wrong hide.
+    /// - At the paragraph's first character the source reads `[!`, a name or alias from `CalloutKind`, `]`, optionally one fold
+    ///   sign `+` or `-` (accepted, part of the marker, and the callout is shown open), then the end of the line or a space or tab.
+    ///   This rules out `:`, `\`, `+x` and the like, and it also guards against a column cmark reports differently than expected:
+    ///   an offset that does not hold `[` is a plain quote, never a wrong hide.
     /// - Something follows the marker: a title, a second block, or more lines in the paragraph.
     static func match(_ quote: BlockQuote, in src: SourceText) -> CalloutMatch? {
         guard quote.parent is Document,
@@ -76,7 +93,8 @@ enum CalloutSyntax {
         while q < end, isASCIILetter(src.units[q]) { q += 1 }
         guard q < end, src.units[q] == closeBracket,
               let kind = CalloutKind(units: src.units[(p + 2)..<q]) else { return nil }
-        let after = q + 1
+        var after = q + 1
+        if after < end, src.units[after] == plus || src.units[after] == minus { after += 1 }
         guard after == end || src.isSpaceOrTab(after) else { return nil }
 
         var titleStart = after
@@ -117,7 +135,7 @@ public extension Palette {
     ///
     /// The kind's own hue is mixed 15 % toward the text colour (so it sits in the page's tone), then moved toward white or
     /// black, whichever the page is further from, until it has at least 4.5:1 against the page. Either pole has at least 4.58:1
-    /// on any page, so the floor holds for every page, including random imported ones. On the six built-in themes the five
+    /// on any page, so the floor holds for every page, including random imported ones. On the six built-in themes GitHub's five
     /// colours are also at least ΔE*ab 25 apart (`ThemeCatalogTests`); on an imported page near luminance 0.18 they can converge,
     /// and the icon and the type name still tell them apart.
     func calloutColor(_ kind: CalloutKind) -> RGBA {
@@ -127,14 +145,18 @@ public extension Palette {
 }
 
 private extension CalloutKind {
-    /// Downwrite's own hues (blue, green, purple, amber, red); not taken from any third-party palette.
+    /// Downwrite's own hues (blue, green, purple, amber, red, then teal, orange and grey for the Obsidian kinds that have their own);
+    /// not taken from any third-party palette. Kinds share a hue as they do in Obsidian.
     var hue: RGBA {
         switch self {
-        case .note: return RGBA(hex: 0x2978E0)
-        case .tip: return RGBA(hex: 0x29AE55)
-        case .important: return RGBA(hex: 0x8F51D6)
+        case .note, .info, .todo: return RGBA(hex: 0x2978E0)
+        case .tip, .success: return RGBA(hex: 0x29AE55)
+        case .important, .example: return RGBA(hex: 0x8F51D6)
         case .warning: return RGBA(hex: 0xF59F0A)
-        case .caution: return RGBA(hex: 0xE42532)
+        case .caution, .failure, .danger, .bug: return RGBA(hex: 0xE42532)
+        case .abstract: return RGBA(hex: 0x0E9FB5)
+        case .question: return RGBA(hex: 0xE8790C)
+        case .quote: return RGBA(hex: 0x7D8590)
         }
     }
 }

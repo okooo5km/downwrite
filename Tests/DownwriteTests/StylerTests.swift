@@ -523,7 +523,7 @@ final class StylerTests: XCTestCase {
     }
 
     func testEachKindGetsItsOwnMarkAndColour() throws {
-        let text = "> [!NOTE]\n> a\n\n> [!TIP]\n> a\n\n> [!IMPORTANT]\n> a\n\n> [!WARNING]\n> a\n\n> [!CAUTION]\n> a\n"
+        let text = CalloutKind.allCases.map { "> [!\($0.rawValue.uppercased())]\n> a\n" }.joined(separator: "\n")
         let h = EditorHarness(text: text)
         h.select(text.utf16.count)
         var colours: [NSColor] = []
@@ -533,7 +533,8 @@ final class StylerTests: XCTestCase {
             XCTAssertEqual(mark.name, kind.title)
             colours.append(mark.color)
         }
-        XCTAssertEqual(Set(colours.map { $0.hashValue }).count, 5)
+        XCTAssertEqual(Set(colours.prefix(CalloutKind.github.count).map { $0.hashValue }).count, 5, "GitHub's five are five colours")
+        XCTAssertEqual(Set(colours.map { $0.hashValue }).count, 8, "Obsidian's kinds share hues, three have their own (C5)")
     }
 
     func testPlainQuotesCarryNoCalloutAttributesAtAll() throws {
@@ -563,5 +564,139 @@ final class StylerTests: XCTestCase {
                 XCTAssertNotNil(h.attrs(at: analysis.lines[line].range.location)[.dwCalloutBar], "line \(line + 1) of a \(c.kind) callout")
             }
         }
+    }
+
+    // MARK: Emoji shortcodes (E3, E4)
+
+    private func emojiHarness(_ text: String) -> EditorHarness {
+        let h = EditorHarness(text: text)
+        closeWhenDone(h)
+        h.select(h.textView.string.utf16.count)
+        return h
+    }
+
+    private func emojiMark(_ h: EditorHarness, at index: Int) -> EmojiMark? { h.attrs(at: index)[.dwEmoji] as? EmojiMark }
+
+    func testAHiddenShortcodeCarriesItsEmojiOnItsFirstCharacterInTheFontItWouldHave() throws {
+        let text = "# Head :tada:\n\nParty :tada: and **bold :rocket:** end\n\nlast\n"
+        let h = emojiHarness(text)
+        let head = h.index(of: ":tada:\n"), body = h.index(of: ":tada: and"), bold = h.index(of: ":rocket:")
+        let cases: [(at: Int, emoji: String, name: String, font: NSFont)] = [
+            (head, "🎉", ":tada:", h.font(at: h.index(of: "Head"))),
+            (body, "🎉", ":tada:", h.font(at: h.index(of: "Party"))),
+            (bold, "🚀", ":rocket:", h.font(at: h.index(of: "bold"))),
+        ]
+        for c in cases {
+            let mark = try XCTUnwrap(emojiMark(h, at: c.at), c.name)
+            XCTAssertEqual(mark.emoji, c.emoji)
+            XCTAssertEqual(mark.font, c.font, "\(c.name) at \(c.at): the font the shortcode would have if it showed")
+            XCTAssertEqual(h.font(at: c.at), c.font, "the mark's character keeps that font, so the line keeps its height")
+            XCTAssertEqual(h.color(at: c.at), NSColor.clear, "…but draws nothing itself")
+            XCTAssertGreaterThan(mark.width, c.font.pointSize * 0.8, "an emoji is about a square")
+            let colon = (":" as NSString).size(withAttributes: [.font: c.font]).width
+            XCTAssertEqual(CGFloat((h.attrs(at: c.at)[.kern] as? NSNumber)?.doubleValue ?? 0) + colon, mark.width, accuracy: 0.001,
+                           "the first character advances exactly the emoji's width")
+            for offset in 1..<c.name.utf16.count {
+                XCTAssertTrue(h.isHidden(at: c.at + offset), "\(c.name) character \(offset) is hidden")
+                XCTAssertNil(emojiMark(h, at: c.at + offset), "only the first character carries the mark")
+            }
+        }
+        XCTAssertGreaterThan(cases[0].font.pointSize, cases[1].font.pointSize, "precondition: the heading's emoji is larger")
+        XCTAssertTrue(cases[2].font.isBold)
+        XCTAssertEqual(h.textView.string, text, "nothing is deleted")
+        XCTAssertNil(emojiMark(h, at: h.index(of: "Party")))
+    }
+
+    func testASelectionTouchingTheShortcodeShowsItsTextAndLeavingBringsTheEmojiBack() {
+        let h = emojiHarness("Party :tada: end\n\nlast\n")
+        let at = h.index(of: ":tada:"), end = at + ":tada:".utf16.count
+        XCTAssertNotNil(emojiMark(h, at: at), "precondition: the emoji shows while the caret is away")
+        for (loc, len) in [(at, 0), (at + 3, 0), (end, 0), (0, at + 1), (at + 2, 2), (end, 3)] {
+            h.select(loc, len)
+            XCTAssertNil(emojiMark(h, at: at), "no emoji with the selection at \(loc)+\(len)")
+            for offset in 0..<(end - at) { XCTAssertFalse(h.isHidden(at: at + offset), "the literal shortcode shows (\(loc)+\(len), +\(offset))") }
+            XCTAssertEqual(h.color(at: at), palette(h).marker.nsColor, "in the marker colour")
+        }
+        for (loc, len) in [(at - 1, 0), (0, at - 1), (end + 1, 0)] {
+            h.select(loc, len)
+            XCTAssertNotNil(emojiMark(h, at: at), "the emoji is back with the selection at \(loc)+\(len)")
+        }
+    }
+
+    func testNoEmojiInATableShownAsSourceNorForAShortcodeThatIsNotOne() {
+        let h = emojiHarness("> | a | b |\n> | --- | --- |\n> | :tada: | x |\n\n`:tada:` and 10:30:45 and :nope:\n\nlast\n")
+        var marks = 0
+        h.storage.enumerateAttribute(.dwEmoji, in: NSRange(location: 0, length: h.storage.length), options: []) { v, _, _ in if v != nil { marks += 1 } }
+        XCTAssertEqual(marks, 0, "a quoted table shows its markers, and the rest are not shortcodes")
+        XCTAssertFalse(h.isHidden(at: h.index(of: ":tada: |")), "the literal shows in the source table")
+    }
+
+    // MARK: Definition lists (D3)
+
+    private let definitionText = "intro\n\nApple\nPear\n: A fruit that is long enough to wrap across the column of the editor at least once, and then some more words\n  that is red\n: A company\n\nlast\n"
+
+    func testTermsAreBoldAndDefinitionsHangOneIndentInWrappedAndContinuedLinesToo() throws {
+        let h = emojiHarness(definitionText)
+        let size = h.coordinator.styler.typography.size
+        let indent = h.coordinator.styler.definitionIndent(size)
+        XCTAssertEqual(indent, (1.6 * size).rounded())
+        for word in ["Apple", "Pear"] {
+            XCTAssertTrue(h.font(at: h.index(of: word)).isBold, "\(word) is a term")
+            XCTAssertEqual(h.paragraph(at: h.index(of: word)).headIndent, 0)
+        }
+        XCTAssertFalse(h.font(at: h.index(of: "intro")).isBold)
+        for word in ["A fruit", "that is red", "A company"] {
+            let p = h.paragraph(at: h.index(of: word))
+            XCTAssertEqual(p.firstLineHeadIndent, indent, "\(word): the first line hangs one indent in")
+            XCTAssertEqual(p.headIndent, indent, "\(word): wrapped lines too")
+            XCTAssertFalse(h.font(at: h.index(of: word)).isBold, word)
+        }
+        XCTAssertEqual(h.paragraph(at: h.index(of: "last")).headIndent, 0)
+        // The wrapped line really starts at the indent.
+        let layout = h.textView.layoutManager!
+        layout.ensureLayout(for: h.textView.textContainer!)
+        let def = NSRange(location: h.index(of: "A fruit"), length: h.index(of: "\n  that") - h.index(of: "A fruit"))
+        var starts: [CGFloat] = []
+        layout.enumerateLineFragments(forGlyphRange: layout.glyphRange(forCharacterRange: def, actualCharacterRange: nil)) { _, used, _, _, _ in starts.append(used.minX) }
+        XCTAssertGreaterThan(starts.count, 1, "precondition: the definition wraps")
+        let base = layout.lineFragmentUsedRect(forGlyphAt: layout.glyphIndexForCharacter(at: h.index(of: "intro")), effectiveRange: nil).minX
+        for x in starts { XCTAssertEqual(x - base, indent, accuracy: 1, "every line of the definition starts one indent in (\(starts))") }
+    }
+
+    func testTheMarkerHidesOffItsLineAndShowsInTheMarkerColourOnIt() {
+        let h = emojiHarness(definitionText)
+        let first = h.index(of: ": A fruit"), second = h.index(of: ": A company")
+        for at in [first, first + 1, second, second + 1] { XCTAssertTrue(h.isHidden(at: at), "the `: ` hides while the caret is away (\(at))") }
+        h.select(h.index(of: "fruit"))
+        XCTAssertFalse(h.isHidden(at: first))
+        XCTAssertEqual(h.color(at: first), palette(h).marker.nsColor, "the marker shows in the marker colour")
+        XCTAssertTrue(h.isHidden(at: second), "the other definition's marker stays hidden")
+        XCTAssertEqual(h.paragraph(at: first).firstLineHeadIndent, h.coordinator.styler.definitionIndent(h.coordinator.styler.typography.size),
+                       "the indent stays while the marker shows")
+    }
+
+    func testMovingTheCaretOntoADefinitionRestylesOnlyThatLine() {
+        let h = emojiHarness(definitionText)
+        let text = h.textView.string as NSString
+        let line = text.paragraphRange(for: NSRange(location: h.index(of: ": A company"), length: 0))
+        let edits = h.recordEdits { h.select(h.index(of: "company")) }
+        XCTAssertFalse(edits.isEmpty, "precondition: the marker shows")
+        for edit in edits {
+            XCTAssertTrue(edit.location >= line.location && NSMaxRange(edit) <= NSMaxRange(line),
+                          "moving onto the definition edited \(edit) outside its line \(line); all edits \(edits)")
+        }
+    }
+
+    func testNoDefinitionLookInTheSourceViewOrOnAFoldedLine() throws {
+        let h = emojiHarness("# Head\n\n" + definitionText + "\n# Next\n")
+        h.coordinator.setSourceMode(true)
+        XCTAssertFalse(h.font(at: h.index(of: "Apple")).isBold, "the source view is plain")
+        XCTAssertEqual(h.paragraph(at: h.index(of: "A fruit")).headIndent, 0)
+        XCTAssertFalse(h.isHidden(at: h.index(of: ": A fruit")))
+        h.coordinator.setSourceMode(false)
+        let region = try XCTUnwrap(h.coordinator.analysis.foldRegions.first { $0.headerLines.lowerBound == 0 })
+        h.coordinator.setFoldState(FoldState().toggled(region))
+        XCTAssertEqual(h.paragraph(at: h.index(of: "A fruit")).headIndent, 0, "a folded line keeps no definition indent")
+        XCTAssertTrue(h.isHidden(at: h.index(of: "Apple")))
     }
 }

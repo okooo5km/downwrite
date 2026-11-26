@@ -627,6 +627,45 @@ final class TableGridTests: XCTestCase {
     }
 
     private func window(_ h: EditorHarness) -> NSWindow { h.window }
+
+    // MARK: Emoji (E3)
+
+    func testAShortcodeInAGridCellIsDrawnAsItsEmojiUntilTheCellIsEdited() throws {
+        let h = harness("# Title\n\n| Name | Mood |\n| --- | --- |\n| party | :tada: |\n\nAfter the table.\n")
+        closeWhenDone(h)
+        let c = cell(h, 1, 1)
+        XCTAssertEqual(c.string, ":tada:")
+        let mark = try XCTUnwrap(c.textStorage!.attribute(.dwEmoji, at: 0, effectiveRange: nil) as? EmojiMark, "the cell draws the emoji")
+        XCTAssertEqual(mark.emoji, "🎉")
+        let layout = try XCTUnwrap(c.layoutManager as? DWLayoutManager)
+        layout.ensureLayout(for: c.textContainer!)
+        let box = try XCTUnwrap(layout.emojiRect(forCharacterAt: 0))
+        XCTAssertGreaterThan(box.width, 10)
+        // Pixels: the cell shows ink where the emoji is.
+        c.displayIfNeeded()
+        let rep = try XCTUnwrap(c.bitmapImageRepForCachingDisplay(in: c.bounds))
+        c.cacheDisplay(in: c.bounds, to: rep)
+        let o = c.textContainerOrigin, scale = CGFloat(rep.pixelsWide) / max(1, c.bounds.width)
+        let page = (rep.colorAt(x: rep.pixelsWide - 2, y: rep.pixelsHigh - 2) ?? .white).usingColorSpace(.sRGB)!
+        var ink = 0
+        var y = box.minY + o.y
+        while y < box.maxY + o.y {
+            var x = box.minX + o.x
+            while x < box.maxX + o.x {
+                if let px = rep.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB) {
+                    let d = abs(px.redComponent - page.redComponent) + abs(px.greenComponent - page.greenComponent) + abs(px.blueComponent - page.blueComponent)
+                    if d > 0.3 { ink += 1 }
+                }
+                x += 0.5
+            }
+            y += 0.5
+        }
+        XCTAssertGreaterThan(ink, 100, "the emoji leaves ink in the cell")
+        grid(h).focus(.init(row: 1, column: 1), atEnd: true)
+        XCTAssertNil(c.textStorage!.attribute(.dwEmoji, at: 0, effectiveRange: nil), "editing the cell shows the shortcode's text")
+        grid(h).focus(.init(row: 1, column: 0))
+        XCTAssertNotNil(c.textStorage!.attribute(.dwEmoji, at: 0, effectiveRange: nil), "…and leaving it draws the emoji again")
+    }
 }
 
 private extension Array {

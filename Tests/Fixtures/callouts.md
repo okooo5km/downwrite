@@ -219,15 +219,15 @@ body
 
 ## unknown plain
 
-> [!INFO]
+> [!FOO]
 > body
 
-## plus plain
+## plus callout note
 
 > [!NOTE]+
 > body
 
-## minus plain
+## minus callout note
 
 > [!NOTE]-
 > body
@@ -290,3 +290,156 @@ body
 
 > [!NOTE]
 > ---
+
+## type-abstract callout abstract
+
+> [!ABSTRACT]
+> body
+
+## type-info callout info
+
+> [!INFO]
+> body
+
+## type-todo callout todo
+
+> [!TODO]
+> body
+
+## type-success callout success
+
+> [!SUCCESS]
+> body
+
+## type-question callout question
+
+> [!QUESTION]
+> body
+
+## type-failure callout failure
+
+> [!FAILURE]
+> body
+
+## type-danger callout danger
+
+> [!DANGER]
+> body
+
+## type-bug callout bug
+
+> [!BUG]
+> body
+
+## type-example callout example
+
+> [!EXAMPLE]
+> body
+
+## type-quote callout quote
+
+> [!QUOTE]
+> body
+
+## alias-hint callout tip
+
+> [!hint]
+> body
+
+## alias-attention callout warning
+
+> [!attention]
+> body
+
+## alias-summary callout abstract
+
+> [!summary]
+> body
+
+## alias-tldr callout abstract
+
+> [!tldr]
+> body
+
+## alias-check callout success
+
+> [!check]
+> body
+
+## alias-done callout success
+
+> [!done]
+> body
+
+## alias-help callout question
+
+> [!help]
+> body
+
+## alias-faq callout question
+
+> [!faq]
+> body
+
+## alias-fail callout failure
+
+> [!fail]
+> body
+
+## alias-missing callout failure
+
+> [!missing]
+> body
+
+## alias-error callout danger
+
+> [!error]
+> body
+
+## alias-cite callout quote
+
+> [!cite]
+> body
+
+## alias-mixed-case callout question
+
+> [!FaQ]
+> body
+
+## fold-title callout question "Why?"
+
+> [!faq]- Why?
+> body
+
+## fold-plus-title callout note "Open"
+
+> [!NOTE]+ Open
+> body
+
+## fold-title-only callout tip "Short"
+
+> [!TIP]- Short
+
+## fold-glued plain
+
+> [!NOTE]+x
+> body
+
+## fold-colon plain
+
+> [!NOTE]-:
+> body
+
+## fold-twice plain
+
+> [!NOTE]+-
+> body
+
+## fold-alone plain
+
+> [!NOTE]-
+
+## unknown-obsidian-like plain
+
+> [!NOTES]
+> body

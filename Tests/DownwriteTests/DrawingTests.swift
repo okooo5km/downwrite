@@ -727,7 +727,7 @@ final class DrawingTests: XCTestCase {
         XCTAssertEqual(inkPoints(render(h), in: strip, h).count, 0, "nothing is drawn where the callout was")
     }
 
-    func testTheFiveIconsAreDifferentShapesEvenInOneColour() throws {
+    func testEveryKindsIconIsADifferentShapeEvenInOneColour() throws {
         let side = 48
         func alpha(_ kind: CalloutKind) throws -> [CGFloat] {
             let rep = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8, samplesPerPixel: 4,
@@ -739,8 +739,11 @@ final class DrawingTests: XCTestCase {
             NSGraphicsContext.restoreGraphicsState()
             return (0..<side * side).map { rep.colorAt(x: $0 % side, y: $0 / side)?.alphaComponent ?? 0 }
         }
+        XCTAssertEqual(CalloutKind.allCases.count, 15)
+        XCTAssertEqual(Set(CalloutKind.allCases.map(CalloutIcon.symbolName)).count, 15, "fifteen different symbols")
         var shapes: [CalloutKind: [CGFloat]] = [:]
         for kind in CalloutKind.allCases {
+            XCTAssertNotNil(NSImage(systemSymbolName: CalloutIcon.symbolName(for: kind), accessibilityDescription: nil), "\(kind)'s symbol exists")
             let a = try alpha(kind)
             shapes[kind] = a
             let covered = CGFloat(a.filter { $0 > 0.5 }.count) / CGFloat(a.count)
@@ -792,5 +795,55 @@ final class DrawingTests: XCTestCase {
         let literal = rect(of: NSRange(location: ref, length: 4), in: h)
         let text = ink(render(h), in: literal, page: page, h)
         XCTAssertGreaterThan(text.count, number.count, "the four characters leave more ink than the number did")
+    }
+
+    // MARK: Emoji (E3)
+
+    private func emojiHarness(_ text: String) -> EditorHarness {
+        let h = EditorHarness(text: text, size: NSSize(width: 900, height: 760))
+        closeWhenDone(h)
+        makeKey(h)
+        h.select(h.textView.string.utf16.count)             // (away from every shortcode: a caret on one shows its text)
+        lm(h).ensureLayout(for: h.textView.textContainer!)
+        return h
+    }
+
+    /// The emoji's rectangle in view coordinates.
+    private func emojiRect(_ h: EditorHarness, at index: Int) throws -> NSRect {
+        let o = h.textView.textContainerOrigin
+        return try XCTUnwrap(lm(h).emojiRect(forCharacterAt: index), "no emoji at \(index)").offsetBy(dx: o.x, dy: o.y)
+    }
+
+    func testTheEmojiIsDrawnInsideItsRectangleAndTheTextAfterItStartsAtItsRightEdge() throws {
+        let h = emojiHarness("intro\n\nParty :tada:! and :rocket: end\n\nlast\n")
+        let rep = render(h)
+        for (name, after) in [(":tada:", "!"), (":rocket:", " end")] {
+            let at = h.index(of: name)
+            let box = try emojiRect(h, at: at), line = fragment(h, at: at)
+            XCTAssertGreaterThan(box.width, 12, "\(name): about a square at 17 pt")
+            XCTAssertGreaterThanOrEqual(box.minY, line.minY - 1, "\(name): on its line")
+            XCTAssertLessThanOrEqual(box.maxY, line.maxY + 1, name)
+            let next = rect(of: NSRange(location: h.index(of: after), length: 1), in: h)
+            XCTAssertGreaterThanOrEqual(next.minX, box.maxX - 0.01, "\(name): the next glyph starts at or after the emoji's right edge")
+            XCTAssertLessThan(next.minX, box.maxX + 2, "\(name): …and right there (the hidden characters take next to nothing)")
+            XCTAssertGreaterThan(inkPoints(rep, in: box, h).count, 150, "\(name): the emoji leaves ink")
+        }
+        XCTAssertNil(lm(h).emojiRect(forCharacterAt: h.index(of: ":tada:") + 1), "only the first character carries it")
+        XCTAssertNil(lm(h).emojiRect(forCharacterAt: h.index(of: "Party")))
+    }
+
+    func testALineHoldingOnlyAShortcodeKeepsTheBodyLineHeightAndAllItsInkIsTheEmoji() throws {
+        let h = emojiHarness("intro\n\n:tada:\n\nbody text\n")
+        let at = h.index(of: ":tada:")
+        let line = fragment(h, at: at), body = fragment(h, at: h.index(of: "body"))
+        XCTAssertEqual(line.height, body.height, accuracy: 0.5, "the line keeps the body line height")
+        let box = try emojiRect(h, at: at)
+        let rep = render(h)
+        let inside = inkPoints(rep, in: box.insetBy(dx: -1, dy: -1), h).count
+        let all = inkPoints(rep, in: NSRect(x: line.minX, y: line.minY, width: 600, height: line.height), h).count
+        XCTAssertGreaterThan(inside, 150)
+        XCTAssertGreaterThanOrEqual(Double(inside), Double(all) * 0.98, "the line's ink is the emoji, inside its rectangle (\(inside) of \(all))")
+        h.select(at + 2)
+        XCTAssertNil(lm(h).emojiRect(forCharacterAt: at), "with the caret on it the shortcode shows instead")
     }
 }
