@@ -2,7 +2,8 @@
 type: spec
 id: 2026-11-26-syntax-extensions
 intent: ./intent.md
-status: proposed
+status: approved
+approved: 2026-11-26
 ---
 
 # Spec: extension-syntax pack
