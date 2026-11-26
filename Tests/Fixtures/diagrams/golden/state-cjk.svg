@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 317.08 614.5" width="317.08" height="614.5">
+<defs>
+  <marker id="arrowhead" markerWidth="8" markerHeight="5" refX="7" refY="2.5" orient="auto">
+    <polygon points="0 0, 8 2.5, 0 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+  <marker id="arrowhead-start" markerWidth="8" markerHeight="5" refX="1" refY="2.5" orient="auto-start-reverse">
+    <polygon points="8 0, 0 2.5, 8 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+</defs>
+<polyline points="158.54,68 158.54,116" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="143.69,152.9 143.69,164.9 100,164.9 100,231.2" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="173.39,152.9 173.39,164.9 217.08,164.9 217.08,231.2" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="100,268.1 100,346.4" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="100,383.3 100,461.6" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="100,498.5 100,546.5" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="217.08,268.1 217.08,350.85" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<g>
+  <rect x="65.99" y="176.9" width="68.02" height="30.3" rx="2" ry="2" fill="#ffffff" stroke="#e5e5e5" stroke-width="1" />
+  <text x="100" y="192.05" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="400" fill="#7d7d7f" dy="3.85">用户付款</text>
+</g>
+<g>
+  <rect x="176.77" y="176.9" width="80.61" height="30.3" rx="2" ry="2" fill="#ffffff" stroke="#e5e5e5" stroke-width="1" />
+  <text x="217.08" y="192.05" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="400" fill="#7d7d7f" dy="3.85">超时未付款</text>
+</g>
+<g>
+  <rect x="52.84" y="292.1" width="94.31" height="30.3" rx="2" ry="2" fill="#ffffff" stroke="#e5e5e5" stroke-width="1" />
+  <text x="100" y="307.25" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="400" fill="#7d7d7f" dy="3.85">商家发货 ship</text>
+</g>
+<g>
+  <rect x="65.99" y="407.3" width="68.02" height="30.3" rx="2" ry="2" fill="#ffffff" stroke="#e5e5e5" stroke-width="1" />
+  <text x="100" y="422.45" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="400" fill="#7d7d7f" dy="3.85">确认收货</text>
+</g>
+<g>
+  <circle cx="158.54" cy="54" r="12" fill="#27272a" stroke="none" />
+</g>
+<g>
+  <rect x="114" y="116" width="89.08" height="36.9" rx="6" ry="6" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="158.54" y="134.45" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">待支付</text>
+</g>
+<g>
+  <rect x="55.46" y="231.2" width="89.08" height="36.9" rx="6" ry="6" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="100" y="249.65" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">已支付</text>
+</g>
+<g>
+  <rect x="172.54" y="231.2" width="89.08" height="36.9" rx="6" ry="6" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="217.08" y="249.65" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">已取消</text>
+</g>
+<g>
+  <rect x="55.46" y="346.4" width="89.08" height="36.9" rx="6" ry="6" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="100" y="364.85" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">已发货</text>
+</g>
+<g>
+  <rect x="55.46" y="461.6" width="89.08" height="36.9" rx="6" ry="6" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="100" y="480.05" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">已完成</text>
+</g>
+<g>
+  <circle cx="100" cy="560.5" r="12" fill="none" stroke="#27272a" stroke-width="1.5" />
+  <circle cx="100" cy="560.5" r="8" fill="#27272a" stroke="none" />
+</g>
+<g>
+  <circle cx="217.08" cy="364.85" r="12" fill="none" stroke="#27272a" stroke-width="1.5" />
+  <circle cx="217.08" cy="364.85" r="8" fill="#27272a" stroke="none" />
+</g>
+</svg>

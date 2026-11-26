@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 810.02 306" width="810.02" height="306">
+<defs>
+</defs>
+<polyline points="491.78,79 594.12,79 594.12,140 616.62,140" fill="none" stroke="#939395" stroke-width="1" />
+<polyline points="491.78,227 594.12,227 594.12,166 616.62,166" fill="none" stroke="#939395" stroke-width="1" />
+<polyline points="180,227 351.78,227" fill="none" stroke="#939395" stroke-width="1" />
+<g>
+  <rect x="351.78" y="40" width="140" height="78" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="351.78" y="40" width="140" height="34" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="421.78" y="57" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="700" fill="#27272a" dy="4.55">STUDENT</text>
+  <line x1="351.78" y1="74" x2="491.78" y2="74" stroke="#d4d4d4" stroke-width="0.75" />
+  <rect x="357.78" y="78" width="22.21" height="14" rx="2" ry="2" fill="#e9e9ea" />
+  <text x="368.89" y="85" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" dy="0.35em" font-size="9" font-weight="600" fill="#7d7d7f">PK</text>
+  <text x="387.99" y="85" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#a9a9aa">int</tspan></text>
+  <text x="483.78" y="85" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="end" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#7d7d7f">id</tspan></text>
+  <text x="359.78" y="107" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#a9a9aa">string</tspan></text>
+  <text x="483.78" y="107" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="end" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#7d7d7f">姓名</tspan></text>
+</g>
+<g>
+  <rect x="616.62" y="114" width="153.4" height="78" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="616.62" y="114" width="153.4" height="34" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="693.32" y="131" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="700" fill="#27272a" dy="4.55">ENROLLMENT</text>
+  <line x1="616.62" y1="148" x2="770.02" y2="148" stroke="#d4d4d4" stroke-width="0.75" />
+  <rect x="622.62" y="152" width="21.67" height="14" rx="2" ry="2" fill="#e9e9ea" />
+  <text x="633.45" y="159" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" dy="0.35em" font-size="9" font-weight="600" fill="#7d7d7f">FK</text>
+  <text x="652.28" y="159" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#a9a9aa">int</tspan></text>
+  <text x="762.02" y="159" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="end" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#7d7d7f">student_id</tspan></text>
+  <rect x="622.62" y="174" width="21.67" height="14" rx="2" ry="2" fill="#e9e9ea" />
+  <text x="633.45" y="181" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" dy="0.35em" font-size="9" font-weight="600" fill="#7d7d7f">FK</text>
+  <text x="652.28" y="181" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#a9a9aa">int</tspan></text>
+  <text x="762.02" y="181" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="end" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#7d7d7f">course_id</tspan></text>
+</g>
+<g>
+  <rect x="351.78" y="188" width="140" height="78" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="351.78" y="188" width="140" height="34" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="421.78" y="205" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="700" fill="#27272a" dy="4.55">COURSE</text>
+  <line x1="351.78" y1="222" x2="491.78" y2="222" stroke="#d4d4d4" stroke-width="0.75" />
+  <rect x="357.78" y="226" width="22.21" height="14" rx="2" ry="2" fill="#e9e9ea" />
+  <text x="368.89" y="233" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" dy="0.35em" font-size="9" font-weight="600" fill="#7d7d7f">PK</text>
+  <text x="387.99" y="233" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#a9a9aa">int</tspan></text>
+  <text x="483.78" y="233" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="end" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#7d7d7f">id</tspan></text>
+  <text x="359.78" y="255" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#a9a9aa">string</tspan></text>
+  <text x="483.78" y="255" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="end" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#7d7d7f">课程名称</tspan></text>
+</g>
+<g>
+  <rect x="40" y="188" width="140" height="78" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="40" y="188" width="140" height="34" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="110" y="205" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="700" fill="#27272a" dy="4.55">TEACHER</text>
+  <line x1="40" y1="222" x2="180" y2="222" stroke="#d4d4d4" stroke-width="0.75" />
+  <rect x="46" y="226" width="22.21" height="14" rx="2" ry="2" fill="#e9e9ea" />
+  <text x="57.11" y="233" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" dy="0.35em" font-size="9" font-weight="600" fill="#7d7d7f">PK</text>
+  <text x="76.21" y="233" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#a9a9aa">int</tspan></text>
+  <text x="172" y="233" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="end" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#7d7d7f">id</tspan></text>
+  <text x="48" y="255" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#a9a9aa">string</tspan></text>
+  <text x="172" y="255" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="end" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#7d7d7f">姓名</tspan></text>
+</g>
+<line x1="495.78" y1="73" x2="495.78" y2="85" stroke="#939395" stroke-width="1.25" />
+<line x1="499.78" y1="73" x2="499.78" y2="85" stroke="#939395" stroke-width="1.25" />
+<line x1="612.62" y1="147" x2="600.62" y2="140" stroke="#939395" stroke-width="1.25" />
+<line x1="612.62" y1="140" x2="600.62" y2="140" stroke="#939395" stroke-width="1.25" />
+<line x1="612.62" y1="133" x2="600.62" y2="140" stroke="#939395" stroke-width="1.25" />
+<circle cx="596.62" cy="140" r="4" fill="#ffffff" stroke="#939395" stroke-width="1.25" />
+<line x1="495.78" y1="221" x2="495.78" y2="233" stroke="#939395" stroke-width="1.25" />
+<line x1="499.78" y1="221" x2="499.78" y2="233" stroke="#939395" stroke-width="1.25" />
+<line x1="612.62" y1="173" x2="600.62" y2="166" stroke="#939395" stroke-width="1.25" />
+<line x1="612.62" y1="166" x2="600.62" y2="166" stroke="#939395" stroke-width="1.25" />
+<line x1="612.62" y1="159" x2="600.62" y2="166" stroke="#939395" stroke-width="1.25" />
+<circle cx="596.62" cy="166" r="4" fill="#ffffff" stroke="#939395" stroke-width="1.25" />
+<line x1="184" y1="221" x2="184" y2="233" stroke="#939395" stroke-width="1.25" />
+<line x1="188" y1="221" x2="188" y2="233" stroke="#939395" stroke-width="1.25" />
+<line x1="347.78" y1="234" x2="335.78" y2="227" stroke="#939395" stroke-width="1.25" />
+<line x1="347.78" y1="227" x2="335.78" y2="227" stroke="#939395" stroke-width="1.25" />
+<line x1="347.78" y1="220" x2="335.78" y2="227" stroke="#939395" stroke-width="1.25" />
+<rect x="536.78" y="68.85" width="34.84" height="20.3" rx="2" ry="2" fill="#ffffff" stroke="#e5e5e5" stroke-width="0.5" />
+<text x="554.2" y="79" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="400" fill="#a9a9aa" dy="3.85">选课</text>
+<rect x="536.78" y="216.85" width="34.84" height="20.3" rx="2" ry="2" fill="#ffffff" stroke="#e5e5e5" stroke-width="0.5" />
+<text x="554.2" y="227" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="400" fill="#a9a9aa" dy="3.85">包含</text>
+<rect x="225" y="216.85" width="81.78" height="20.3" rx="2" ry="2" fill="#ffffff" stroke="#e5e5e5" stroke-width="0.5" />
+<text x="265.89" y="227" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="400" fill="#a9a9aa" dy="3.85">讲授 teaches</text>
+</svg>

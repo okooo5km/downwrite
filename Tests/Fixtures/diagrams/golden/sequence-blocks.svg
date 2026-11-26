@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 828.15 740" width="828.15" height="740">
+<defs>
+  <marker id="seq-arrow" markerWidth="8" markerHeight="5" refX="8" refY="2.5" orient="auto-start-reverse">
+    <polygon points="0 0, 8 2.5, 0 5" fill="#47474a" />
+  </marker>
+  <marker id="seq-arrow-open" markerWidth="8" markerHeight="5" refX="8" refY="2.5" orient="auto-start-reverse">
+    <polyline points="0 0, 8 2.5, 0 5" fill="none" stroke="#47474a" stroke-width="1" />
+  </marker>
+</defs>
+<g>
+  <rect x="430" y="158" width="248.15" height="100" rx="0" ry="0" fill="none" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="430" y="158" width="111.42" height="18" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="436" y="167" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="600" fill="#7d7d7f" dy="3.85">opt [cache miss]</text>
+</g>
+<g>
+  <rect x="283.89" y="266" width="394.26" height="124" rx="0" ry="0" fill="none" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="283.89" y="266" width="88.75" height="18" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="289.89" y="275" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="600" fill="#7d7d7f" dy="3.85">par [refresh]</text>
+  <line x1="283.89" y1="342" x2="678.15" y2="342" stroke="#939395" stroke-width="0.75" stroke-dasharray="6 4" />
+  <text x="291.89" y="356" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" text-anchor="start" font-weight="400" fill="#a9a9aa" dy="3.85">[audit]</text>
+</g>
+<g>
+  <rect x="430" y="398" width="248.15" height="60" rx="0" ry="0" fill="none" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="430" y="398" width="109.63" height="18" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="436" y="407" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="600" fill="#7d7d7f" dy="3.85">critical [commit]</text>
+</g>
+<line x1="200" y1="70" x2="200" y2="710" stroke="#939395" stroke-width="0.75" stroke-dasharray="6 4" />
+<line x1="340" y1="70" x2="340" y2="710" stroke="#939395" stroke-width="0.75" stroke-dasharray="6 4" />
+<line x1="480" y1="70" x2="480" y2="710" stroke="#939395" stroke-width="0.75" stroke-dasharray="6 4" />
+<line x1="620" y1="70" x2="620" y2="710" stroke="#939395" stroke-width="0.75" stroke-dasharray="6 4" />
+<rect x="615" y="198" width="10" height="40" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+<rect x="475" y="130" width="10" height="348" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+<g>
+  <line x1="200" y1="90" x2="340" y2="90" stroke="#939395" stroke-width="1" marker-end="url(#seq-arrow)" />
+  <text x="270" y="84" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="400" fill="#a9a9aa" dy="3.85">Open page</text>
+</g>
+<g>
+  <line x1="340" y1="130" x2="480" y2="130" stroke="#939395" stroke-width="1" marker-end="url(#seq-arrow)" />
+  <text x="410" y="124" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="400" fill="#a9a9aa" dy="3.85">GET /items</text>
+</g>
+<g>
+  <line x1="480" y1="198" x2="620" y2="198" stroke="#939395" stroke-width="1" marker-end="url(#seq-arrow)" />
+  <text x="550" y="192" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="400" fill="#a9a9aa" dy="3.85">SELECT items</text>
+</g>
+<g>
+  <line x1="620" y1="238" x2="480" y2="238" stroke="#939395" stroke-width="1" stroke-dasharray="6 4" marker-end="url(#seq-arrow)" />
+  <text x="550" y="232" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="400" fill="#a9a9aa" dy="3.85">rows</text>
+</g>
+<g>
+  <line x1="480" y1="306" x2="340" y2="306" stroke="#939395" stroke-width="1" marker-end="url(#seq-arrow-open)" />
+  <text x="410" y="300" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="400" fill="#a9a9aa" dy="3.85">push update</text>
+</g>
+<g>
+  <line x1="480" y1="370" x2="620" y2="370" stroke="#939395" stroke-width="1" marker-end="url(#seq-arrow-open)" />
+  <text x="550" y="364" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="400" fill="#a9a9aa" dy="3.85">write log</text>
+</g>
+<g>
+  <line x1="480" y1="438" x2="620" y2="438" stroke="#939395" stroke-width="1" marker-end="url(#seq-arrow)" />
+  <text x="550" y="432" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="400" fill="#a9a9aa" dy="3.85">BEGIN</text>
+</g>
+<g>
+  <line x1="480" y1="478" x2="340" y2="478" stroke="#939395" stroke-width="1" stroke-dasharray="6 4" marker-end="url(#seq-arrow)" />
+  <text x="410" y="472" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="400" fill="#a9a9aa" dy="3.85">200 OK</text>
+</g>
+<g>
+  <polyline points="340,518 370,518 370,538 340,538" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#seq-arrow)" />
+  <text x="378" y="528" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" text-anchor="start" font-weight="400" fill="#a9a9aa" dy="3.85">render list</text>
+</g>
+<g>
+  <line x1="340" y1="670" x2="200" y2="670" stroke="#939395" stroke-width="1" stroke-dasharray="6 4" marker-end="url(#seq-arrow-open)" />
+  <text x="270" y="664" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="400" fill="#a9a9aa" dy="3.85">done</text>
+</g>
+<g>
+  <rect x="678.15" y="522" width="120" height="27" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="0.75" />
+  <polygon points="792.15,522 798.15,528 792.15,528" fill="#e5e5e5" />
+  <text x="738.15" y="535.5" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="400" fill="#a9a9aa" dy="3.85">replicated</text>
+</g>
+<g>
+  <rect x="30" y="522" width="120" height="27" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="0.75" />
+  <polygon points="144,522 150,528 144,528" fill="#e5e5e5" />
+  <text x="90" y="535.5" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="400" fill="#a9a9aa" dy="3.85">waits</text>
+</g>
+<g>
+  <g transform="translate(182,32) scale(1.5)">
+    <path d="M21 12C21 16.9706 16.9706 21 12 21C7.02944 21 3 16.9706 3 12C3 7.02944 7.02944 3 12 3C16.9706 3 21 7.02944 21 12Z" fill="none" stroke="#939395" stroke-width="0.67" />
+    <path d="M15 10C15 11.6569 13.6569 13 12 13C10.3431 13 9 11.6569 9 10C9 8.34315 10.3431 7 12 7C13.6569 7 15 8.34315 15 10Z" fill="none" stroke="#939395" stroke-width="0.67" />
+    <path d="M5.62842 18.3563C7.08963 17.0398 9.39997 16 12 16C14.6 16 16.9104 17.0398 18.3716 18.3563" fill="none" stroke="#939395" stroke-width="0.67" />
+  </g>
+  <text x="200" y="84" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="13" text-anchor="middle" font-weight="500" fill="#27272a" dy="4.55">User</text>
+</g>
+<g>
+  <rect x="293.89" y="30" width="92.23" height="40" rx="4" ry="4" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="1" />
+  <text x="340" y="50" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="13" text-anchor="middle" font-weight="500" fill="#27272a" dy="4.55">Web app</text>
+</g>
+<g>
+  <rect x="440" y="30" width="80" height="40" rx="4" ry="4" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="1" />
+  <text x="480" y="50" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="13" text-anchor="middle" font-weight="500" fill="#27272a" dy="4.55">Server</text>
+</g>
+<g>
+  <rect x="571.85" y="30" width="96.3" height="40" rx="4" ry="4" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="1" />
+  <text x="620" y="50" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="13" text-anchor="middle" font-weight="500" fill="#27272a" dy="4.55">Database</text>
+</g>
+</svg>

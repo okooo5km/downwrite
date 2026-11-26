@@ -1,0 +1,6 @@
+flowchart LR
+    A[Draft] --> B[Review]
+    B -->|approve| C[Publish]
+    B -->|request changes| A
+    C --> D[(Archive)]
+    C --> E[Announce]

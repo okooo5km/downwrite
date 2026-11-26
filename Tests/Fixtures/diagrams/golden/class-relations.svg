@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 421 724.6" width="421" height="724.6">
+<defs>
+  <marker id="cls-inherit" markerWidth="12" markerHeight="10" refX="12" refY="5" orient="auto-start-reverse">
+    <polygon points="0 0, 12 5, 0 10" fill="#ffffff" stroke="#47474a" stroke-width="1.5" />
+  </marker>
+  <marker id="cls-composition" markerWidth="12" markerHeight="10" refX="0" refY="5" orient="auto-start-reverse">
+    <polygon points="6 0, 12 5, 6 10, 0 5" fill="#47474a" stroke="#47474a" stroke-width="1" />
+  </marker>
+  <marker id="cls-aggregation" markerWidth="12" markerHeight="10" refX="0" refY="5" orient="auto-start-reverse">
+    <polygon points="6 0, 12 5, 6 10, 0 5" fill="#ffffff" stroke="#47474a" stroke-width="1.5" />
+  </marker>
+  <marker id="cls-arrow" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto-start-reverse">
+    <polyline points="0 0, 8 3, 0 6" fill="none" stroke="#47474a" stroke-width="1.5" />
+  </marker>
+</defs>
+<polyline points="195.25,148 195.25,244.3" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#cls-arrow)" />
+<polyline points="174.98,352.3 174.98,367.3 100,367.3 100,448.6" fill="none" stroke="#939395" stroke-width="1" marker-start="url(#cls-composition)" />
+<polyline points="100,536.6 100,596.6" fill="none" stroke="#939395" stroke-width="1" marker-start="url(#cls-aggregation)" />
+<polyline points="290.5,534.6 290.5,606.6" fill="none" stroke="#939395" stroke-width="1" stroke-dasharray="6 4" marker-start="url(#cls-inherit)" />
+<polyline points="215.52,352.3 215.52,367.3 290.5,367.3 290.5,450.6" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#cls-arrow)" />
+<g>
+  <rect x="134.45" y="244.3" width="121.6" height="108" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="134.45" y="244.3" width="121.6" height="32" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="195.25" y="260.3" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="700" fill="#27272a" dy="4.55">Order</text>
+  <line x1="134.45" y1="276.3" x2="256.05" y2="276.3" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="142.45" y="290.3" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#c9c9ca">+ </tspan><tspan fill="#7d7d7f">id</tspan><tspan fill="#c9c9ca">&#58; </tspan><tspan fill="#a9a9aa">int</tspan></text>
+  <text x="142.45" y="310.3" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#c9c9ca">+ </tspan><tspan fill="#7d7d7f">placed</tspan><tspan fill="#c9c9ca">&#58; </tspan><tspan fill="#a9a9aa">Date</tspan></text>
+  <line x1="134.45" y1="324.3" x2="256.05" y2="324.3" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="142.45" y="338.3" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#c9c9ca">+ </tspan><tspan fill="#7d7d7f">total()</tspan><tspan fill="#c9c9ca">&#58; </tspan><tspan fill="#a9a9aa">float</tspan></text>
+</g>
+<g>
+  <rect x="134.45" y="40" width="121.6" height="108" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="134.45" y="40" width="121.6" height="32" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="195.25" y="56" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="700" fill="#27272a" dy="4.55">Customer</text>
+  <line x1="134.45" y1="72" x2="256.05" y2="72" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="142.45" y="86" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#c9c9ca">+ </tspan><tspan fill="#7d7d7f">name</tspan><tspan fill="#c9c9ca">&#58; </tspan><tspan fill="#a9a9aa">String</tspan></text>
+  <text x="142.45" y="106" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#c9c9ca">+ </tspan><tspan fill="#7d7d7f">email</tspan><tspan fill="#c9c9ca">&#58; </tspan><tspan fill="#a9a9aa">String</tspan></text>
+  <line x1="134.45" y1="120" x2="256.05" y2="120" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="142.45" y="134" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#c9c9ca">+ </tspan><tspan fill="#7d7d7f">orders()</tspan><tspan fill="#c9c9ca">&#58; </tspan><tspan fill="#a9a9aa">List</tspan></text>
+</g>
+<g>
+  <rect x="40" y="448.6" width="120" height="88" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="40" y="448.6" width="120" height="32" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="100" y="464.6" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="700" fill="#27272a" dy="4.55">LineItem</text>
+  <line x1="40" y1="480.6" x2="160" y2="480.6" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="48" y="494.6" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#c9c9ca">+ </tspan><tspan fill="#7d7d7f">quantity</tspan><tspan fill="#c9c9ca">&#58; </tspan><tspan fill="#a9a9aa">int</tspan></text>
+  <text x="48" y="514.6" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#c9c9ca">+ </tspan><tspan fill="#7d7d7f">price</tspan><tspan fill="#c9c9ca">&#58; </tspan><tspan fill="#a9a9aa">float</tspan></text>
+  <line x1="40" y1="528.6" x2="160" y2="528.6" stroke="#d4d4d4" stroke-width="0.75" />
+</g>
+<g>
+  <rect x="40" y="596.6" width="120" height="88" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="40" y="596.6" width="120" height="32" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="100" y="612.6" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="700" fill="#27272a" dy="4.55">Product</text>
+  <line x1="40" y1="628.6" x2="160" y2="628.6" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="48" y="642.6" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#c9c9ca">+ </tspan><tspan fill="#7d7d7f">sku</tspan><tspan fill="#c9c9ca">&#58; </tspan><tspan fill="#a9a9aa">String</tspan></text>
+  <text x="48" y="662.6" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#c9c9ca">+ </tspan><tspan fill="#7d7d7f">title</tspan><tspan fill="#c9c9ca">&#58; </tspan><tspan fill="#a9a9aa">String</tspan></text>
+  <line x1="40" y1="676.6" x2="160" y2="676.6" stroke="#d4d4d4" stroke-width="0.75" />
+</g>
+<g>
+  <rect x="200" y="450.6" width="181" height="84" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="200" y="450.6" width="181" height="48" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="290.5" y="462.6" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" dy="0.35em" font-size="10" font-weight="500" font-style="italic" fill="#a9a9aa">&lt;&lt;interface&gt;&gt;</text>
+  <text x="290.5" y="480.6" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="700" fill="#27272a" dy="4.55">Payment</text>
+  <line x1="200" y1="498.6" x2="381" y2="498.6" stroke="#d4d4d4" stroke-width="0.75" />
+  <line x1="200" y1="506.6" x2="381" y2="506.6" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="208" y="520.6" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#c9c9ca">+ </tspan><tspan fill="#7d7d7f">pay(float amount)</tspan><tspan fill="#c9c9ca">&#58; </tspan><tspan fill="#a9a9aa">bool</tspan></text>
+</g>
+<g>
+  <rect x="230.5" y="606.6" width="120" height="68" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="230.5" y="606.6" width="120" height="32" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="290.5" y="622.6" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="700" fill="#27272a" dy="4.55">CardPayment</text>
+  <line x1="230.5" y1="638.6" x2="350.5" y2="638.6" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="238.5" y="652.6" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#c9c9ca">+ </tspan><tspan fill="#7d7d7f">last4</tspan><tspan fill="#c9c9ca">&#58; </tspan><tspan fill="#a9a9aa">String</tspan></text>
+  <line x1="230.5" y1="666.6" x2="350.5" y2="666.6" stroke="#d4d4d4" stroke-width="0.75" />
+</g>
+<text x="228.14" y="188.15" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="400" fill="#a9a9aa" dy="3.85">places</text>
+<text x="181.25" y="162" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="400" fill="#a9a9aa" dy="3.85">1</text>
+<text x="181.25" y="230.3" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="400" fill="#a9a9aa" dy="3.85">*</text>
+<text x="138.24" y="392.45" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="400" fill="#a9a9aa" dy="3.85">contains</text>
+<text x="86" y="434.6" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="400" fill="#a9a9aa" dy="3.85">1..*</text>
+<text x="325.58" y="392.45" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="400" fill="#a9a9aa" dy="3.85">paid by</text>
+</svg>

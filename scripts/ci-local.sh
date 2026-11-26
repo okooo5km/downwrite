@@ -62,7 +62,7 @@ if [ ${#FAILED[@]} -eq 0 ]; then
   echo "== Package app bundle"
   if scripts/build-app.sh > artifacts/package.log 2>&1; then
     tail -3 artifacts/package.log
-    for f in LICENSE THIRD-PARTY-NOTICES.md swift-markdown-LICENSE.txt cmark-gfm-COPYING.txt mermaid-LICENSE.txt; do
+    for f in LICENSE THIRD-PARTY-NOTICES.md swift-markdown-LICENSE.txt cmark-gfm-COPYING.txt beautiful-mermaid-swift-LICENSE.txt dagre-swift-LICENSE.txt Inter-OFL.txt SwiftMath-LICENSE.txt iosMath-LICENSE.txt LatinModernMath-GUST-FONT-LICENSE.txt LPPL-1.3c.txt gemoji-LICENSE.txt; do
       [ -s "dist/Downwrite.app/Contents/Resources/Legal/$f" ] || { echo "MISSING legal file: $f"; FAILED+=("package: $f"); }
     done
   else

@@ -1,0 +1,8 @@
+flowchart TD
+    A[Plan] --> B[Build]
+    B --> C[Test]
+    C --> D{Pass?}
+    D -->|no| A
+    D -->|yes| E[Release]
+    E --> F[Monitor]
+    F -->|incident| B

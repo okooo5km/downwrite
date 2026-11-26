@@ -101,10 +101,22 @@ final class HTMLSupportTests: XCTestCase {
         XCTAssertNotNil(csp)
         XCTAssertTrue(csp!.lowerBound < firstStyle!.lowerBound && firstStyle!.lowerBound < body!.lowerBound)
         for directive in ["default-src 'none'", "base-uri 'none'", "form-action 'none'", "frame-src 'none'", "object-src 'none'", "img-src data: https:"] {
-            XCTAssertTrue(HTMLSupport.contentSecurityPolicy.contains(directive), directive)
+            XCTAssertTrue(HTMLSupport.contentSecurityPolicy().contains(directive), directive)
         }
-        XCTAssertFalse(HTMLSupport.contentSecurityPolicy.contains("script-src"), "scripts fall back to default-src 'none'")
-        XCTAssertFalse(HTMLSupport.contentSecurityPolicy.contains("file:"))
+        XCTAssertFalse(HTMLSupport.contentSecurityPolicy().contains("script-src"), "scripts fall back to default-src 'none'")
+        XCTAssertFalse(HTMLSupport.contentSecurityPolicy().contains("file:"))
+    }
+
+    /// The editor's HTML cards keep the policy they had before diagrams were drawn natively, byte for byte; only the export page
+    /// (`allowingEmbeddedFonts`) adds `font-src data:`, and nothing else.
+    func testTheCardPolicyIsUnchangedAndOnlyTheExportPolicyAllowsEmbeddedFonts() {
+        let card = "default-src 'none'; img-src data: https:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'"
+        XCTAssertEqual(HTMLSupport.contentSecurityPolicy(), card)
+        XCTAssertTrue(HTMLSupport.page(body: "<p>hi</p>", style: style).contains("content=\"\(card)\""))
+        XCTAssertFalse(HTMLSupport.page(body: "<p>hi</p>", style: style).contains("font-src"))
+        let export = HTMLSupport.contentSecurityPolicy(allowingEmbeddedFonts: true)
+        XCTAssertEqual(export, "default-src 'none'; img-src data: https:; font-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'")
+        XCTAssertEqual(export.replacingOccurrences(of: "font-src data:; ", with: ""), card)
     }
 
     func testPageWrapsBodyInTheMeasuredRoot() {

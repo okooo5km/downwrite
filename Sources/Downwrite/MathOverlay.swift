@@ -181,15 +181,26 @@ final class MathOverlay {
         var old = entries
         var next: [Int: Entry] = [:]
         let width = column.width
+        // Which old card each block takes, decided for all blocks before any is taken: the card filed under the block's line if
+        // it shows the same source; else the nearest one that does (lines were typed above it: it moves with its block instead of
+        // standing in for another, as `DiagramOverlay.sync` matches); else the card left under its line (the block itself was
+        // edited); else a new one.
+        var taken: [Int: Int] = [:]                          // block's line → the old line of the card it takes
+        var claimed = Set<Int>()
+        for (line, source) in math where old[line]?.source == source { taken[line] = line; claimed.insert(line) }
+        for (line, source) in math where taken[line] == nil {
+            if let key = old.filter({ !claimed.contains($0.key) && $0.value.source == source })
+                .min(by: { (abs($0.key - line), $0.key) < (abs($1.key - line), $1.key) })?.key {
+                taken[line] = key; claimed.insert(key)
+            }
+        }
+        for (line, _) in math where taken[line] == nil && old[line] != nil && !claimed.contains(line) { taken[line] = line; claimed.insert(line) }
         for (line, source) in math {
             let layout = layout(for: source)
             let note = layout.failure?.note
             guard MarkdownStyler.isDrawable(layout) || note != nil else { continue }
-            // The card already filed under this line, or else one showing the same source (lines were typed above it), or a new one.
             let view: MathCardView
-            if let e = old.removeValue(forKey: line) {
-                view = e.view
-            } else if let key = old.first(where: { $0.value.source == source })?.key, let e = old.removeValue(forKey: key) {
+            if let key = taken[line], let e = old.removeValue(forKey: key) {
                 view = e.view
             } else {
                 view = MathCardView(frame: NSRect(x: column.x, y: 0, width: width, height: 1))

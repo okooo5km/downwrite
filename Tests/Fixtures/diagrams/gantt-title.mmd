@@ -1,0 +1,15 @@
+gantt
+    title Release 2.0 plan
+    dateFormat YYYY-MM-DD
+    axisFormat %b %e
+    section Design
+        Research            :done,    des1, 2024-03-04, 5d
+        Wireframes          :done,    des2, after des1, 4d
+        Visual design       :active,  des3, after des2, 6d
+    section Build
+        Core engine         :crit,    eng1, after des2, 12d
+        Plugins             :         eng2, after eng1, 6d
+        Feature freeze      :milestone, crit, m1, after eng2, 0d
+    section Ship
+        Beta                :         b1, after m1, 5d
+        Launch              :milestone, after b1, 0d

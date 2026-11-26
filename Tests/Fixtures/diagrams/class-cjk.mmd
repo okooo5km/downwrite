@@ -1,0 +1,16 @@
+classDiagram
+    class User {
+        +String 用户名
+        +String 邮箱
+        +登录() bool
+    }
+    class Order {
+        +int 订单号
+        +float 金额
+        +支付() void
+    }
+    class Admin {
+        +审核订单() void
+    }
+    User <|-- Admin
+    User "1" --> "*" Order : 下单

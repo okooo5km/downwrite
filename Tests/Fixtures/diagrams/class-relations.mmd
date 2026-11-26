@@ -1,0 +1,31 @@
+classDiagram
+    class Order {
+        +int id
+        +Date placed
+        +total() float
+    }
+    class Customer {
+        +String name
+        +String email
+        +orders() List
+    }
+    class LineItem {
+        +int quantity
+        +float price
+    }
+    class Product {
+        +String sku
+        +String title
+    }
+    class Payment {
+        <<interface>>
+        +pay(float amount) bool
+    }
+    class CardPayment {
+        +String last4
+    }
+    Customer "1" --> "*" Order : places
+    Order *-- "1..*" LineItem : contains
+    LineItem o-- Product
+    Payment <|.. CardPayment
+    Order --> Payment : paid by

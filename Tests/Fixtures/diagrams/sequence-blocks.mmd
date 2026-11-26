@@ -1,0 +1,24 @@
+sequenceDiagram
+    actor U as User
+    participant W as Web app
+    participant S as Server
+    participant D as Database
+    U->>W: Open page
+    W->>+S: GET /items
+    opt cache miss
+        S->>+D: SELECT items
+        D-->>-S: rows
+    end
+    par refresh
+        S-)W: push update
+    and audit
+        S-)D: write log
+    end
+    critical commit
+        S->>D: BEGIN
+    end
+    S-->>-W: 200 OK
+    W->>W: render list
+    Note right of D: replicated
+    Note left of U: waits
+    W--)U: done

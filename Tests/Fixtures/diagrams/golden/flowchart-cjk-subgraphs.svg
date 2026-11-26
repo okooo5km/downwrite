@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 759.75 252.35" width="759.75" height="252.35">
+<defs>
+  <marker id="arrowhead" markerWidth="8" markerHeight="5" refX="7" refY="2.5" orient="auto">
+    <polygon points="0 0, 8 2.5, 0 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+  <marker id="arrowhead-start" markerWidth="8" markerHeight="5" refX="1" refY="2.5" orient="auto-start-reverse">
+    <polygon points="8 0, 0 2.5, 8 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+</defs>
+<g>
+  <rect x="40" y="66.8" width="273.86" height="96.9" rx="0" ry="0" fill="#ffffff" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="40" y="66.8" width="273.86" height="28" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="52" y="80.8" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="600" fill="#7d7d7f" dy="4.2">前端 Frontend</text>
+</g>
+<g>
+  <rect x="445.89" y="40" width="273.86" height="130.7" rx="0" ry="0" fill="#ffffff" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="445.89" y="40" width="273.86" height="28" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="457.89" y="54" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="600" fill="#7d7d7f" dy="4.2">后端服务</text>
+</g>
+<polyline points="145.08,129.25 193.08,129.25" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="566.67,102.45 602.67,102.45 602.67,120.77 617.22,120.77" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="297.86,123.1 309.86,123.1 309.86,102.45 461.89,102.45" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="617.22,137.73 602.67,137.73 602.67,196.35 309.86,196.35 309.86,135.4 297.86,135.4" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<g>
+  <rect x="345.86" y="87.3" width="68.02" height="30.3" rx="2" ry="2" fill="#ffffff" stroke="#e5e5e5" stroke-width="1" />
+  <text x="379.88" y="102.45" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="400" fill="#7d7d7f" dy="3.85">发送请求</text>
+</g>
+<g>
+  <rect x="480.27" y="181.2" width="68.02" height="30.3" rx="2" ry="2" fill="#ffffff" stroke="#e5e5e5" stroke-width="1" />
+  <text x="514.28" y="196.35" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="400" fill="#7d7d7f" dy="3.85">返回数据</text>
+</g>
+<g>
+  <rect x="56" y="110.8" width="89.08" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="100.54" y="129.25" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">浏览器</text>
+</g>
+<g>
+  <rect x="193.08" y="110.8" width="104.79" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="245.47" y="129.25" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">页面渲染</text>
+</g>
+<g>
+  <rect x="461.89" y="84" width="104.79" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="514.28" y="102.45" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">接口网关</text>
+</g>
+<g>
+  <rect x="614.67" y="110.8" width="89.08" height="36.9" fill="#f9f9f9" stroke="none" />
+  <line x1="614.67" y1="110.8" x2="614.67" y2="147.7" stroke="#d4d4d4" stroke-width="0.75" />
+  <line x1="703.75" y1="110.8" x2="703.75" y2="147.7" stroke="#d4d4d4" stroke-width="0.75" />
+  <ellipse cx="659.21" cy="147.7" rx="44.54" ry="7" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <ellipse cx="659.21" cy="110.8" rx="44.54" ry="7" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="659.21" y="129.25" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">数据库</text>
+</g>
+</svg>

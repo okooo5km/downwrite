@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 564.64 385.4" width="564.64" height="385.4">
+<text x="282.32" y="39.7" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="18" font-weight="600" fill="#27272a" dy="6.3">&lt;script&gt;alert(1)&lt;/script&gt;</text>
+<path d="M173,212.4 L173,67.4 C224.8,67.4 272.67,95.04 298.57,139.9 C324.48,184.76 324.48,240.04 298.57,284.9 Z" fill="#3b82f6" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+<path d="M173,212.4 L298.57,284.9 C263.39,345.84 189.53,372.72 123.41,348.66 Z" fill="#0d5ba5" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+<path d="M173,212.4 L123.41,348.66 C57.28,324.59 17.98,256.52 30.2,187.22 Z" fill="#5f79f2" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+<path d="M173,212.4 L30.2,187.22 C36.12,153.65 53.68,123.24 79.8,101.32 Z" fill="#0a5076" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+<path d="M173,212.4 L79.8,101.32 C105.91,79.41 138.91,67.4 173,67.4 Z" fill="#9592f6" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+<text x="248.34" y="168.9" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#000000" dy="4.55">33%</text>
+<text x="202.76" y="294.15" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#ffffff" dy="4.55">22%</text>
+<text x="97.66" y="255.9" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#000000" dy="4.55">22%</text>
+<text x="97.66" y="168.9" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#ffffff" dy="4.55">11%</text>
+<text x="143.24" y="130.65" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#000000" dy="4.55">11%</text>
+<rect x="364" y="158.4" width="12" height="12" rx="2" fill="#3b82f6"/>
+<text x="384" y="164.4" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#a9a9aa" dy="4.55">x onerror&#61;alert(1)</text>
+<rect x="364" y="182.4" width="12" height="12" rx="2" fill="#0d5ba5"/>
+<text x="384" y="188.4" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#a9a9aa" dy="4.55">javascript&#58;alert(1)</text>
+<rect x="364" y="206.4" width="12" height="12" rx="2" fill="#5f79f2"/>
+<text x="384" y="212.4" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#a9a9aa" dy="4.55">&lt;/text&gt;&lt;script&gt;</text>
+<rect x="364" y="230.4" width="12" height="12" rx="2" fill="#0a5076"/>
+<text x="384" y="236.4" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#a9a9aa" dy="4.55">&lt;img src&#61;x onerror&#61;y&gt;</text>
+<rect x="364" y="254.4" width="12" height="12" rx="2" fill="#9592f6"/>
+<text x="384" y="260.4" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#a9a9aa" dy="4.55">a &amp; b &lt; c</text>
+</svg>

@@ -31,7 +31,7 @@ extension DocumentOutputControllerTests {
         rig.text = "Inline $x^2$ here.\n\n```mermaid\ngraph TD\n```\n\n$$\ny\n$$\n"
         rig.controller.renderDiagram = { _ in
             log.event("diagram")
-            return .success("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"4\" height=\"4\"/>")
+            return .svg("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"4\" height=\"4\"/>")
         }
         let drawing = MathDrawing(width: 10, ascent: 8, descent: 2, paths: [.init(d: "M0 0 L10 0 L10 8 Z")])
         rig.controller.typesetMath = { slots in

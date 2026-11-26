@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 417.28 219.2" width="417.28" height="219.2">
+<text x="208.64" y="35.7" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="18" font-weight="600" fill="#27272a" dy="6.3">&lt;script&gt;alert(1)&lt;/script&gt;</text>
+<rect x="24" y="65.4" width="369.28" height="30" rx="6" fill="#cee0fd" stroke="#3b82f6" stroke-width="1"/>
+<text x="208.64" y="80.4" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="12" font-weight="600" fill="#27272a" dy="4.2">x onerror&#61;alert(1)</text>
+<line x1="112.32" y1="126.85" x2="304.96" y2="126.85" stroke="#939395" stroke-width="1"/>
+<line x1="112.32" y1="144.3" x2="112.32" y2="162.3" stroke="#939395" stroke-width="1"/>
+<rect x="24" y="109.4" width="176.64" height="34.9" rx="6" fill="#3b82f6" stroke="#3b82f6" stroke-width="1"/>
+<text x="112.32" y="126.85" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#000000" dy="4.55">&lt;/text&gt;&lt;script&gt;</text>
+<rect x="24" y="162.3" width="176.64" height="32.9" rx="4" fill="#cee0fd" stroke="#3b82f6" stroke-width="1"/>
+<text x="36" y="178.75" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#27272a" dy="4.55">&lt;img src&#61;x onerror&#61;y&gt;</text>
+<line x1="304.96" y1="144.3" x2="304.96" y2="162.3" stroke="#939395" stroke-width="1"/>
+<rect x="216.64" y="109.4" width="176.64" height="34.9" rx="6" fill="#3b82f6" stroke="#3b82f6" stroke-width="1"/>
+<text x="304.96" y="126.85" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#000000" dy="4.55">a onerror&#61;b</text>
+<rect x="216.64" y="162.3" width="176.64" height="32.9" rx="4" fill="#cee0fd" stroke="#3b82f6" stroke-width="1"/>
+<text x="228.64" y="178.75" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#27272a" dy="4.55">javascript alert(1)</text>
+</svg>

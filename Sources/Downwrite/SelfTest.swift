@@ -211,10 +211,10 @@ enum SelfTest {
             tv.setSelectedRange(NSRange(location: tv.string.utf16.count, length: 0))
         }
 
-        // 5. Mermaid renders as a card and the source collapses.
-        let diagram = await waitUntil(timeout: 30) { tv.subviews.contains { ($0 as? DiagramView)?.naturalSize != nil } }
-        check(diagram, "mermaid diagram rendered into a card")
-        if let card = tv.subviews.compactMap({ $0 as? DiagramView }).first,
+        // 5. Mermaid is drawn natively into a card (no web view: the card's canvas holds the renderer's drawing) and the source collapses.
+        let diagram = await waitUntil(timeout: 30) { tv.subviews.contains { ($0 as? DiagramView)?.drawing != nil } }
+        check(diagram, "mermaid diagram drawn into a card")
+        if let card = tv.subviews.compactMap({ $0 as? DiagramView }).first(where: { $0.drawing != nil }),
            let block = coordinator.analysis.previewBlocks.first(where: { if case .mermaid = $0.kind { return true } else { return false } }) {
             check(card.frame.height > 80 && card.frame.width > 200, "diagram card has a sensible frame", detail: "\(card.frame)")
             tv.setSelectedRange(NSRange(location: 0, length: 0))
@@ -346,7 +346,9 @@ enum SelfTest {
             let ok = capture(window: window, to: file)
             shots.append(file.lastPathComponent)
             check(ok, "screenshot of real window (\(theme.rawValue))", detail: ok ? "" : "screencapture unavailable; see in-process snapshots")
-            if let card = tv.subviews.compactMap({ $0 as? DiagramView }).first {
+            // The theme change redraws the card from the renderer's cache or its thread; wait for the canvas, not for a web view.
+            _ = await waitUntil(timeout: 10) { tv.subviews.contains { ($0 as? DiagramView)?.drawing != nil } }
+            if let card = tv.subviews.compactMap({ $0 as? DiagramView }).first(where: { $0.drawing != nil }) {
                 tv.scrollToVisible(card.frame.insetBy(dx: 0, dy: -150))
                 try? await Task.sleep(nanoseconds: 900_000_000)
                 _ = capture(window: window, to: outDir.appendingPathComponent("window-\(theme.rawValue)-diagram.png"))

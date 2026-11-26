@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 545.81 385.4" width="545.81" height="385.4">
+<text x="272.91" y="39.7" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="18" font-weight="600" fill="#27272a" dy="6.3">Key elements in Product X</text>
+<path d="M173,212.4 L173,67.4 C235.43,67.4 290.86,107.36 310.58,166.6 C330.3,225.84 309.89,291.04 259.91,328.47 Z" fill="#3b82f6" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+<path d="M173,212.4 L259.91,328.47 C200.97,372.6 118.31,365.55 67.69,312.07 C17.07,258.6 14.58,175.67 61.88,119.24 Z" fill="#0d5ba5" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+<path d="M173,212.4 L61.88,119.24 C80.09,97.52 104.27,81.62 131.42,73.49 Z" fill="#5f79f2" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+<path d="M173,212.4 L131.42,73.49 C144.91,69.45 158.92,67.4 173,67.4 Z" fill="#0a5076" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+<text x="255.55" y="184.92" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#000000" dy="4.55">40%</text>
+<text x="109.81" y="272.2" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#ffffff" dy="4.55">46%</text>
+<text x="125.18" y="139.72" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#000000" dy="4.55">9%</text>
+<text x="157.03" y="103.36" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#ffffff" dy="4.55">5%</text>
+<rect x="364" y="170.4" width="12" height="12" rx="2" fill="#3b82f6"/>
+<text x="384" y="176.4" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#a9a9aa" dy="4.55">Calcium</text>
+<text x="517.81" y="176.4" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="end" font-size="13" font-weight="400" fill="#27272a" dy="4.55">42.96</text>
+<rect x="364" y="194.4" width="12" height="12" rx="2" fill="#0d5ba5"/>
+<text x="384" y="200.4" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#a9a9aa" dy="4.55">Potassium</text>
+<text x="517.81" y="200.4" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="end" font-size="13" font-weight="400" fill="#27272a" dy="4.55">50.05</text>
+<rect x="364" y="218.4" width="12" height="12" rx="2" fill="#5f79f2"/>
+<text x="384" y="224.4" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#a9a9aa" dy="4.55">Magnesium</text>
+<text x="517.81" y="224.4" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="end" font-size="13" font-weight="400" fill="#27272a" dy="4.55">10.01</text>
+<rect x="364" y="242.4" width="12" height="12" rx="2" fill="#0a5076"/>
+<text x="384" y="248.4" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="start" font-size="13" font-weight="400" fill="#a9a9aa" dy="4.55">Iron</text>
+<text x="517.81" y="248.4" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="end" font-size="13" font-weight="400" fill="#27272a" dy="4.55">5</text>
+</svg>

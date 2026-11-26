@@ -60,7 +60,7 @@ jobs:
         run: |
           scripts/build-app.sh > artifacts/package.log 2>&1 || { tail -30 artifacts/package.log; exit 1; }
           tail -12 artifacts/package.log
-          for f in LICENSE THIRD-PARTY-NOTICES.md swift-markdown-LICENSE.txt cmark-gfm-COPYING.txt mermaid-LICENSE.txt; do
+          for f in LICENSE THIRD-PARTY-NOTICES.md swift-markdown-LICENSE.txt cmark-gfm-COPYING.txt beautiful-mermaid-swift-LICENSE.txt dagre-swift-LICENSE.txt Inter-OFL.txt SwiftMath-LICENSE.txt iosMath-LICENSE.txt LatinModernMath-GUST-FONT-LICENSE.txt LPPL-1.3c.txt gemoji-LICENSE.txt; do
             if [ ! -s "dist/Downwrite.app/Contents/Resources/Legal/$f" ]; then echo "MISSING legal file: $f"; exit 1; fi
           done
           echo "legal files bundled: $(ls dist/Downwrite.app/Contents/Resources/Legal | tr '\n' ' ')" | tee -a artifacts/package.log

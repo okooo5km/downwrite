@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 759.49 195.8" width="759.49" height="195.8">
+<defs>
+  <marker id="arrowhead" markerWidth="8" markerHeight="5" refX="7" refY="2.5" orient="auto">
+    <polygon points="0 0, 8 2.5, 0 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+  <marker id="arrowhead-start" markerWidth="8" markerHeight="5" refX="1" refY="2.5" orient="auto-start-reverse">
+    <polygon points="8 0, 0 2.5, 8 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+</defs>
+<polyline points="114.41,95.25 126.41,95.25 126.41,87.83 260.23,87.83 260.23,95.25 272.23,95.25" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="361.43,101.4 471.99,101.4" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="272.23,107.55 260.23,107.55 260.23,114.98 126.41,114.98 126.41,107.55 114.41,107.55" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="562.25,101.4 586.25,101.4 586.25,65.45 618.74,65.45" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="562.25,101.4 586.25,101.4 586.25,137.35 610.25,137.35" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<g>
+  <rect x="385.43" y="86.25" width="62.56" height="30.3" rx="2" ry="2" fill="#ffffff" stroke="#e5e5e5" stroke-width="1" />
+  <text x="416.71" y="101.4" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="400" fill="#7d7d7f" dy="3.85">approve</text>
+</g>
+<g>
+  <rect x="138.41" y="99.83" width="109.82" height="30.3" rx="2" ry="2" fill="#ffffff" stroke="#e5e5e5" stroke-width="1" />
+  <text x="193.32" y="114.98" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="400" fill="#7d7d7f" dy="3.85">request changes</text>
+</g>
+<g>
+  <rect x="40" y="82.95" width="74.41" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="77.2" y="101.4" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Draft</text>
+</g>
+<g>
+  <rect x="272.23" y="82.95" width="89.2" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="316.83" y="101.4" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Review</text>
+</g>
+<g>
+  <rect x="471.99" y="82.95" width="90.25" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="517.12" y="101.4" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Publish</text>
+</g>
+<g>
+  <rect x="618.74" y="47" width="92.25" height="36.9" fill="#f9f9f9" stroke="none" />
+  <line x1="618.74" y1="47" x2="618.74" y2="83.9" stroke="#d4d4d4" stroke-width="0.75" />
+  <line x1="711" y1="47" x2="711" y2="83.9" stroke="#d4d4d4" stroke-width="0.75" />
+  <ellipse cx="664.87" cy="83.9" rx="46.13" ry="7" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <ellipse cx="664.87" cy="47" rx="46.13" ry="7" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="664.87" y="65.45" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Archive</text>
+</g>
+<g>
+  <rect x="610.25" y="118.9" width="109.25" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="664.87" y="137.35" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Announce</text>
+</g>
+</svg>

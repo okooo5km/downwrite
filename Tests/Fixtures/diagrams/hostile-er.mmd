@@ -1,0 +1,9 @@
+erDiagram
+    EVIL {
+        string onerror=alert PK "javascript:alert(1)"
+        int x
+    }
+    OTHER {
+        string name
+    }
+    EVIL ||--o{ OTHER : "<script>alert(1)</script>"

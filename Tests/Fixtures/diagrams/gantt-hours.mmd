@@ -1,0 +1,11 @@
+gantt
+    title Launch day
+    dateFormat YYYY-MM-DD HH:mm
+    axisFormat %H:%M
+    section Morning
+        Final checks   :c1, 2024-06-01 07:00, 90m
+        Go / no-go     :milestone, g1, after c1, 0m
+        Deploy         :crit, d1, after g1, 2h
+    section Afternoon
+        Monitor        :active, after d1, 4h
+        Retro          :30m

@@ -1,0 +1,10 @@
+flowchart TB
+    X[Client] --> A
+    subgraph Outer[Outer system]
+        A[Gateway] --> B
+        subgraph Inner[Inner service]
+            B[Worker] --> C[Queue]
+        end
+        C --> D[Store]
+    end
+    D --> Y[Report]

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Pure helpers for presenting Mermaid output. The actual rendering happens in a WebKit view in the app target.
+/// Pure helpers for presenting diagram output (sizes, one-line messages). The drawing is `DownwriteDiagrams`'.
 public enum MermaidSupport {
     public struct Size: Equatable, Sendable {
         public var width: Double
@@ -28,26 +28,6 @@ public enum MermaidSupport {
         var scale = min(1, maxWidth / max(natural.width, 1))
         scale = min(scale, maxHeight / max(natural.height, 1))
         return Size(width: natural.width * scale, height: natural.height * scale)
-    }
-
-    /// Minimal HTML page that centres an SVG on a transparent background.
-    public static func page(wrapping svg: String) -> String {
-        """
-        <!doctype html><html><head><meta charset="utf-8">
-        <meta name="color-scheme" content="light dark">
-        <style>
-        html,body{margin:0;padding:0;background:transparent;overflow:hidden;height:100%}
-        body{display:flex;align-items:center;justify-content:center}
-        svg{max-width:100% !important;max-height:100% !important;width:100%;height:100%}
-        </style></head><body>\(svg)</body></html>
-        """
-    }
-
-    /// Human-readable one-liner from a Mermaid/JS error message.
-    public static func friendlyError(_ message: String) -> String {
-        let firstLine = message.split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init) ?? message
-        let trimmed = firstLine.trimmingCharacters(in: .whitespaces)
-        return trimmed.count > 160 ? String(trimmed.prefix(157)) + "…" : trimmed
     }
 
     private static func firstMatch(_ pattern: String, in s: String) -> [String]? {

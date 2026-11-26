@@ -194,7 +194,7 @@ final class MathExportTests: XCTestCase {
         let page = DocumentHTML.assemble(p, images: [:], diagrams: [], math: [.typeset(drawing)]).html
         XCTAssertTrue(page.contains("<p>a " + svg + " b</p>"), page)
         XCTAssertFalse(page.unicodeScalars.contains { (0xE000...0xE004).contains($0.value) })
-        XCTAssertTrue(page.contains(HTMLSupport.contentSecurityPolicy), "the page keeps its policy")
+        XCTAssertTrue(page.contains(HTMLSupport.contentSecurityPolicy(allowingEmbeddedFonts: true)), "the page keeps its policy")
     }
 
     func testTheAccessibleNameIsTheSourceEscaped() {

@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 328.13 669" width="328.13" height="669">
+<defs>
+  <marker id="arrowhead" markerWidth="8" markerHeight="5" refX="7" refY="2.5" orient="auto">
+    <polygon points="0 0, 8 2.5, 0 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+  <marker id="arrowhead-start" markerWidth="8" markerHeight="5" refX="1" refY="2.5" orient="auto-start-reverse">
+    <polygon points="8 0, 0 2.5, 8 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+</defs>
+<g>
+  <rect x="106.47" y="217.7" width="151.46" height="288.1" rx="0" ry="0" fill="#ffffff" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="106.47" y="217.7" width="151.46" height="28" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="118.47" y="231.7" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="600" fill="#7d7d7f" dy="4.2">Running</text>
+</g>
+<polyline points="147.72,68 147.72,116" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="147.72,152.9 147.72,217.7" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="147.72,289.7 147.72,301.7 181.46,301.7 181.46,337.7" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="214.33,374.6 214.33,452.9" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="148.6,452.9 148.6,374.6" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="133.68,505.8 133.68,580.1 85.44,580.1 85.44,592.1" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="130.88,601.33 182.2,601.33 182.2,505.8" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="228.13,505.8 228.13,596.55" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<g>
+  <rect x="126.42" y="176.9" width="42.61" height="30.3" rx="2" ry="2" fill="#ffffff" stroke="#e5e5e5" stroke-width="1" />
+  <text x="147.72" y="192.05" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="400" fill="#7d7d7f" dy="3.85">start</text>
+</g>
+<g>
+  <rect x="186.73" y="398.6" width="55.2" height="30.3" rx="2" ry="2" fill="#ffffff" stroke="#e5e5e5" stroke-width="1" />
+  <text x="214.33" y="413.75" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="400" fill="#7d7d7f" dy="3.85">loaded</text>
+</g>
+<g>
+  <rect x="122.47" y="398.6" width="52.26" height="30.3" rx="2" ry="2" fill="#ffffff" stroke="#e5e5e5" stroke-width="1" />
+  <text x="148.6" y="413.75" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="400" fill="#7d7d7f" dy="3.85">reload</text>
+</g>
+<g>
+  <rect x="108.03" y="537.8" width="51.3" height="30.3" rx="2" ry="2" fill="#ffffff" stroke="#e5e5e5" stroke-width="1" />
+  <text x="133.68" y="552.95" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="400" fill="#7d7d7f" dy="3.85">pause</text>
+</g>
+<g>
+  <rect x="152.85" y="570.41" width="58.7" height="30.3" rx="2" ry="2" fill="#ffffff" stroke="#e5e5e5" stroke-width="1" />
+  <text x="182.2" y="585.56" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="400" fill="#7d7d7f" dy="3.85">resume</text>
+</g>
+<g>
+  <rect x="207.31" y="537.8" width="41.64" height="30.3" rx="2" ry="2" fill="#ffffff" stroke="#e5e5e5" stroke-width="1" />
+  <text x="228.13" y="552.95" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="400" fill="#7d7d7f" dy="3.85">stop</text>
+</g>
+<g>
+  <circle cx="147.72" cy="54" r="12" fill="#27272a" stroke="none" />
+</g>
+<g>
+  <rect x="114.83" y="116" width="65.79" height="36.9" rx="6" ry="6" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="147.72" y="134.45" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Idle</text>
+</g>
+<g>
+  <rect x="40" y="592.1" width="90.88" height="36.9" rx="6" ry="6" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="85.44" y="610.55" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Paused</text>
+</g>
+<g>
+  <circle cx="228.13" cy="610.55" r="12" fill="none" stroke="#27272a" stroke-width="1.5" />
+  <circle cx="228.13" cy="610.55" r="8" fill="#27272a" stroke="none" />
+</g>
+<g>
+  <circle cx="147.72" cy="275.7" r="12" fill="#27272a" stroke="none" />
+</g>
+<g>
+  <rect x="134.04" y="337.7" width="94.84" height="36.9" rx="6" ry="6" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="181.46" y="356.15" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Loading</text>
+</g>
+<g>
+  <rect x="139.82" y="452.9" width="83.28" height="36.9" rx="6" ry="6" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="181.46" y="471.35" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Ready</text>
+</g>
+</svg>

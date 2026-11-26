@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1190.68 206.5" width="1190.68" height="206.5">
+<path d="M691.56,103.25 C713.56,103.25 713.56,74.8 735.56,74.8" fill="none" stroke="#3b82f6" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M792.7,74.8 C814.7,74.8 814.7,48.9 836.7,48.9" fill="none" stroke="#3b82f6" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M792.7,74.8 C814.7,74.8 814.7,92.25 836.7,92.25" fill="none" stroke="#3b82f6" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M939.23,92.25 C961.23,92.25 961.23,100.7 983.23,100.7" fill="none" stroke="#3b82f6" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M609.45,103.25 C587.45,103.25 587.45,115.7 565.45,115.7" fill="none" stroke="#0d5ba5" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M493.88,115.7 C471.88,115.7 471.88,71.8 449.88,71.8" fill="none" stroke="#0d5ba5" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M493.88,115.7 C471.88,115.7 471.88,141.6 449.88,141.6" fill="none" stroke="#0d5ba5" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M294.7,141.6 C272.7,141.6 272.7,141.6 250.7,141.6" fill="none" stroke="#0d5ba5" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M207.91,141.6 C185.91,141.6 185.91,106.7 163.91,106.7" fill="none" stroke="#0d5ba5" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M207.91,141.6 C185.91,141.6 185.91,141.6 163.91,141.6" fill="none" stroke="#0d5ba5" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M207.91,141.6 C185.91,141.6 185.91,176.5 163.91,176.5" fill="none" stroke="#0d5ba5" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M691.56,103.25 C713.56,103.25 713.56,165.05 735.56,165.05" fill="none" stroke="#5f79f2" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M780.97,165.05 C802.97,165.05 802.97,147.6 824.97,147.6" fill="none" stroke="#5f79f2" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M780.97,165.05 C802.97,165.05 802.97,182.5 824.97,182.5" fill="none" stroke="#5f79f2" stroke-width="1.5" stroke-linecap="round"/>
+<circle cx="650.51" cy="103.25" r="41.05" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1"/>
+<text x="650.51" y="103.25" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="600" fill="#27272a" dy="4.55">mindmap</text>
+<line x1="735.56" y1="74.8" x2="792.7" y2="74.8" stroke="#3b82f6" stroke-width="2" stroke-linecap="round"/>
+<text x="764.13" y="61.35" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Origins</text>
+<line x1="836.7" y1="48.9" x2="927.72" y2="48.9" stroke="#3b82f6" stroke-width="2" stroke-linecap="round"/>
+<text x="882.21" y="35.45" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="400" fill="#27272a" dy="4.55">Long history</text>
+<line x1="836.7" y1="92.25" x2="939.23" y2="92.25" stroke="#3b82f6" stroke-width="2" stroke-linecap="round"/>
+<text x="887.96" y="78.8" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="400" fill="#27272a" dy="4.55">Popularisation</text>
+<line x1="983.23" y1="100.7" x2="1166.68" y2="100.7" stroke="#3b82f6" stroke-width="2" stroke-linecap="round"/>
+<text x="1074.95" y="78.8" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="400" fill="#27272a"><tspan x="1074.95" dy="-3.9">British popular psychology</tspan><tspan x="1074.95" dy="16.9">author Tony Buzan</tspan></text>
+<line x1="493.88" y1="115.7" x2="565.45" y2="115.7" stroke="#0d5ba5" stroke-width="2" stroke-linecap="round"/>
+<text x="529.67" y="102.25" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Research</text>
+<line x1="330.1" y1="71.8" x2="449.88" y2="71.8" stroke="#0d5ba5" stroke-width="2" stroke-linecap="round"/>
+<text x="389.99" y="49.9" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="400" fill="#27272a"><tspan x="389.99" dy="-3.9">On effectiveness</tspan><tspan x="389.99" dy="16.9">and features</tspan></text>
+<line x1="294.7" y1="141.6" x2="449.88" y2="141.6" stroke="#0d5ba5" stroke-width="2" stroke-linecap="round"/>
+<text x="372.29" y="128.15" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="400" fill="#27272a" dy="4.55">On Automatic creation</text>
+<line x1="207.91" y1="141.6" x2="250.7" y2="141.6" stroke="#0d5ba5" stroke-width="2" stroke-linecap="round"/>
+<text x="229.3" y="128.15" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="400" fill="#27272a" dy="4.55">Uses</text>
+<line x1="24" y1="106.7" x2="163.91" y2="106.7" stroke="#0d5ba5" stroke-width="2" stroke-linecap="round"/>
+<text x="93.96" y="93.25" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="400" fill="#27272a" dy="4.55">Creative techniques</text>
+<line x1="36.02" y1="141.6" x2="163.91" y2="141.6" stroke="#0d5ba5" stroke-width="2" stroke-linecap="round"/>
+<text x="99.96" y="128.15" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="400" fill="#27272a" dy="4.55">Strategic planning</text>
+<line x1="29.65" y1="176.5" x2="163.91" y2="176.5" stroke="#0d5ba5" stroke-width="2" stroke-linecap="round"/>
+<text x="96.78" y="163.05" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="400" fill="#27272a" dy="4.55">Argument mapping</text>
+<line x1="735.56" y1="165.05" x2="780.97" y2="165.05" stroke="#5f79f2" stroke-width="2" stroke-linecap="round"/>
+<text x="758.27" y="151.6" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Tools</text>
+<line x1="824.97" y1="147.6" x2="929.86" y2="147.6" stroke="#5f79f2" stroke-width="2" stroke-linecap="round"/>
+<text x="877.41" y="134.15" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="400" fill="#27272a" dy="4.55">Pen and paper</text>
+<line x1="824.97" y1="182.5" x2="892.39" y2="182.5" stroke="#5f79f2" stroke-width="2" stroke-linecap="round"/>
+<text x="858.68" y="169.05" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="400" fill="#27272a" dy="4.55">Mermaid</text>
+</svg>

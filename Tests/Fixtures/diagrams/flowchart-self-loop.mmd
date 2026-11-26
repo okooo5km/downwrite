@@ -1,0 +1,5 @@
+flowchart TD
+    A[Request] --> B[Retry]
+    B -->|again| B
+    B --> C[Give up]
+    C --> C

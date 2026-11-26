@@ -1,0 +1,9 @@
+sequenceDiagram
+    participant A as <script>alert(1)</script>
+    participant B as x onerror=alert(1)
+    A->>B: javascript:alert(1)
+    B-->>A: " onload="x
+    Note over A,B: <img src=x onerror=y>
+    loop </text><script>
+        A->>B: ONLOAD=1
+    end

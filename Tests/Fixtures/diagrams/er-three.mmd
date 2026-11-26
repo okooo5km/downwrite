@@ -1,0 +1,18 @@
+erDiagram
+    AUTHOR ||--o{ BOOK : writes
+    PUBLISHER ||--|{ BOOK : publishes
+    AUTHOR }|..o| PUBLISHER : "signed with"
+    AUTHOR {
+        int id PK
+        string name
+    }
+    BOOK {
+        int id PK
+        string title
+        int author_id FK
+        int publisher_id FK
+    }
+    PUBLISHER {
+        int id PK
+        string name
+    }

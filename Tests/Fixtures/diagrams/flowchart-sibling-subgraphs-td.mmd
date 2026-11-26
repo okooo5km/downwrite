@@ -1,0 +1,9 @@
+flowchart TD
+    subgraph Ingest
+        A[Collector] --> B[Queue]
+    end
+    subgraph Process
+        C[Worker] --> D[Store]
+    end
+    B --> C
+    A --> D

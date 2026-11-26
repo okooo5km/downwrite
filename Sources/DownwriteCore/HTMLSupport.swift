@@ -150,9 +150,12 @@ public enum HTMLSupport {
     // MARK: Page
 
     /// What the page may load: inline CSS and `data:`/`https:` images, nothing else — no scripts, frames, plug-ins, fonts, forms
-    /// or `<base>`. A document can add its own policies, which can only tighten this one.
-    public static let contentSecurityPolicy =
-        "default-src 'none'; img-src data: https:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'"
+    /// or `<base>`. A document can add its own policies, which can only tighten this one. The export page passes
+    /// `allowingEmbeddedFonts`, which adds `font-src data:` (the diagrams' embedded Inter) and nothing else; the editor's HTML cards do not.
+    public static func contentSecurityPolicy(allowingEmbeddedFonts: Bool = false) -> String {
+        "default-src 'none'; img-src data: https:; " + (allowingEmbeddedFonts ? "font-src data:; " : "")
+            + "style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'"
+    }
 
     /// The id of the element that wraps the HTML; its height is the card's content height.
     public static let rootID = "dw-root"
@@ -168,7 +171,7 @@ public enum HTMLSupport {
         let family = style.fontFamily.replacingOccurrences(of: "<", with: "")
         return """
         <!doctype html><html><head><meta charset="utf-8">
-        <meta http-equiv="Content-Security-Policy" content="\(contentSecurityPolicy)">
+        <meta http-equiv="Content-Security-Policy" content="\(contentSecurityPolicy())">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="color-scheme" content="\(style.dark ? "dark" : "light")">
         <style>

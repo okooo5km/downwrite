@@ -1,0 +1,9 @@
+flowchart LR
+    subgraph 前端[前端 Frontend]
+        A[浏览器] --> B[页面渲染]
+    end
+    subgraph 后端[后端服务]
+        C[接口网关] --> D[(数据库)]
+    end
+    B -->|发送请求| C
+    D -->|返回数据| B

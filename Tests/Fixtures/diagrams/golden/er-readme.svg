@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 815.85 350" width="815.85" height="350">
+<defs>
+</defs>
+<polyline points="180.2,90 315.97,90" fill="none" stroke="#939395" stroke-width="1" />
+<polyline points="475.97,90 599.95,90 599.95,154.67 622.45,154.67" fill="none" stroke="#939395" stroke-width="1" />
+<polyline points="465.97,260 599.95,260 599.95,195.33 622.45,195.33" fill="none" stroke="#939395" stroke-width="1" />
+<g>
+  <rect x="40" y="40" width="140.2" height="100" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="40" y="40" width="140.2" height="34" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="110.1" y="57" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="700" fill="#27272a" dy="4.55">CUSTOMER</text>
+  <line x1="40" y1="74" x2="180.2" y2="74" stroke="#d4d4d4" stroke-width="0.75" />
+  <rect x="46" y="78" width="22.21" height="14" rx="2" ry="2" fill="#e9e9ea" />
+  <text x="57.11" y="85" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" dy="0.35em" font-size="9" font-weight="600" fill="#7d7d7f">PK</text>
+  <text x="76.21" y="85" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#a9a9aa">int</tspan></text>
+  <text x="172.2" y="85" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="end" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#7d7d7f">id</tspan></text>
+  <text x="48" y="107" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#a9a9aa">string</tspan></text>
+  <text x="172.2" y="107" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="end" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#7d7d7f">name</tspan></text>
+  <rect x="46" y="122" width="23.08" height="14" rx="2" ry="2" fill="#e9e9ea" />
+  <text x="57.54" y="129" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" dy="0.35em" font-size="9" font-weight="600" fill="#7d7d7f">UK</text>
+  <text x="77.08" y="129" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#a9a9aa">string</tspan></text>
+  <text x="172.2" y="129" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="end" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#7d7d7f">email</tspan></text>
+</g>
+<g>
+  <rect x="315.97" y="40" width="160" height="100" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="315.97" y="40" width="160" height="34" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="395.97" y="57" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="700" fill="#27272a" dy="4.55">ORDER</text>
+  <line x1="315.97" y1="74" x2="475.97" y2="74" stroke="#d4d4d4" stroke-width="0.75" />
+  <rect x="321.97" y="78" width="22.21" height="14" rx="2" ry="2" fill="#e9e9ea" />
+  <text x="333.08" y="85" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" dy="0.35em" font-size="9" font-weight="600" fill="#7d7d7f">PK</text>
+  <text x="352.19" y="85" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#a9a9aa">int</tspan></text>
+  <text x="467.97" y="85" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="end" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#7d7d7f">id</tspan></text>
+  <text x="323.97" y="107" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#a9a9aa">date</tspan></text>
+  <text x="467.97" y="107" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="end" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#7d7d7f">created</tspan></text>
+  <rect x="321.97" y="122" width="21.67" height="14" rx="2" ry="2" fill="#e9e9ea" />
+  <text x="332.81" y="129" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" dy="0.35em" font-size="9" font-weight="600" fill="#7d7d7f">FK</text>
+  <text x="351.64" y="129" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#a9a9aa">int</tspan></text>
+  <text x="467.97" y="129" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="end" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#7d7d7f">customer_id</tspan></text>
+</g>
+<g>
+  <rect x="325.97" y="210" width="140" height="100" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="325.97" y="210" width="140" height="34" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="395.97" y="227" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="700" fill="#27272a" dy="4.55">PRODUCT</text>
+  <line x1="325.97" y1="244" x2="465.97" y2="244" stroke="#d4d4d4" stroke-width="0.75" />
+  <rect x="331.97" y="248" width="22.21" height="14" rx="2" ry="2" fill="#e9e9ea" />
+  <text x="343.08" y="255" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" dy="0.35em" font-size="9" font-weight="600" fill="#7d7d7f">PK</text>
+  <text x="362.19" y="255" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#a9a9aa">int</tspan></text>
+  <text x="457.97" y="255" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="end" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#7d7d7f">id</tspan></text>
+  <text x="333.97" y="277" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#a9a9aa">string</tspan></text>
+  <text x="457.97" y="277" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="end" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#7d7d7f">name</tspan></text>
+  <text x="333.97" y="299" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#a9a9aa">float</tspan></text>
+  <text x="457.97" y="299" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="end" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#7d7d7f">price</tspan></text>
+</g>
+<g>
+  <rect x="622.45" y="114" width="153.4" height="122" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="622.45" y="114" width="153.4" height="34" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="699.15" y="131" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="700" fill="#27272a" dy="4.55">LINE_ITEM</text>
+  <line x1="622.45" y1="148" x2="775.85" y2="148" stroke="#d4d4d4" stroke-width="0.75" />
+  <rect x="628.45" y="152" width="22.21" height="14" rx="2" ry="2" fill="#e9e9ea" />
+  <text x="639.56" y="159" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" dy="0.35em" font-size="9" font-weight="600" fill="#7d7d7f">PK</text>
+  <text x="658.66" y="159" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#a9a9aa">int</tspan></text>
+  <text x="767.85" y="159" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="end" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#7d7d7f">id</tspan></text>
+  <rect x="628.45" y="174" width="21.67" height="14" rx="2" ry="2" fill="#e9e9ea" />
+  <text x="639.29" y="181" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" dy="0.35em" font-size="9" font-weight="600" fill="#7d7d7f">FK</text>
+  <text x="658.12" y="181" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#a9a9aa">int</tspan></text>
+  <text x="767.85" y="181" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="end" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#7d7d7f">order_id</tspan></text>
+  <rect x="628.45" y="196" width="21.67" height="14" rx="2" ry="2" fill="#e9e9ea" />
+  <text x="639.29" y="203" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" dy="0.35em" font-size="9" font-weight="600" fill="#7d7d7f">FK</text>
+  <text x="658.12" y="203" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#a9a9aa">int</tspan></text>
+  <text x="767.85" y="203" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="end" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#7d7d7f">product_id</tspan></text>
+  <text x="630.45" y="225" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#a9a9aa">int</tspan></text>
+  <text x="767.85" y="225" font-family="ui-monospace, 'SF Mono', Menlo, monospace" text-anchor="end" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#7d7d7f">quantity</tspan></text>
+</g>
+<line x1="184.2" y1="84" x2="184.2" y2="96" stroke="#939395" stroke-width="1.25" />
+<line x1="188.2" y1="84" x2="188.2" y2="96" stroke="#939395" stroke-width="1.25" />
+<line x1="311.97" y1="97" x2="299.97" y2="90" stroke="#939395" stroke-width="1.25" />
+<line x1="311.97" y1="90" x2="299.97" y2="90" stroke="#939395" stroke-width="1.25" />
+<line x1="311.97" y1="83" x2="299.97" y2="90" stroke="#939395" stroke-width="1.25" />
+<circle cx="295.97" cy="90" r="4" fill="#ffffff" stroke="#939395" stroke-width="1.25" />
+<line x1="479.97" y1="84" x2="479.97" y2="96" stroke="#939395" stroke-width="1.25" />
+<line x1="483.97" y1="84" x2="483.97" y2="96" stroke="#939395" stroke-width="1.25" />
+<line x1="618.45" y1="161.67" x2="606.45" y2="154.67" stroke="#939395" stroke-width="1.25" />
+<line x1="618.45" y1="154.67" x2="606.45" y2="154.67" stroke="#939395" stroke-width="1.25" />
+<line x1="618.45" y1="147.67" x2="606.45" y2="154.67" stroke="#939395" stroke-width="1.25" />
+<line x1="469.97" y1="254" x2="469.97" y2="266" stroke="#939395" stroke-width="1.25" />
+<line x1="473.97" y1="254" x2="473.97" y2="266" stroke="#939395" stroke-width="1.25" />
+<line x1="618.45" y1="202.33" x2="606.45" y2="195.33" stroke="#939395" stroke-width="1.25" />
+<line x1="618.45" y1="195.33" x2="606.45" y2="195.33" stroke="#939395" stroke-width="1.25" />
+<line x1="618.45" y1="188.33" x2="606.45" y2="195.33" stroke="#939395" stroke-width="1.25" />
+<circle cx="602.45" cy="195.33" r="4" fill="#ffffff" stroke="#939395" stroke-width="1.25" />
+<rect x="225.2" y="79.85" width="45.77" height="20.3" rx="2" ry="2" fill="#ffffff" stroke="#e5e5e5" stroke-width="0.5" />
+<text x="248.09" y="90" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="400" fill="#a9a9aa" dy="3.85">places</text>
+<rect x="520.97" y="79.85" width="56.48" height="20.3" rx="2" ry="2" fill="#ffffff" stroke="#e5e5e5" stroke-width="0.5" />
+<text x="549.21" y="90" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="400" fill="#a9a9aa" dy="3.85">contains</text>
+<rect x="521.3" y="249.85" width="55.83" height="20.3" rx="2" ry="2" fill="#ffffff" stroke="#e5e5e5" stroke-width="0.5" />
+<text x="549.21" y="260" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="400" fill="#a9a9aa" dy="3.85">includes</text>
+</svg>

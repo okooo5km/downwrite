@@ -874,7 +874,8 @@ final class DocumentHTMLTests: XCTestCase {
             XCTAssertTrue(html.contains("&lt;/pre&gt;&lt;script&gt;alert(1)&lt;/script&gt; &amp; &lt;b&gt;"))
             XCTAssertTrue(html.contains(String(repeating: "x", count: 300)))
             // R14, R15.
-            XCTAssertEqual(p.diagrams.count, 3)
+            XCTAssertEqual(p.diagrams.count, 4)
+            XCTAssertTrue(p.diagrams[2].hasPrefix("flowchat TD") && p.diagrams[3].hasPrefix("journey"), "a syntax error and an unsupported type")
             XCTAssertEqual(p.imageSources, ["local.png", "local.svg", "big.png", "missing.png", "http://example.com/a.png", "https://example.com/logo.png"])
             // R20, R12 (links).
             XCTAssertEqual(html.contains("<details open>"), target == .print)

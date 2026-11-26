@@ -231,11 +231,20 @@ graph TD
   B -->|no| A
 ```
 
-And one with a syntax error:
+And one with a syntax error (an unknown diagram type):
 
 ```mermaid
-graph TD
-  A --> ((
+flowchat TD
+  A --> B
+```
+
+And one of a type Downwrite does not draw:
+
+```mermaid
+journey
+  title My working day
+  section Go to work
+    Make tea: 5: Me
 ```
 
 ## Images

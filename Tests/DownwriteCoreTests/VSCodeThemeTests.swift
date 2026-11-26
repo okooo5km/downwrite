@@ -179,20 +179,32 @@ final class VSCodeThemeTests: XCTestCase {
         assertCalloutColours(t.palette, "hostile")
     }
 
-    func testRandomThemesAreAlwaysLegible() throws {
+    /// The 300 random theme files, always the same ones (a fixed LCG seed). Shared with `DiagramThemeTests` (R11).
+    static func randomThemeSources() -> [String] {
         var seed: UInt64 = 0x1234_5678_9ABC_DEF0
         func next() -> UInt32 { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return UInt32(truncatingIfNeeded: seed >> 33) }
         func color() -> String { String(format: "#%06X", next() & 0xFFFFFF) }
-        for i in 0..<300 {
-            let theme = """
+        return (0..<300).map { _ in
+            """
             { "colors": { "editor.background": "\(color())", "editor.foreground": "\(color())", "descriptionForeground": "\(color())",
               "textLink.foreground": "\(color())", "focusBorder": "\(color())", "textCodeBlock.background": "\(color())",
               "editor.selectionBackground": "\(color())\(String(format: "%02X", next() & 0xFF))", "editorGroup.border": "\(color())",
               "editor.findMatchHighlightBackground": "\(color())\(String(format: "%02X", next() & 0xFF))" } }
             """
-            let t = try VSCodeTheme.convert(theme, fallbackName: "random \(i)")
-            assertLegible(t.palette, "random #\(i)")
-            assertCalloutColours(t.palette, "random #\(i)")
+        }
+    }
+
+    /// The palettes of `randomThemeSources()`, converted as an import converts them.
+    static func randomThemePalettes() throws -> [Palette] {
+        try randomThemeSources().enumerated().map { try VSCodeTheme.convert($1, fallbackName: "random \($0)").palette }
+    }
+
+    func testRandomThemesAreAlwaysLegible() throws {
+        let palettes = try Self.randomThemePalettes()
+        XCTAssertEqual(palettes.count, 300)
+        for (i, palette) in palettes.enumerated() {
+            assertLegible(palette, "random #\(i)")
+            assertCalloutColours(palette, "random #\(i)")
         }
     }
 
