@@ -36,7 +36,14 @@ enum SupSubSyntax {
 
     /// Whether `node` is a subscript, read from `source`, the text its tree was parsed from.
     static func isSubscript(_ node: Strikethrough, in source: SourceText) -> Bool {
-        guard !containsBreak(node), let r = range(of: node, in: source) else { return false }
+        isSubscript(node, positions: InlinePositions(source))
+    }
+
+    /// Whether `node` is a subscript, read from `positions.source`, the text its tree was parsed from. A block without a lone `~`
+    /// costs one scan of its text and nothing else.
+    static func isSubscript(_ node: Strikethrough, positions: InlinePositions) -> Bool {
+        let source = positions.source
+        guard positions.blockHasLoneTilde(node), !containsBreak(node), let r = positions.range(of: node) else { return false }
         var open = 0
         while open < r.length, source.units[r.location + open] == 126, open < 2 { open += 1 }
         guard open == 1, r.length >= 2 else { return false }
@@ -47,10 +54,11 @@ enum SupSubSyntax {
 
     /// Every subscript and superscript run in the inline container `container` (a paragraph, heading or table cell), in source order.
     static func runs(in container: Markup, source: SourceText) -> [SupSubRun] {
-        var out = superscripts(in: container, source: source)
+        let positions = InlinePositions(source)
+        var out = superscripts(in: container, positions: positions)
         func walk(_ node: Markup) {
             for child in node.children {
-                if let s = child as? Strikethrough, isSubscript(s, in: source), let r = range(of: s, in: source) {
+                if let s = child as? Strikethrough, isSubscript(s, positions: positions), let r = positions.range(of: s) {
                     out.append(SupSubRun(kind: .sub, range: r, open: NSRange(location: r.location, length: 1),
                                          close: NSRange(location: NSMaxRange(r) - 1, length: 1)))
                 }
@@ -72,10 +80,28 @@ enum SupSubSyntax {
     /// - the opening `^` is not directly after another `^`;
     /// - it does not overlap math (`$…$`, `$$…$$`).
     static func superscripts(in container: Markup, source: SourceText) -> [SupSubRun] {
-        guard let cr = range(of: container, in: source), cr.length > 0 else { return [] }
+        superscripts(in: container, positions: InlinePositions(source))
+    }
+
+    /// The superscript runs of `container` (see `superscripts(in:source:)`), its nodes placed through `positions`. A container whose
+    /// source has no `^` costs one scan of its text and nothing else.
+    static func superscripts(in container: Markup, positions: InlinePositions) -> [SupSubRun] {
+        let source = positions.source
+        guard let cr = positions.range(of: container), cr.length > 0 else { return [] }
+        // One pass over the text: is there a `^` at all, and could it hold math (`$`) or a bare URL (`:`, `www.`'s `.`)?
+        var hasCaret = false, hasDollar = false, hasURL = false
+        for i in cr.location..<NSMaxRange(cr) {
+            switch source.units[i] {
+            case 94: hasCaret = true
+            case 36: hasDollar = true
+            case 58, 46: hasURL = true
+            default: break
+            }
+        }
+        guard hasCaret else { return [] }
         let base = cr.location
+        let scope = positions.scope(of: container)
         var units = Array(source.units[base..<NSMaxRange(cr)])
-        guard units.contains(94) else { return [] }
         var links: [NSRange] = []           // whole links, in container coordinates
         var exempt: [NSRange] = []          // no run may touch these
         func local(_ r: NSRange) -> NSRange? {
@@ -90,15 +116,15 @@ enum SupSubSyntax {
             for child in node.children {
                 switch child {
                 case is InlineCode, is InlineHTML, is Image, is SymbolLink:
-                    if let r = range(of: child, in: source) { blank(r) }
+                    if let r = positions.range(of: child, in: scope) { blank(r) }
                 case is Link, is InlineAttributes:
-                    guard let r = range(of: child, in: source) else { walk(child); continue }
+                    guard let r = positions.range(of: child, in: scope) else { walk(child); continue }
                     if let lr = local(r) {
                         links.append(lr)
                         // An autolink (`<https://…>`) and inline attributes (`^[text](attrs)`) hold no run at all.
                         if child is InlineAttributes || (r.length > 0 && source.units[r.location] == 60) { exempt.append(lr) }
                     }
-                    let (head, text, tail) = InlinePositions.linkParts(of: child, range: r, in: source)
+                    let (head, text, tail) = positions.linkParts(of: child, range: r)
                     blank(head)
                     blank(tail)
                     if text.length == 0 { blank(r) }
@@ -110,13 +136,18 @@ enum SupSubSyntax {
         }
         walk(container)
 
+        // Math and bare URLs, looked for only where the text could hold them.
         let text = String(decoding: units, as: UTF16.self)
         let whole = NSRange(location: 0, length: units.count)
-        exempt += InlineExtensions.mathBlock.matches(in: text, range: whole).map(\.range)
-        exempt += InlineExtensions.mathInline.matches(in: text, range: whole).map(\.range)
+        if hasDollar {
+            exempt += InlineExtensions.mathBlock.matches(in: text, range: whole).map(\.range)
+            exempt += InlineExtensions.mathInline.matches(in: text, range: whole).map(\.range)
+        }
         // A bare URL (outside every link) is a link whole: no run starts or ends in one.
-        exempt += InlineExtensions.bareURL.matches(in: text, range: whole).map(\.range).filter { u in
-            !links.contains { NSIntersectionRange($0, u).length > 0 }
+        if hasURL {
+            exempt += InlineExtensions.bareURL.matches(in: text, range: whole).map(\.range).filter { u in
+                !links.contains { NSIntersectionRange($0, u).length > 0 }
+            }
         }
 
         /// A `^` that is not a delimiter: after `[` (a footnote) or escaped by an odd number of backslashes.
@@ -129,7 +160,7 @@ enum SupSubSyntax {
         }
 
         // Which source carets are carets of the tree's text, and which caret of that text each is (see `SupSubRun.openCaret`).
-        let caretAt = textCarets(of: container, source: source, from: base, to: NSMaxRange(cr))
+        let caretAt = textCarets(of: container, positions: positions, scope: scope, from: base, to: NSMaxRange(cr))
 
         var out: [SupSubRun] = []
         var i = 0
@@ -157,8 +188,12 @@ enum SupSubSyntax {
     /// is: every `^` of the text nodes counts, in document order (an image's alt text is not text the export writes, so it is left out).
     /// Each text node is read off the source in order, from its range (or, without one, from where the previous node ended): a
     /// character the source does not have at that point (smart punctuation, a decoded entity, text cmark made up) is passed over, and a
-    /// stretch of source the text does not have (an escape's backslash, text cmark dropped) is skipped.
-    private static func textCarets(of container: Markup, source: SourceText, from start: Int, to end: Int) -> [Int: Int] {
+    /// stretch of source the text does not have (an escape's backslash, text cmark dropped) is skipped. An entity (`&lt;`) stands for
+    /// the character it decodes to, and a character that is not `^` is never looked for past the source's next `^`, so a character
+    /// the source does not have where the text has it cannot carry the search over a delimiter.
+    private static func textCarets(of container: Markup, positions: InlinePositions, scope: InlinePositions.Scope,
+                                   from start: Int, to end: Int) -> [Int: Int] {
+        let source = positions.source
         let u = source.units
         var out: [Int: Int] = [:]
         var ordinal = 0
@@ -167,23 +202,34 @@ enum SupSubSyntax {
             for child in node.children {
                 if child is Image { continue }
                 guard let t = child as? Text else {
-                    if let r = range(of: child, in: source), child is InlineCode || child is InlineHTML || child is SymbolLink {
+                    if child is InlineCode || child is InlineHTML || child is SymbolLink, let r = positions.range(of: child, in: scope) {
                         cursor = max(cursor, min(NSMaxRange(r), end))
                     }
                     walk(child)
                     continue
                 }
-                let window: NSRange = range(of: t, in: source).map {
+                let string = t.string
+                let range = positions.range(of: t, in: scope)
+                // A text without a caret only moves the cursor on.
+                guard string.utf16.contains(94) else {
+                    if let range { cursor = max(cursor, min(NSMaxRange(range), end)) }
+                    continue
+                }
+                let window: NSRange = range.map {
                     NSIntersectionRange($0, NSRange(location: start, length: end - start))
                 } ?? NSRange(location: cursor, length: max(0, end - cursor))
                 var p = window.location
                 let stop = NSMaxRange(window)
-                for c in t.string.utf16 {
+                for c in string.utf16 {
                     var q = p
                     var found = -1
                     while q < stop {
                         if u[q] == c { found = q; q += 1; break }
-                        if c == 94, u[q] == 38, let n = caretEntityLength(Array(u[q..<stop]), at: 0) { q += n; found = -2; break }
+                        if u[q] == 38 {
+                            if c == 94, let n = caretEntityLength(u, at: q, end: stop) { q += n; found = -2; break }
+                            if c != 94, let n = entityLength(u, at: q, end: stop) { q += n; found = -2; break }
+                        }
+                        if c != 94, u[q] == 94 { break }
                         q += 1
                     }
                     if c == 94 {
@@ -199,18 +245,15 @@ enum SupSubSyntax {
         return out
     }
 
-    /// A node's range as UTF-16 offsets in `source`, with cmark's columns on continuation lines corrected (`InlinePositions`).
-    static func range(of node: Markup, in source: SourceText) -> NSRange? { InlinePositions.range(of: node, in: source) }
-
     /// Whether an inline node holds a line break, which is whitespace: decided from the tree, because cmark's ranges for an inline node
     /// that runs over a line break are not usable.
     private static func containsBreak(_ node: Markup) -> Bool {
         node.children.contains { $0 is SoftBreak || $0 is LineBreak || containsBreak($0) }
     }
 
-    /// The length of an entity at `p` that means `^` (`&#94;`, `&#x5E;`, `&Hat;`), or nil.
-    static func caretEntityLength(_ u: [UInt16], at p: Int) -> Int? {
-        let end = u.count
+    /// The length of an entity at `p` that means `^` (`&#94;`, `&#x5E;`, `&Hat;`), looking no further than `end`, or nil.
+    static func caretEntityLength(_ u: [UInt16], at p: Int, end: Int? = nil) -> Int? {
+        let end = min(end ?? u.count, u.count)
         var q = p + 1
         guard q < end else { return nil }
         if u[q] == 35 {                                         // #
@@ -234,6 +277,33 @@ enum SupSubSyntax {
             q += name.count
         }
         guard q < end, u[q] == 59 else { return nil }           // ;
+        return q + 1 - p
+    }
+
+    /// The length of something shaped like an entity at `p` (`&name;`, `&#123;`, `&#x7B;`), looking no further than `end`, or nil.
+    /// Whether the name is one cmark knows does not matter: the caller only meets one where the text has a character the source does
+    /// not, which an entity cmark did not decode cannot be.
+    static func entityLength(_ u: [UInt16], at p: Int, end: Int) -> Int? {
+        var q = p + 1
+        guard q < end else { return nil }
+        var digits = 0
+        if u[q] == 35 {                                         // #
+            q += 1
+            let hex = q < end && (u[q] == 120 || u[q] == 88)
+            if hex { q += 1 }
+            while q < end, digits < 7 {
+                let c = u[q]
+                guard (48...57).contains(c) || (hex && ((97...102).contains(c) || (65...70).contains(c))) else { break }
+                q += 1; digits += 1
+            }
+        } else {
+            while q < end, digits < 32 {
+                let c = u[q]
+                guard (48...57).contains(c) || (65...90).contains(c) || (97...122).contains(c) else { break }
+                q += 1; digits += 1
+            }
+        }
+        guard digits > 0, q < end, u[q] == 59 else { return nil }
         return q + 1 - p
     }
 

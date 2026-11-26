@@ -54,7 +54,7 @@ Export
 
 Does not change
 
-- **R22** — The file on disk, undo, find, copy, word count, the source view's text, `~~strikethrough~~`, every single-tilde run with whitespace inside, every heading without an attribute block (title, slug, id, sidebar entry), the contents sidebar's behaviour, footnotes, math, and the existing `<sub>`/`<sup>` pairs.
+- **R22** — The file on disk, undo, find, copy, word count, the source view's text, `~~strikethrough~~`, every single-tilde run with whitespace inside, every heading without an attribute block (title, slug, id, sidebar entry), the contents sidebar's behaviour, footnotes, math, the existing `<sub>`/`<sup>` pairs, and where the editor draws emphasis, links, code and raw HTML on every line of a paragraph (cmark's own positions, as before; only the sub/superscript runs are placed by the recogniser's corrected positions).
 
 ## Behaviour details
 

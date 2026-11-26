@@ -356,3 +356,69 @@ x^ab^[^1][a^2^](u)
 | a | b |
 | --- | --- |
 | x^2^ ~y~ | z |
+
+## sup-task-continuation sup:"1" sup:"2"
+
+- [ ] task^1^
+  cont^2^
+
+## sub-task-continuation sub:"2" sup:"3"
+
+- [x] water
+  H~2~O and x^3^
+
+## sup-task-second-paragraph sup:"2"
+
+- [ ] a
+
+  para
+  line x^2^
+
+## sup-tab-continuation sup:"1" sup:"2"
+
+- a
+
+	b^1^
+	c^2^
+
+## sup-tab-ordered-continuation sup:"2"
+
+1. a
+
+	b
+	c `d^e^` x^2^
+
+## sup-after-code-backslash sup:"2" sup:"3"
+
+`a\
+b` x^2^
+y^3^
+
+## sup-after-html-backslash sup:"2" sup:"3"
+
+<a href="x\
+y">t</a> x^2^
+y^3^
+
+## sup-after-entity sup:"2"
+
+a &lt; b^2^ and c < d
+
+## sup-after-entity-and-literal sup:"10"
+
+&copy; 2^10^ © x
+
+## sup-after-numeric-entity sup:"2"
+
+a &#60; b^2^ and c < d
+
+## sup-table-escaped-pipe sup:"1" sup:"2"
+
+| a^1^ | b\|c^2^ |
+| --- | --- |
+
+## sup-table-escaped-pipes-body sup:"3" sub:"4"
+
+| a | b |
+| --- | --- |
+| p\|\|q x^3^ | y~4~ |

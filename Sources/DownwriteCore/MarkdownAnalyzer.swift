@@ -115,12 +115,16 @@ private struct Builder {
     /// table, and which lines they are. Nil when nothing was inserted, so `src` is what cmark's positions refer to.
     private var tails: TableTails.Parsed?
     private var parsedSrc: SourceText
+    /// Where the sub/superscript recogniser's inline nodes really are in `parsedSrc` (`InlinePositions`; ordinary inline styling
+    /// uses cmark's own positions through `range(of:)`).
+    private var positions: InlinePositions
 
     init(_ text: String, subMode: Bool = false) {
         self.subMode = subMode
         original = text
         src = SourceText(text)
         parsedSrc = src
+        positions = InlinePositions(src)
         lines = (0..<src.lineCount).map { i in
             LineStyle(range: NSRange(location: src.lineStarts[i], length: src.lineEnds[i] - src.lineStarts[i]),
                       contentEnd: src.lineContentEnds[i])
@@ -173,6 +177,7 @@ private struct Builder {
         tails = parsed.inserted.isEmpty ? nil : parsed
         // cmark's columns count UTF-8 bytes of what it parsed: a mask (three bytes for one `[`) or a blanked line changes them.
         parsedSrc = parsed.inserted.isEmpty && !hasMasks && definitions.isEmpty ? src : SourceText(parsed.text)
+        positions = InlinePositions(parsedSrc)
         return parsed
     }
 
@@ -442,9 +447,9 @@ private struct Builder {
     // MARK: Helpers
 
     private func range(of node: Markup) -> NSRange? {
-        // Inline positions are put right where cmark's are not (`InlinePositions`: later lines of a paragraph, hard breaks).
-        guard let r = InlinePositions.range(of: node, in: parsedSrc) else { return nil }
-        let s = original(r.location), e = original(NSMaxRange(r))
+        guard let r = node.range else { return nil }
+        let s = original(parsedSrc.offset(line: r.lowerBound.line, column: r.lowerBound.column))
+        let e = original(parsedSrc.offset(line: r.upperBound.line, column: r.upperBound.column))
         return NSRange(location: s, length: max(0, e - s))
     }
 
@@ -922,7 +927,7 @@ private struct Builder {
         guard let cr = range(of: container), cr.length > 0 else { return }
         extensions(in: cr, protected: protected)
         // Superscripts come from the one recogniser the export uses too, run on the tree and the text cmark parsed.
-        for run in SupSubSyntax.superscripts(in: container, source: parsedSrc) {
+        for run in SupSubSyntax.superscripts(in: container, positions: positions) {
             let r = original(run.range), open = original(run.open), close = original(run.close)
             addSpan(r, .sup)
             addMarker(open, reveal: r)
@@ -957,14 +962,20 @@ private struct Builder {
                 let eff = effective(reported, in: parent)
                 var open = child is Strong ? 2 : 1
                 var flags: StyleFlags = child is Strong ? .bold : .italic
+                // A subscript is drawn where the recogniser found it (`InlinePositions`), every other run where cmark says.
+                var drawn = eff
                 if child is Strikethrough {
                     flags = .strike
                     open = 0
                     while eff.location + open < NSMaxRange(eff), src.units[eff.location + open] == 126, open < 2 { open += 1 }
                     open = max(1, open)
-                    if let s = child as? Strikethrough, SupSubSyntax.isSubscript(s, in: parsedSrc) { flags = .sub }
+                    if let s = child as? Strikethrough, SupSubSyntax.isSubscript(s, positions: positions) {
+                        flags = .sub
+                        open = 1
+                        if let r = positions.range(of: s) { drawn = original(r) }
+                    }
                 }
-                delimited(eff, openLen: open, flags: flags, reveal: eff)
+                delimited(drawn, openLen: open, flags: flags, reveal: drawn)
                 inline(child, &protected, parent: Parent(reported: reported, effective: eff, open: open))
             case is InlineCode:
                 if let r = reported {
@@ -1059,13 +1070,20 @@ private struct Builder {
         addMarker(NSRange(location: NSMaxRange(r) - openLen, length: openLen), reveal: reveal)
     }
 
-    /// Opening `[`/`![` and closing `](dest)` of a link or image (`InlinePositions.linkParts`, the rule the superscripts use too).
+    /// Opening `[`/`![` and closing `](dest)` of a link or image, derived from its children.
     private func linkDelimiters(_ node: Markup, _ r: NSRange) -> (NSRange, NSRange) {
-        guard let pr = InlinePositions.range(of: node, in: parsedSrc) else {
-            return (NSRange(location: r.location, length: 0), NSRange(location: NSMaxRange(r), length: 0))
+        var firstStart = r.location, lastEnd = NSMaxRange(r)
+        let kids = Array(node.children)
+        if let f = kids.first, let fr = range(of: f), let l = kids.last, let lr = range(of: l) {
+            firstStart = fr.location; lastEnd = NSMaxRange(lr)
+        } else {
+            // Empty text: `[]( … )` — opening bracket is 1 (or 2 for images) chars.
+            firstStart = r.location + (node is Image ? 2 : 1); lastEnd = firstStart
         }
-        let parts = InlinePositions.linkParts(of: node, range: pr, in: parsedSrc)
-        return (original(parts.head), original(parts.tail))
+        firstStart = max(r.location, min(firstStart, NSMaxRange(r)))
+        lastEnd = max(firstStart, min(lastEnd, NSMaxRange(r)))
+        return (NSRange(location: r.location, length: firstStart - r.location),
+                NSRange(location: lastEnd, length: NSMaxRange(r) - lastEnd))
     }
 
     private mutating func link(_ l: Link, _ r: NSRange, _ protected: inout [NSRange]) {

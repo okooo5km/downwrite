@@ -34,6 +34,8 @@ final class DocumentRenderer {
     private let headingAttributes: [ExportHeadingAttributes]
     /// The exact text the tree was parsed from, which `CalloutSyntax` reads where cmark's tree cannot say (the marker's characters).
     private let source: SourceText
+    /// Where the sub/superscript recogniser's inline nodes are in `source`, measured once per block (`InlinePositions`).
+    private let positions: InlinePositions
     private var nextHeading = 0
     /// Whether a top-level quote may be a callout: not in a footnote's body, where the editor does not show one either.
     private let allowsCallouts: Bool
@@ -68,6 +70,7 @@ final class DocumentRenderer {
         self.tocHTML = TOCHTML.list(rows: tocRows, anchors: headingIDs)
         self.headingAttributes = headingAttributes
         self.source = source
+        self.positions = InlinePositions(source)
         self.allowsCallouts = allowsCallouts
         self.firstDiagram = firstDiagram
         self.ledger = ledger
@@ -468,7 +471,7 @@ final class DocumentRenderer {
                 marks.delimiters += [a..<(a + 2), (b - 2)..<b]
                 marks.marked.append((a + 2)..<(b - 2))
             }
-            for run in SupSubSyntax.superscripts(in: runsOf ?? container, source: source)  {
+            for run in SupSubSyntax.superscripts(in: runsOf ?? container, positions: positions) {
                 marks.supCarets[run.openCaret] = true
                 marks.supCarets[run.closeCaret] = false
             }
@@ -527,7 +530,7 @@ final class DocumentRenderer {
     private func subscripts(in node: Markup) -> [Strikethrough] {
         node.children.flatMap { child -> [Strikethrough] in
             let inner = subscripts(in: child)
-            if let s = child as? Strikethrough, SupSubSyntax.isSubscript(s, in: source) { return [s] + inner }
+            if let s = child as? Strikethrough, SupSubSyntax.isSubscript(s, positions: positions) { return [s] + inner }
             return inner
         }
     }
