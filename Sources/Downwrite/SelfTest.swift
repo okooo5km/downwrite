@@ -99,6 +99,10 @@ enum SelfTest {
             await calloutWalkthrough(outDir: outDir, fixture: fixture, reusing: tv)
             return finish(outDir)
         }
+        if mathOnly, let fixture = mathFixture {               // (development: just the math walkthrough)
+            await mathWalkthrough(outDir: outDir, fixture: fixture, reusing: tv)
+            return finish(outDir)
+        }
         check(NSApp.mainMenu?.items.contains { $0.title == "Format" } == true, "Format menu is installed")
         let viewMenu = NSApp.mainMenu?.items.first { $0.title == "View" }?.submenu
         check(viewMenu?.items.contains { $0.title.hasSuffix("Table of Contents") } == true, "View menu has the Table of Contents toggle")
@@ -784,6 +788,11 @@ enum SelfTest {
         // 8c. Callouts, end to end: the shared corpus classified and drawn, the caret on a marker line, the announcement, a fold, the source
         // view, screenshots (SelfTestCallout.swift). It reloads this run's first window with the corpus, so it also runs before the folding walkthrough.
         if let fixture = calloutFixture { await calloutWalkthrough(outDir: outDir, fixture: fixture, reusing: tv) }
+
+        // 8c2. LaTeX math, end to end: the font inside the bundle, a formula's ink in the window, reveal and hide, the error underline and
+        // tooltip, the cards, a fold, the source view, Export as HTML, screenshots (SelfTestMath.swift). It reloads this run's first window
+        // with the corpus, so it also runs before the folding walkthrough.
+        if let fixture = mathFixture { await mathWalkthrough(outDir: outDir, fixture: fixture, reusing: tv) }
 
         // 8d. Pasting and dropping images, end to end: Edit ▸ Paste, undo, a drop onto a folded heading, the untitled sheet, screenshots
         // (SelfTestImagePaste.swift). It reloads this run's first window with a document of its own, so it also runs before the folding walkthrough.

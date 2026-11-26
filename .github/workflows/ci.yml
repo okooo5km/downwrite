@@ -75,7 +75,7 @@ jobs:
         continue-on-error: true
         run: |
           set +e
-          dist/Downwrite.app/Contents/MacOS/Downwrite -ApplePersistenceIgnoreState YES --selftest-out="$PWD/artifacts/e2e" --selftest-input="$PWD/Sources/Downwrite/Resources/Welcome.md" --selftest-extra="$PWD/README.md" --selftest-fold="$PWD/Tests/Fixtures/fold-demo.md" --selftest-export="$PWD/Tests/Fixtures/export-demo.md" --selftest-callouts="$PWD/Tests/Fixtures/callouts.md" > artifacts/e2e/stdout.txt 2>&1 &
+          dist/Downwrite.app/Contents/MacOS/Downwrite -ApplePersistenceIgnoreState YES --selftest-out="$PWD/artifacts/e2e" --selftest-input="$PWD/Sources/Downwrite/Resources/Welcome.md" --selftest-extra="$PWD/README.md" --selftest-fold="$PWD/Tests/Fixtures/fold-demo.md" --selftest-export="$PWD/Tests/Fixtures/export-demo.md" --selftest-callouts="$PWD/Tests/Fixtures/callouts.md" --selftest-math="$PWD/Tests/Fixtures/math.md" > artifacts/e2e/stdout.txt 2>&1 &
           APP=$!
           for i in $(seq 1 240); do kill -0 $APP 2>/dev/null || break; sleep 1; done
           kill $APP 2>/dev/null
