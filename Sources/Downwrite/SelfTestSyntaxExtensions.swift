@@ -69,7 +69,10 @@ extension SelfTest {
             check(!app.isEmpty && app == core, "extensions: the window finds the shortcodes Core finds", detail: "\(app.count) vs \(core.count)")
             if let first = app.first {
                 let at = first.range.location
-                check(attribute(.dwEmoji, at: at) is EmojiMark && isHidden(at: at), "extensions: away from the caret a shortcode is hidden and its emoji drawn")
+                // The first character keeps the line's real font (`keepLineMetrics`, so the emoji has its room) but is clear; the rest are hidden.
+                let clear = (attribute(.foregroundColor, at: at) as? NSColor)?.alphaComponent == 0
+                check(attribute(.dwEmoji, at: at) is EmojiMark && clear && (at + 1..<NSMaxRange(first.range)).allSatisfy(isHidden),
+                      "extensions: away from the caret a shortcode is hidden and its emoji drawn")
                 tv.setSelectedRange(NSRange(location: at + 2, length: 0))
                 await settle()
                 check(attribute(.dwEmoji, at: at) == nil && !isHidden(at: at), "extensions: with the caret on it the shortcode shows as text")
