@@ -6,7 +6,7 @@ extension RGBA {
     var color: Color { Color(.sRGB, red: r, green: g, blue: b, opacity: a) }
 }
 
-/// A small sample of a theme's page — heading, body text, link, inline code, a task and a quote — drawn in its own colours,
+/// A small sample of a theme's page — heading, body text, link, inline code, a task, a quote and a line of code — drawn in its own colours,
 /// shown under the theme pickers in Settings.
 struct ThemePreview: View {
     let palette: Palette
@@ -31,15 +31,29 @@ struct ThemePreview: View {
                 Text("Done").strikethrough().foregroundStyle(palette.secondaryText.color)
                 RoundedRectangle(cornerRadius: 3.5).stroke(palette.marker.color, lineWidth: 1.2).frame(width: 11, height: 11)
                 Text("To do").foregroundStyle(palette.text.color)
+                Spacer(minLength: 0)
+                Text("marked").padding(.horizontal, 3)
+                    .background(RoundedRectangle(cornerRadius: 3).fill(palette.highlightBackground.color))
+                    .foregroundStyle(palette.text.color).font(.system(size: 11))
             }
             .font(.system(size: 11.5))
             HStack(spacing: 6) {
                 RoundedRectangle(cornerRadius: 1.5).fill(palette.quoteBar.color).frame(width: 3, height: 14)
                 Text("A quote").foregroundStyle(palette.secondaryText.color).font(.system(size: 11.5))
                 Spacer(minLength: 0)
-                Text("marked").padding(.horizontal, 3)
-                    .background(RoundedRectangle(cornerRadius: 3).fill(palette.highlightBackground.color))
-                    .foregroundStyle(palette.text.color).font(.system(size: 11))
+                // Highlighted code on the code card, in the theme's token colours.
+                (Text("let ").foregroundColor(palette.tokens[.keyword].color)
+                    + Text("x = ").foregroundColor(palette.codeText.color)
+                    + Text("f").foregroundColor(palette.tokens[.function].color)
+                    + Text("(").foregroundColor(palette.codeText.color)
+                    + Text("\"a\"").foregroundColor(palette.tokens[.string].color)
+                    + Text(") ").foregroundColor(palette.codeText.color)
+                    + Text("// b").foregroundColor(palette.tokens[.comment].color))
+                    .font(.system(size: 9.5, design: .monospaced))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, 4).padding(.vertical, 1)
+                    .background(RoundedRectangle(cornerRadius: 4).fill(palette.codeBackground.color))
             }
         }
         .padding(11)
