@@ -207,4 +207,22 @@ final class SourceViewTests: XCTestCase {
         h.coordinator.setSourceMode(false)
         XCTAssertNotNil(h.attrs(at: at)[.dwEmoji], "back in the formatted view the emoji returns")
     }
+
+    func testTheSourceViewShowsACSVFenceAsTextWithNoCard() async {
+        let h = EditorHarness(text: "intro\n\n```csv\na,b\n1,2\n```\n\nafter\n")
+        closeWhenDone(h)
+        h.select(h.index(of: "after"))
+        let ok = await waitUntil { (h.coordinator.overlay.reservedHeights[2] ?? 0) > 14 }
+        XCTAssertTrue(ok, "precondition: the formatted editor shows the card")
+        XCTAssertTrue(h.isHidden(at: h.index(of: "a,b")), "precondition: its source is collapsed")
+        h.coordinator.setSourceMode(true)
+        XCTAssertFalse(h.textView.subviews.contains { $0 is DiagramView }, "no card in the source view")
+        XCTAssertTrue(h.coordinator.overlay.reservedHeights.isEmpty, "and no room reserved for one")
+        for needle in ["```csv", "a,b", "1,2"] { XCTAssertFalse(h.isHidden(at: h.index(of: needle)), "\(needle) shows as text") }
+        XCTAssertEqual(h.paragraph(at: h.index(of: "1,2")).paragraphSpacing, h.paragraph(at: h.index(of: "intro")).paragraphSpacing)
+        h.coordinator.setSourceMode(false)
+        let back = await waitUntil { (h.coordinator.overlay.reservedHeights[2] ?? 0) > 14 }
+        XCTAssertTrue(back, "the card returns in the formatted view")
+        XCTAssertTrue(h.isHidden(at: h.index(of: "a,b")))
+    }
 }

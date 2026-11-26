@@ -151,15 +151,23 @@ public enum DataTableHTML {
         return html
     }
 
-    /// The editor's card (V4): the table, under a style that makes it as wide as the column and wraps its cells anywhere, with the
-    /// horizontal padding shrinking with the number of columns, so a table of 64 columns still fits the column instead of overflowing it.
+    /// More columns than this and the card lays the table out in equal columns (V4, see ``card(_:)``).
+    public static let equalColumnsAbove = 8
+
+    /// The editor's card (V4): the table, as wide as the column, under a style that makes it fit the column. Up to
+    /// ``equalColumnsAbove`` columns the browser sizes them and cells wrap anywhere. A wider table gets equal columns, breaks its text at
+    /// any character and shrinks its font and padding with the number of columns (`100vw / n`), so that one glyph always fits a column:
+    /// 64 columns of long words cannot fit a column of text at the body size by wrapping alone.
     public static func card(_ t: DataTable) -> String {
         let n = max(t.columnCount, 1)
-        let style = "<style>.dw-table table{width:100%;max-width:100%}"
-            + ".dw-table th,.dw-table td{overflow-wrap:anywhere;word-break:break-word;vertical-align:top;text-align:left;"
-            + "padding:.3em min(.7em,calc(25vw / \(n)))}"
-            + ".dw-table th{font-weight:600}.dw-table table{margin:0}</style>"
-        return style + table(t)
+        var style = "<style>.dw-table table{width:100%;max-width:100%;margin:0}"
+            + ".dw-table th,.dw-table td{overflow-wrap:anywhere;word-break:break-word;vertical-align:top;text-align:left}"
+            + ".dw-table th{font-weight:600}"
+        if n > equalColumnsAbove {
+            style += ".dw-table{font-size:min(1em,calc(70vw / \(n)))}.dw-table table{table-layout:fixed}"
+                + ".dw-table th,.dw-table td{word-break:break-all;padding:.2em min(.7em,calc(10vw / \(n)))}"
+        }
+        return style + "</style>" + table(t)
     }
 
     private static func lines(of cell: String) -> [String] {

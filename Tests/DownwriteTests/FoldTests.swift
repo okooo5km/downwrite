@@ -1214,4 +1214,29 @@ final class FoldTests: XCTestCase {
         XCTAssertNotNil(h.attrs(at: at)[.dwEmoji], "unfolded, it is back")
         XCTAssertNotNil(layout.emojiRect(forCharacterAt: at))
     }
+
+    /// X4: a CSV card in a folded section is hidden and reserves nothing, and comes back in place when the section opens.
+    func testACSVCardInsideAFoldIsHiddenReservesNothingAndComesBack() async throws {
+        let text = "# Data\n\n```csv\na,b\n1,2\n```\n\n# After\n\nend\n"
+        let h = EditorHarness(text: text)
+        closeWhenDone(h)
+        h.pinColumnWidth()
+        h.select(h.index(of: "end"))
+        let c = h.coordinator
+        let ok = await waitUntil { (c.overlay.reservedHeights[2] ?? 0) > 14 }
+        XCTAssertTrue(ok, "precondition: the CSV card rendered")
+        XCTAssertEqual(c.overlay.diagramViews.count, 1)
+        c.setFoldState(folded(h, 1))
+        XCTAssertTrue(c.overlay.diagramViews[0].isHidden, "the card of a folded table is hidden")
+        XCTAssertNil(c.overlay.reservedHeights[2], "and reserves no room")
+        XCTAssertEqual(h.paragraph(at: h.index(of: "```\n\n# After")).paragraphSpacing, 0)
+        let hidden = await layoutProblems(h)
+        XCTAssertEqual(hidden, [])
+        c.setFoldState(FoldState())
+        XCTAssertFalse(c.overlay.diagramViews[0].isHidden)
+        XCTAssertNotNil(c.overlay.reservedHeights[2])
+        let after = await layoutProblems(h)
+        XCTAssertEqual(after, [], "back in place: \(after)")
+        XCTAssertEqual(h.textView.string, text)
+    }
 }

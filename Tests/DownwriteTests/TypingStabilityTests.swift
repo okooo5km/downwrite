@@ -40,6 +40,7 @@ final class TypingStabilityTests: XCTestCase {
             let x = \(i)
             ```
 
+            \(i % 30 == 0 ? "```csv\nname,value\nrow \(i),\"a, b\"\n```\n" : "")
             """
         }
         return (0..<60).map(section).joined(separator: "\n") + "\nThe last paragraph of the document"
@@ -102,6 +103,7 @@ final class TypingStabilityTests: XCTestCase {
     func testAMixedMarkdownDocumentDoesNotMoveEither() {
         let h = harness(mixedDocument)
         XCTAssertFalse(h.coordinator.analysis.callouts.isEmpty, "precondition: the document has callouts")
+        XCTAssertEqual(h.coordinator.analysis.dataTables.count, 2, "precondition: the document has CSV fences")
         assertStill(h, keys: keys, viaKeyEvent: false, "mixed Markdown, at the end")
     }
 
@@ -160,6 +162,11 @@ final class TypingStabilityTests: XCTestCase {
 
     ```swift
     let x = 1
+    ```
+
+    ```csv
+    a,b
+    1,2
     ```
 
     ## Folded section
