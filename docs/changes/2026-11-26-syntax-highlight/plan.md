@@ -145,7 +145,7 @@ Docs: `CLAUDE.md` (an architecture paragraph: one `Highlighter`, placement rule,
 
 Core steps run green under `scripts/linux-test.sh`; app steps need a Mac. After step 1, steps 2–5 (lexers), 6 (colours), 7 (placement) and 8 (export) can go to separate implementers; 9 needs 6 and 7.
 
-- [ ] 1. **Core.** `Tokens.swift`, `Scanner.swift`, `Highlighter.swift` with every language returning `[]`; `CodeLanguageTests`; the fixture reader and format (D5) with an empty `swift.txt`; `HighlightInvariantTests` with the fuzz driver, the hostile inputs and the scaling test wired to every language (they pass on empty output). Commit.
+- [x] 1. **Core.** `Tokens.swift`, `Scanner.swift`, `Highlighter.swift` with every language returning `[]`; `CodeLanguageTests`; the fixture reader and format (D5) with an empty `swift.txt`; `HighlightInvariantTests` with the fuzz driver, the hostile inputs and the scaling test wired to every language (they pass on empty output). Commit.
 - [ ] 2. **Core.** `CLike.swift` and the specs for C, C++, Objective-C, Java, Kotlin, Go, Rust, Swift, with their fixtures. Run mutation M1 (below) and record it. Commit.
 - [ ] 3. **Core.** JavaScript, TypeScript and PHP specs (regex context, template literals, PHP mode), fixtures. Run M2. Commit.
 - [ ] 4. **Core.** Python, Ruby, Shell lexers and fixtures (heredocs). Run M3. Commit.
@@ -261,6 +261,8 @@ Answered at the plan's approval on 2026-11-26:
 4. A fence sharing its line with `>` or a list marker: as written, no change.
 
 ## Deviations
+
+- Step 1: besides `Highlighter.tokens(_:language:)` there is `Highlighter.tokens(_:infoWord:)`, which resolves the word and carries the one dialect D3 needs (`scss`/`less` get `//` comments), so `CodeLanguage` keeps exactly the 23 cases of R1 and no separate flag type is needed. `CodeLanguage.firstWord(of:)` is the analyzer's cut (space, tab, `{`) plus the ASCII lower-casing; `init?(infoWord:)` folds ASCII only, so the Kelvin sign, a dotted capital I or a Cyrillic look-alike never match. The scaling test counts the smaller input's time as at least 2 ms, because a ratio of two times near the clock's resolution is noise (the languages that still return `[]` take microseconds); a quadratic lexer is far over 8× with or without the floor (see M1, M2).
 
 ## Build record
 

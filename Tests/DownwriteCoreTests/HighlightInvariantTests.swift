@@ -1,0 +1,199 @@
+import Foundation
+import XCTest
+@testable import DownwriteCore
+
+/// The R3 invariants under fuzzing, hostile inputs, the cap (R2) and linear time (R5), for every language.
+final class HighlightInvariantTests: XCTestCase {
+    /// Used when a language's fixture has no code yet, so the fuzz always has something C-like, script-like and markup-like to mutate.
+    private static let fallbackSeed = """
+    // comment /* block */ "string \\" end" 'c' `tick` 0x1F 1_000.5e-3
+    # heading or comment, $VAR ${x} @attr <tag a="v">text</tag> <?php echo 1; ?>
+    def f(x): return r'''raw''' + f"{x}"  -- sql   key: value  [table]  +added  -removed  @@ -1 +1 @@
+    """
+
+    /// Patterns that stress a lexer: runs of openers that never close, escapes, nesting, one 100,000-unit line.
+    static let hostilePatterns: [String] = [
+        "\"\\",             // a string full of escapes, unterminated
+        "\"\\a",            // one string with many escapes (M1)
+        "/*",               // nested comment openers
+        "/*/",              // alternating comment open and close
+        "#\"",              // Swift raw string openers
+        "#\"#",
+        "r#\"",             // Rust raw string openers
+        "\"\"\"",           // triple quotes
+        "'",                // single quotes
+        "`${",              // template literals inside interpolations
+        "<<<",              // heredoc openers
+        "<<",
+        "R\"(",             // C++ raw string with no end
+        "$'",               // ANSI-C quoting
+        "a/",               // a long line of divisions (M2)
+        "(/",               // regex openers
+        "/[",               // unterminated regex classes
+        "<?php ?>",         // PHP mode switches
+        "<!--",             // markup comments
+        "@",                // attribute markers
+        "#",                // preprocessor or comment markers
+        "#\n",
+        "0x",               // number prefixes
+        "1e",
+        "a",                // one 100,000-unit identifier
+        " ",                // one 100,000-unit line of blanks
+        "\n",               // only line breaks
+        "😀",               // astral characters
+        "\\(",              // escapes outside strings
+        "--",
+        "=begin\n",
+        "---\n",
+        "- ",
+        "+",
+        "{",
+        "[",
+    ]
+
+    /// `pattern` repeated to about `length` UTF-16 units (whole repetitions only, so nothing is cut mid-character).
+    static func hostile(_ pattern: String, length: Int) -> String {
+        String(repeating: pattern, count: max(1, length / pattern.utf16.count))
+    }
+
+    /// Binary rubbish: random units, every scalar value class, seeded.
+    static func rubbish(length: Int, seed: UInt64) -> String {
+        var rng = SeededGenerator(seed: seed)
+        var scalars = String.UnicodeScalarView()
+        var units = 0
+        while units < length {
+            let pick = UInt32.random(in: 0..<100, using: &rng)
+            let value: UInt32
+            switch pick {
+            case 0..<70: value = UInt32.random(in: 0..<0x80, using: &rng)
+            case 70..<85: value = UInt32.random(in: 0x80..<0xD800, using: &rng)
+            case 85..<95: value = UInt32.random(in: 0xE000..<0x10000, using: &rng)
+            default: value = UInt32.random(in: 0x10000..<0x110000, using: &rng)
+            }
+            guard let s = Unicode.Scalar(value) else { continue }
+            scalars.append(s)
+            units += value >= 0x10000 ? 2 : 1
+        }
+        return String(scalars)
+    }
+
+    private func seedCode(_ language: CodeLanguage) -> String {
+        let code = HighlightFixtures.allCode(for: language)
+        return code.isEmpty ? Self.fallbackSeed : code
+    }
+
+    private func assertInvariants(_ code: String, _ language: CodeLanguage, _ what: @autoclosure () -> String,
+                                  file: StaticString = #filePath, line: UInt = #line) {
+        let tokens = Highlighter.tokens(code, language: language)
+        let problems = highlightInvariantViolations(tokens, in: code)
+        if !problems.isEmpty {
+            XCTFail("\(language) \(what()): \(problems.prefix(5))", file: file, line: line)
+        }
+    }
+
+    func testRandomMutationsKeepTheInvariants() {
+        let alphabet = Array("\"'`/*#<>{}$@\n\t\\ (){}[]=:;.,-+!?%&|xyz019".map(String.init)) + ["😀", "𝒳", "\u{301}", "字"]
+        for language in CodeLanguage.allCases {
+            var rng = SeededGenerator(seed: 0x51A7 &+ UInt64(language.rawValue.hashValueStable))
+            let seed = Array(seedCode(language))
+            for round in 0..<200 {
+                var chars = seed
+                let edits = Int.random(in: 1...8, using: &rng)
+                for _ in 0..<edits {
+                    let at = chars.isEmpty ? 0 : Int.random(in: 0...chars.count, using: &rng)
+                    let piece = Character(alphabet.randomElement(using: &rng)!)
+                    switch Int.random(in: 0..<3, using: &rng) {
+                    case 0: chars.insert(piece, at: at)
+                    case 1: if at < chars.count { chars.remove(at: at) }
+                    default: if at < chars.count { chars[at] = piece } else { chars.append(piece) }
+                    }
+                }
+                // Cut at a random point too, as half-typed code is.
+                if round % 4 == 0, !chars.isEmpty { chars = Array(chars.prefix(Int.random(in: 0...chars.count, using: &rng))) }
+                assertInvariants(String(chars), language, "mutation \(round)")
+            }
+        }
+    }
+
+    func testHostileInputsFinish() {
+        for language in CodeLanguage.allCases {
+            for pattern in Self.hostilePatterns {
+                assertInvariants(Self.hostile(pattern, length: Highlighter.maxLength), language, "hostile \(pattern.debugDescription)")
+            }
+            assertInvariants(Self.rubbish(length: Highlighter.maxLength - 1, seed: 7), language, "rubbish")
+            for n in 0..<20 {
+                assertInvariants(Self.rubbish(length: 200, seed: UInt64(n)), language, "short rubbish \(n)")
+            }
+        }
+    }
+
+    func testOverTheCapThereAreNoTokens() {
+        for language in CodeLanguage.allCases {
+            let code = seedCode(language)
+            var sample = String(repeating: code + "\n", count: Highlighter.maxLength / (code.utf16.count + 1) + 1)
+            sample = String(decoding: Array(sample.utf16).prefix(Highlighter.maxLength - 1), as: UTF16.self)
+            while sample.utf16.count < Highlighter.maxLength { sample += " " }
+            XCTAssertEqual(sample.utf16.count, Highlighter.maxLength)
+            if HighlightFixtures.implemented.contains(language) {
+                XCTAssertFalse(Highlighter.tokens(sample, language: language).isEmpty, "\(language) at the cap has tokens")
+            }
+            XCTAssertEqual(Highlighter.tokens(sample + " ", language: language), [], "\(language) over the cap has none")
+        }
+    }
+
+    /// Runs `body` and returns the CPU seconds the calling thread spent in it (waiting for a core does not count).
+    private func cpuSeconds(_ body: () -> Void) -> Double {
+        func now() -> Double {
+            var ts = timespec()
+            clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts)
+            return Double(ts.tv_sec) + Double(ts.tv_nsec) / 1_000_000_000
+        }
+        let start = now()
+        body()
+        return now() - start
+    }
+
+    private func medianCPU(_ code: String, _ language: CodeLanguage, runs: Int = 5) -> Double {
+        var times: [Double] = []
+        for _ in 0..<runs {
+            times.append(cpuSeconds { _ = Highlighter.tokens(code, language: language) })
+        }
+        return times.sorted()[runs / 2]
+    }
+
+    /// R5: four times the input costs at most eight times the CPU time. Too small a time cannot be divided meaningfully,
+    /// so the smaller input's time counts as at least `floor`; a quadratic lexer is far over the bound anyway.
+    func testFourTimesTheInputCostsAtMostEightTimes() {
+        let floor = 0.002
+        var worst = (ratio: 0.0, what: "")
+        for language in CodeLanguage.allCases {
+            let code = seedCode(language) + "\n"
+            var inputs: [(String, String, String)] = [
+                ("fixture",
+                 Self.hostile(code, length: 20_000), Self.hostile(code, length: 80_000)),
+            ]
+            for p in Self.hostilePatterns {
+                inputs.append((p.debugDescription, Self.hostile(p, length: 25_000), Self.hostile(p, length: 100_000)))
+            }
+            for (what, small, big) in inputs {
+                let a = medianCPU(small, language), b = medianCPU(big, language)
+                let ratio = b / max(a, floor)
+                if ratio > worst.ratio { worst = (ratio, "\(language) \(what): \(a) s → \(b) s") }
+                XCTAssertLessThanOrEqual(ratio, 8, "\(language) \(what): \(a) s for the small input, \(b) s for 4×")
+                if ProcessInfo.processInfo.environment["CI"] == nil {
+                    XCTAssertLessThan(b, 1, "on a developer machine, \(language) \(what) lexes 100,000 units in under a second")
+                }
+            }
+        }
+        print("TIMING: highlight scaling worst ratio \(String(format: "%.2f", worst.ratio)) (\(worst.what))")
+    }
+}
+
+private extension String {
+    /// A hash that does not change between runs (`hashValue` is seeded per process).
+    var hashValueStable: UInt64 {
+        var h: UInt64 = 0xCBF2_9CE4_8422_2325
+        for u in utf8 { h = (h ^ UInt64(u)) &* 0x100_0000_01B3 }
+        return h
+    }
+}
