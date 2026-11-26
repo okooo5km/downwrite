@@ -10,9 +10,21 @@ var products: [Product] = [
 var targets: [Target] = [
     .target(
         name: "DownwriteCore",
-        dependencies: [.product(name: "Markdown", package: "swift-markdown")]
+        dependencies: [.product(name: "Markdown", package: "swift-markdown"), "DownwriteDiagrams"]
     ),
     .testTarget(name: "DownwriteCoreTests", dependencies: ["DownwriteCore"]),
+    // Mermaid diagrams drawn in Swift: vendored beautiful-mermaid-swift and dagre-swift
+    // (see Sources/DownwriteDiagrams/Vendor/*/VENDORED.md). Foundation only, builds on Linux.
+    .target(
+        name: "DownwriteDiagrams",
+        exclude: [
+            "Vendor/BeautifulMermaid/LICENSE",
+            "Vendor/BeautifulMermaid/VENDORED.md",
+            "Vendor/Dagre/LICENSE",
+            "Vendor/Dagre/VENDORED.md",
+        ]
+    ),
+    .testTarget(name: "DownwriteDiagramsTests", dependencies: ["DownwriteDiagrams"]),
 ]
 
 #if os(macOS)

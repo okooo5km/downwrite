@@ -1,0 +1,85 @@
+# beautiful-mermaid-swift (vendored)
+
+| | |
+| --- | --- |
+| Origin | https://github.com/lukilabs/beautiful-mermaid-swift |
+| Tag | `1.0.4` |
+| Commit | `6a23a29e91af8f5b3e9fc09945332ca193bd69ec` |
+| Licence | MIT, © 2026 Craft Docs (`LICENSE`, identical to `ThirdParty/beautiful-mermaid-swift-LICENSE.txt`) |
+| Vendored | 2026-11-26 |
+
+After vendoring, the code is ours: there is no sync script and upstream is not tracked (spec, *Out of scope*). Every
+local change is marked with a `// DW:` comment in the file; `grep -rn "// DW:" .` lists them.
+
+## What was copied
+
+- `Sources/BeautifulMermaidSwift/Mermaid/*.swift` into `Mermaid/`, file names unchanged, except the files listed below
+  (27 files).
+- `Sources/BeautifulMermaidSwift/Types.swift` into `Types.swift` (the `Mermaid/` files use its `MermaidGraph`,
+  `PositionedGraph`, `LayoutConfig` and `DiagramType`).
+- `LICENSE`, verbatim.
+
+## What was left out
+
+- The ASCII renderers, 27 files: `src_ascii_ansi.swift`, `src_ascii_canvas.swift`, `src_ascii_class_diagram.swift`,
+  `src_ascii_converter.swift`, `src_ascii_draw.swift`, `src_ascii_edge_bundling.swift`, `src_ascii_edge_routing.swift`,
+  `src_ascii_er_diagram.swift`, `src_ascii_grid.swift`, `src_ascii_index.swift`, `src_ascii_multiline_utils.swift`,
+  `src_ascii_pathfinder.swift`, `src_ascii_sequence.swift`, `src_ascii_shapes_circle.swift`,
+  `src_ascii_shapes_corners.swift`, `src_ascii_shapes_diamond.swift`, `src_ascii_shapes_hexagon.swift`,
+  `src_ascii_shapes_index.swift`, `src_ascii_shapes_rectangle.swift`, `src_ascii_shapes_rounded.swift`,
+  `src_ascii_shapes_special.swift`, `src_ascii_shapes_stadium.swift`, `src_ascii_shapes_state.swift`,
+  `src_ascii_shapes_types.swift`, `src_ascii_types.swift`, `src_ascii_validate.swift`, `src_ascii_xychart.swift`.
+- `Mermaid/src_elk_instance.swift` (the bridge to elk-swift, which is not vendored; replaced by
+  `Sources/DownwriteDiagrams/ElkToDagre.swift`, which also declares the `ElkNode` alias that file declared).
+- Everything else under `Sources/BeautifulMermaidSwift/`: `BeautifulMermaid.swift`, `CrossPlatform.swift`,
+  `ImageRenderer.swift`, `Layout.swift`, `Parser.swift`, `Theme.swift`, `Render/` (13 files, the CoreGraphics
+  renderers) and `Views/` (4 files, AppKit/UIKit views).
+- `Package.swift`, `README.md`, `Tests/`, `Examples/`, `assets/`, `.github/`, `.gitignore`. None of upstream's
+  `Package.swift`, scripts or tests was run.
+
+## Local changes
+
+1. **ELK removed.** In 22 files the `import ElkSwift` line became a `// DW:` comment; in 22 files the
+   `public static let __elkVersion = ElkSwift.version` marker (and the "Marker to keep transpiled outputs linked to
+   elk-swift runtime" comment above it, where there was one) became a `// DW:` comment; in `src_index.swift`
+   `renderMermaidSVG` lost its `_ = ElkSwift.version` line. The one layout call, `elkLayoutSync`, is answered by
+   `ElkToDagre.swift` with the vendored dagre (plan D2).
+2. **ASCII bridge removed.** `original_src_class_types.toAsciiDiagram` (`src_class_types.swift`) deleted; it was the
+   only reference from the vendored files to the ASCII code.
+3. **No Core Graphics.** `Types.swift`: `import CoreGraphics` removed and its 10 `CGFloat` uses (the four
+   `LayoutConfig` fields and their initialiser parameters, `EdgeStyle.strokeWidth` and its parameter) are `Double`.
+4. **No bridging casts to `NSString`** (they do not compile with swift-corelibs-foundation): `value as NSString` became
+   `NSString(string: value)` in `src_class_parser.swift` and `src_er_parser.swift` (`_groups`), and
+   `(line as NSString).length` became `NSString(string: line).length` in `src_multiline_utils.swift`.
+5. **Fixed output order (R2).** Iterations of a `Dictionary` or `Set` whose order reached the SVG:
+   - `src_xychart_renderer.swift`, the dots: `for entries in columns.values` now walks the columns in first-seen order
+     (`columnOrder`). It differed between launches (18 variants in 20 in the probe).
+   - `src_renderer.swift`, the per-colour arrow markers for `linkStyle` strokes: `customStrokeColors` (a `Set`) is
+     iterated `sorted()`.
+   - `src_sequence_layout.swift`, the activation boxes: `activationStacks` is walked by actor position, then id,
+     instead of `Dictionary` order.
+6. **Order-independent iterations, left as they are** with a `// DW: order-independent because …` comment:
+   `src_layout.swift` `fanOutGroups` and `fanInGroups` in `_bundleEdgePaths` (disjoint groups, each writes only its
+   own edges), the two `allClaimedNodes` sets (membership only), the `_buildSubgraphOwnership` merge and the style
+   merges in `_resolveInlineStyle`/`_resolveEdgeStyle`; `src_parser.swift` the five style merges (`mergeNodeStyle`
+   and the `classDef`/`style`/`linkStyle` merges). Merging one dictionary into another gives the same result in any
+   order because one dictionary's keys are distinct.
+7. **Access control.** Every `public` and `open` modifier was removed (each file says so, with the count, in its
+   first `// DW:` line), so every vendored declaration is `internal` to `DownwriteDiagrams` and nothing vendored is
+   visible to `DownwriteCore` or the app. Upstream names such as `LineStyle` (also a `DownwriteCore` type),
+   `DiagramType`, `Edge`, `Graph`, `Block`, `Note`, `Message`, `Actor` and the free functions `renderSvg` and
+   `layout` would otherwise collide with or shadow names in the modules that import this one. Nothing was renamed.
+   Tests reach the vendored code through `@testable import DownwriteDiagrams`. To compare a file with upstream,
+   delete the `public `/`open ` modifiers from the upstream copy first, for example
+   `perl -pe 's/\b(?:public|open)\s+(?=(?:static|struct|func|init|enum|typealias|let|var|class|final|mutating|private|override|extension|protocol)\b)//g'`.
+
+## Pending (later steps of the plan)
+
+- `src_text_metrics.swift`: the emoji test is an ICU `NSRegularExpression`
+  (`[\p{Emoji_Presentation}\p{Extended_Pictographic}]`) whose answer follows the ICU version; it becomes a fixed
+  table of code-point ranges (plan D7, step 2).
+- `src_xychart_renderer.swift`: a `NumberFormatter` (locale-dependent) formats interactive tooltip values; interactive
+  output is removed in step 4 (D4), with one fixed number formatter of our own.
+- The `<style>` block, the Google Fonts `@import`, `var(--…)` colours, `class` and `data-*` attributes (D4, step 4).
+- Parser quirks pinned by fixtures later (D10): statements are split on `;` as well as newlines, the whole source is
+  XML-entity-decoded before parsing, and a node's label is taken from its first mention.

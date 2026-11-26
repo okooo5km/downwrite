@@ -23,11 +23,13 @@ final class LicenseTests: XCTestCase {
 
     func testThirdPartyNoticesCoverEveryBundledComponent() throws {
         let notices = try read("THIRD-PARTY-NOTICES.md")
-        for name in ["swift-markdown", "cmark-gfm", "Mermaid", "Catppuccin", "Radix Colors", "gemoji", "Apache-2.0", "MIT"] {
+        for name in ["swift-markdown", "cmark-gfm", "Mermaid", "Catppuccin", "Radix Colors", "gemoji", "Apache-2.0", "MIT",
+                     "beautiful-mermaid-swift", "dagre-swift"] {
             XCTAssertTrue(notices.contains(name), "missing \(name)")
         }
         for file in ["swift-markdown-LICENSE.txt", "swift-markdown-NOTICE.txt", "cmark-gfm-COPYING.txt", "mermaid-LICENSE.txt",
-                     "catppuccin-LICENSE.txt", "radix-colors-LICENSE.txt", "gemoji-LICENSE.txt"] {
+                     "catppuccin-LICENSE.txt", "radix-colors-LICENSE.txt", "gemoji-LICENSE.txt",
+                     "beautiful-mermaid-swift-LICENSE.txt", "dagre-swift-LICENSE.txt"] {
             let text = try read("ThirdParty/\(file)")
             XCTAssertFalse(text.isEmpty, file)
             XCTAssertTrue(notices.contains(file), "\(file) not referenced in THIRD-PARTY-NOTICES.md")
@@ -44,5 +46,15 @@ final class LicenseTests: XCTestCase {
         let script = try read("scripts/build-app.sh")
         XCTAssertTrue(script.contains("Resources/Legal"))
         XCTAssertTrue(script.contains("THIRD-PARTY-NOTICES.md"))
+    }
+
+    /// The vendored diagram code keeps its upstream licence beside it, identical to the copy in `ThirdParty/`.
+    func testVendoredDiagramSourcesCarryTheirLicences() throws {
+        for (dir, file) in [("BeautifulMermaid", "beautiful-mermaid-swift-LICENSE.txt"), ("Dagre", "dagre-swift-LICENSE.txt")] {
+            let vendored = try read("Sources/DownwriteDiagrams/Vendor/\(dir)/LICENSE")
+            XCTAssertTrue(vendored.hasPrefix("MIT License"), dir)
+            XCTAssertEqual(vendored, try read("ThirdParty/\(file)"), "\(dir)/LICENSE differs from ThirdParty/\(file)")
+            XCTAssertFalse(try read("Sources/DownwriteDiagrams/Vendor/\(dir)/VENDORED.md").isEmpty, dir)
+        }
     }
 }
