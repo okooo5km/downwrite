@@ -24,7 +24,7 @@ var targets: [Target] = [
             "Vendor/Dagre/VENDORED.md",
         ]
     ),
-    .testTarget(name: "DownwriteDiagramsTests", dependencies: ["DownwriteDiagrams"]),
+    .testTarget(name: "DownwriteDiagramsTests", dependencies: ["DownwriteDiagrams", "DownwriteCore"]),
 ]
 
 #if os(macOS)

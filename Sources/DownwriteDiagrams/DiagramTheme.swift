@@ -130,6 +130,46 @@ public struct DiagramTheme: Hashable, Sendable {
     static let githubDark = upstream("github-dark")!
 }
 
+/// The derived colours a theme resolves to, read-only (plan D6). This is the one place outside the writers that sees
+/// them: tests check the R11 floors on it, and the app reads the page and label colours from it for cards it draws
+/// itself (the unsupported-type note). Every value is what the SVG writers emit for the same theme.
+public struct DiagramResolvedColors: Equatable, Sendable {
+    /// The page (upstream's `--bg`).
+    public let page: DiagramColor
+    /// Node labels; drawn on `nodeFill` and on `groupHeader` (class and ER headers).
+    public let text: DiagramColor
+    /// Group titles and block labels; drawn on `groupHeader`.
+    public let textSecondary: DiagramColor
+    /// Edge labels and sequence notes; notes are drawn on `groupHeader`.
+    public let textMuted: DiagramColor
+    /// Edges, against the page.
+    public let line: DiagramColor
+    /// Arrowheads, against the page.
+    public let arrow: DiagramColor
+    public let nodeFill: DiagramColor
+    public let nodeStroke: DiagramColor
+    /// Group (subgraph, class/ER header) and sequence note fill.
+    public let groupHeader: DiagramColor
+    /// The first eight series colours (slices, sections, xychart series).
+    public let series: [DiagramColor]
+    /// The text colour drawn on each of `series`: black or white.
+    public let onSeries: [DiagramColor]
+
+    public static let seriesCount = 8
+}
+
+extension DiagramTheme {
+    /// The colours this theme resolves to, as the SVG writers use them.
+    public var resolvedColors: DiagramResolvedColors {
+        let r = ResolvedTheme(self)
+        let indices = 0..<DiagramResolvedColors.seriesCount
+        return DiagramResolvedColors(page: r.bg, text: r.text, textSecondary: r.textSec, textMuted: r.textMuted,
+                                     line: r.line, arrow: r.arrow, nodeFill: r.nodeFill, nodeStroke: r.nodeStroke,
+                                     groupHeader: r.groupHeader, series: indices.map(r.series),
+                                     onSeries: indices.map(r.onSeries))
+    }
+}
+
 /// The colours the SVG writers use, every one concrete (plan D4).
 struct ResolvedTheme: Sendable {
     let theme: DiagramTheme
@@ -173,10 +213,10 @@ struct ResolvedTheme: Sendable {
         textFaint = m(mix.textFaint)
         var line = opt(theme.line) ?? m(mix.line)
         var arrow = opt(theme.accent) ?? m(mix.arrow)
-        nodeFill = opt(theme.surface) ?? m(mix.nodeFill)
+        var nodeFill = opt(theme.surface) ?? m(mix.nodeFill)
         nodeStroke = opt(theme.border) ?? m(mix.nodeStroke)
         groupFill = bg
-        groupHeader = m(mix.groupHeader)
+        var groupHeader = m(mix.groupHeader)
         innerStroke = m(mix.innerStroke)
         keyBadge = m(mix.keyBadge)
         var accent = opt(theme.accent) ?? DiagramColor(hex: CHART_ACCENT_FALLBACK)!
@@ -184,6 +224,10 @@ struct ResolvedTheme: Sendable {
             // Node labels sit on the node fill and on class/ER headers; group titles (`textSec`) and sequence notes
             // (`textMuted`) on the header/note fill. Edges and arrowheads are checked against the page.
             text = Self.nudged(text, against: [nodeFill, groupHeader], floor: Self.textFloor)
+            // On a mid-luminance page even black or white text can miss 4.5 on a fill that is mixed toward the text
+            // (the page itself is barely 4.58 from the better pole): then the fill moves away from the text instead.
+            nodeFill = Self.nudged(nodeFill, against: [text], floor: Self.textFloor)
+            groupHeader = Self.nudged(groupHeader, against: [text], floor: Self.textFloor)
             textSec = Self.nudged(textSec, against: [groupHeader], floor: Self.textFloor)
             textMuted = Self.nudged(textMuted, against: [groupHeader], floor: Self.textFloor)
             line = Self.nudged(line, against: [bg], floor: Self.lineFloor)
@@ -191,6 +235,8 @@ struct ResolvedTheme: Sendable {
             accent = Self.nudged(accent, against: [bg], floor: Self.seriesFloor)
         }
         self.text = text
+        self.nodeFill = nodeFill
+        self.groupHeader = groupHeader
         self.textSec = textSec
         self.textMuted = textMuted
         self.line = line
