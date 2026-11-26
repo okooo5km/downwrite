@@ -4,11 +4,20 @@ import Markdown
 /// Turns Markdown text into a `MarkdownAnalysis`.
 ///
 /// CommonMark + GFM structure (tables, strikethrough, task lists, autolinks) comes from swift-markdown (cmark-gfm).
-/// Extensions cmark does not know — `==highlight==`, `[^footnotes]`, `$math$`, YAML front matter and
-/// Mermaid fences — are handled here.
+/// Extensions cmark does not know — `==highlight==`, `$math$`, YAML front matter and Mermaid fences — are handled here, and
+/// footnotes (`[^label]` / `[^label]: …`) through `Footnotes`, whose result is `MarkdownAnalysis.footnotes`.
 public enum MarkdownAnalyzer {
     public static func analyze(_ text: String) -> MarkdownAnalysis {
         var b = Builder(text)
+        b.run()
+        return b.finish()
+    }
+
+    /// `analyze` that always parses a second time with the definitions blanked, never walking the first parse: the reference the
+    /// single-parse path is tested against (`FootnotesTests.testOneParseGivesWhatTheSecondParseGives`).
+    static func analyzeReparsingDefinitions(_ text: String) -> MarkdownAnalysis {
+        var b = Builder(text)
+        b.alwaysReparse = true
         b.run()
         return b.finish()
     }
@@ -46,7 +55,7 @@ public enum MarkdownAnalyzer {
         let line = LineStyle(range: NSRange(location: 0, length: units.count), contentEnd: units.count)
         return MarkdownAnalysis(length: units.count, spans: spans, markers: markers, lines: [line], links: links, images: [],
                                 taskBoxes: [], mermaid: [], tables: [], headings: [], imageBlocks: [], htmlBlocks: [], codeBlocks: [],
-                                callouts: [], foldRegions: [])
+                                callouts: [], foldRegions: [])   // a cell has no footnote definitions: `[^1]` in it stays text
     }
 }
 
@@ -78,12 +87,36 @@ private struct Builder {
     var foldItems: [(header: ClosedRange<Int>, last: Int)] = []
     /// Analysing a single table cell: inline markers keep their real reveal ranges instead of staying visible.
     var cellMode = false
+    /// Tests only: never walk the first parse when the document has definitions (see `blocksOutsideDefinitions`).
+    var alwaysReparse = false
+    /// Analysing the body of a footnote definition (see `analyzeDefinitions`): no front matter, no definitions of its own, nothing that
+    /// only a top-level block of the document can be (callouts, grids, HTML cards, folds, contents entries).
+    let subMode: Bool
+    /// The text cmark parsed, in the document's coordinates: front matter blanked, every footnote candidate's `[` masked, the lines of
+    /// every definition blanked. Inline text is read from here, so a masked candidate is never mistaken for a reference.
+    private var maskedUnits: [UInt16] = []
+    /// Whether any candidate was masked: node strings (code, alt text, destinations) may then carry the mask and are unmasked.
+    private var hasMasks = false
+    /// The character the candidates' `[` became: one the document does not contain (`Footnotes.mask(for:)`).
+    private var mask = Footnotes.mask
+    /// Footnote definitions found in the document (never in `subMode` or `cellMode`), in document order.
+    private var definitions: [FootnoteDefinition] = []
+    /// Every `[^label]` found in inline text, in this builder's coordinates, before matching.
+    private(set) var foundReferences: [Footnotes.FoundReference] = []
+    private var footnotes: FootnoteTable = .empty
+    /// `isDefinitionLine[l]`: line `l` belongs to a footnote definition (blank in the parse the walk reads). Empty without definitions.
+    private var isDefinitionLine: [Bool] = []
+    /// Above zero while walking the inside of a link or an image, whose text holds no references.
+    private var linkDepth = 0
+    /// The table cell being walked, when its source holds an escaped pipe (see `cellContent`).
+    private var escapedCell: NSRange?
     /// What was parsed when a table has text straight under its last row (`TableTails`): the text with blank lines inserted, its line
     /// table, and which lines they are. Nil when nothing was inserted, so `src` is what cmark's positions refer to.
     private var tails: TableTails.Parsed?
     private var parsedSrc: SourceText
 
-    init(_ text: String) {
+    init(_ text: String, subMode: Bool = false) {
+        self.subMode = subMode
         original = text
         src = SourceText(text)
         parsedSrc = src
@@ -96,13 +129,196 @@ private struct Builder {
     // MARK: Driver
 
     mutating func run() {
-        let masked = maskFrontMatter()
-        let parsed = TableTails.parse(masked)
-        if !parsed.inserted.isEmpty {
-            tails = parsed
-            parsedSrc = SourceText(parsed.text)
+        var units = maskFrontMatter()
+        var candidates: [Footnotes.Candidate] = []
+        if !cellMode {
+            candidates = Footnotes.candidates(in: src, from: subMode ? 0 : (FrontMatter.endLine(in: src).map { $0 + 1 } ?? 0))
+            if !candidates.isEmpty { mask = Footnotes.mask(for: src.units) }
+            for c in candidates { units[c.bracket] = mask }
+            hasMasks = !candidates.isEmpty
         }
-        for child in parsed.document.children { walk(child, Context()) }
+        var parsed = parse(units)
+        var walked: [Markup] = Array(parsed.document.children)
+        // Footnote definitions are decided from the top-level blocks of the masked parse; their lines are then blanked and the text parsed
+        // again, so the walk reads the document exactly as the export does (which leaves those lines blank). A definition that interrupts
+        // a paragraph cuts it, as in GFM. When blanking provably changes nothing but the definitions' own blocks, the first parse is
+        // walked without them instead (one parse instead of two: the usual document, notes set apart by blank lines).
+        if !subMode, candidates.contains(where: \.isPlain) {
+            definitions = Footnotes.definitions(in: src, candidates: candidates, blocks: topLevelBlocks(parsed.document))
+            if !definitions.isEmpty {
+                isDefinitionLine = [Bool](repeating: false, count: src.lineCount)
+                for d in definitions { for l in d.firstLine...d.lastLine { isDefinitionLine[l] = true } }
+                if !alwaysReparse, let kept = blocksOutsideDefinitions(walked) {
+                    walked = kept
+                } else {
+                    for d in definitions {
+                        for l in d.firstLine...d.lastLine { for p in src.lineStarts[l]..<src.lineContentEnds[l] { units[p] = 32 } }
+                    }
+                    parsed = parse(units)
+                    walked = Array(parsed.document.children)
+                }
+            }
+        }
+        for child in walked { walk(child, Context()) }
+        guard !definitions.isEmpty else { return }
+        analyzeDefinitions()
+        resolveFootnotes()
+    }
+
+    /// Parses `units` (the document with masks, the same UTF-16 length) through `TableTails` and points `range(of:)` at the result.
+    private mutating func parse(_ units: [UInt16]) -> TableTails.Parsed {
+        maskedUnits = units
+        let parsed = TableTails.parse(String(decoding: units, as: UTF16.self))
+        tails = parsed.inserted.isEmpty ? nil : parsed
+        // cmark's columns count UTF-8 bytes of what it parsed: a mask (three bytes for one `[`) or a blanked line changes them.
+        parsedSrc = parsed.inserted.isEmpty && !hasMasks && definitions.isEmpty ? src : SourceText(parsed.text)
+        return parsed
+    }
+
+    /// The first parse's top-level blocks without the definitions' blocks, when parsing the text again with the definitions' lines blank
+    /// would give exactly these blocks; nil when it might not. That holds when every block lies wholly inside or wholly outside the
+    /// definitions (none interrupted a paragraph or took a lazy line), every run of definition lines has a blank line (or the document's
+    /// edge) on both sides, and the block before each run is one that a blank line ends and that nothing after blank lines can join (a
+    /// list item could take an indented line after them, two lists or two indented code blocks would merge, an HTML block can run on).
+    private func blocksOutsideDefinitions(_ children: [Markup]) -> [Markup]? {
+        func isBlank(_ l: Int) -> Bool { firstNonSpace(line: l) == src.lineContentEnds[l] }
+        for d in definitions {
+            if d.firstLine > 0, !isDefinitionLine[d.firstLine - 1], !isBlank(d.firstLine - 1) { return nil }
+            if d.lastLine + 1 < src.lineCount, !isDefinitionLine[d.lastLine + 1], !isBlank(d.lastLine + 1) { return nil }
+        }
+        var kept: [Markup] = []
+        var previous: Markup?
+        var inRun = false
+        for child in children {
+            guard let r = range(of: child) else { return nil }
+            let a = src.lineIndex(containing: r.location), b = max(a, src.lineIndex(containing: max(r.location, NSMaxRange(r) - 1)))
+            var inside = 0, content = 0
+            for l in a...b where !isBlank(l) {
+                content += 1
+                if isDefinitionLine[l] { inside += 1 }
+            }
+            if inside == 0 {
+                kept.append(child)
+                previous = child
+                inRun = false
+            } else if inside == content {
+                if !inRun, let p = previous {
+                    switch p {
+                    case is Paragraph, is Heading, is BlockQuote, is ThematicBreak, is Table: break
+                    case is CodeBlock:
+                        // Fenced only (as `topLevelBlocks` tells them apart): an indented code block would take the indented lines of a
+                        // block after the blank lines.
+                        guard let pr = range(of: p) else { return nil }
+                        let start = src.lineStarts[src.lineIndex(containing: pr.location)]
+                        let u = pr.location < src.length ? src.units[pr.location] : 0
+                        if !(pr.location - start <= 3 && (u == 96 || u == 126)) { return nil }
+                    default: return nil
+                    }
+                }
+                inRun = true
+            } else {
+                return nil
+            }
+        }
+        return kept
+    }
+
+    /// The document's top-level blocks, as `Footnotes.definitions` needs them.
+    private func topLevelBlocks(_ document: Document) -> [Footnotes.TopLevelBlock] {
+        var out: [Footnotes.TopLevelBlock] = []
+        for child in document.children {
+            guard let r = range(of: child) else { continue }
+            var ls = lineSpan(r)
+            var kind = Footnotes.TopLevelBlock.Kind.other
+            switch child {
+            case is Paragraph:
+                kind = .paragraph
+            case is Heading:
+                let first = firstNonSpace(line: ls.lowerBound)
+                let isATX = first < src.lineContentEnds[ls.lowerBound] && src.units[first] == 35
+                let real = headingLines(ls)
+                if !isATX, real.count > 1 {
+                    kind = .setextHeading(underline: real.upperBound)
+                    ls = real.lowerBound...(real.upperBound - 1)
+                }
+            case is CodeBlock:
+                let start = src.lineStarts[ls.lowerBound]
+                let u = r.location < src.length ? src.units[r.location] : 0
+                if !(r.location - start <= 3 && (u == 96 || u == 126)) {
+                    kind = .indentedCode
+                    var last = ls.upperBound
+                    while last > ls.lowerBound, firstNonSpace(line: last) == src.lineContentEnds[last] { last -= 1 }
+                    ls = ls.lowerBound...last
+                }
+            default:
+                break
+            }
+            out.append(Footnotes.TopLevelBlock(kind: kind, lines: ls))
+        }
+        return out
+    }
+
+    /// Each definition's body is Markdown: it is analysed on its own (dedented, as `markdown`) and the result is put back through the
+    /// definition's line map, so emphasis, links, code and references in a note look as they do anywhere else, and a note's indented
+    /// paragraphs are not code.
+    private mutating func analyzeDefinitions() {
+        for d in definitions {
+            var sub = Builder(d.markdown, subMode: true)
+            sub.run()
+            func offset(_ p: Int) -> Int { d.documentOffset(ofBody: p) }
+            func map(_ r: NSRange) -> NSRange {
+                let a = offset(r.location)
+                return NSRange(location: a, length: max(0, offset(NSMaxRange(r)) - a))
+            }
+            func reveal(_ r: NSRange) -> NSRange { r.length >= Self.alwaysLength ? NSRange(location: 0, length: src.length) : map(r) }
+            for s in sub.spans { addSpan(map(s.range), s.flags) }
+            for m in sub.markers { addMarker(map(m.range), reveal: reveal(m.reveal), flags: m.flags) }
+            links += sub.links.map { LinkSpan(range: map($0.range), textRange: map($0.textRange), destination: $0.destination) }
+            images += sub.images.map { ImageSpan(range: map($0.range), alt: $0.alt, source: $0.source) }
+            taskBoxes += sub.taskBoxes.map { TaskBox(range: map($0.range), checked: $0.checked, prefix: $0.prefix.map(map)) }
+            codeBlocks += sub.codeBlocks.map {
+                CodeBlockInfo(range: map($0.range), firstLine: $0.firstLine + d.firstLine, lastLine: $0.lastLine + d.firstLine, text: $0.text)
+            }
+            tables += sub.tables.map { TableBlock(range: map($0.range), firstLine: $0.firstLine + d.firstLine, lastLine: $0.lastLine + d.firstLine) }
+            for (i, line) in sub.lines.enumerated() where d.firstLine + i <= d.lastLine {
+                let l = d.firstLine + i
+                lines[l].kind = line.kind
+                lines[l].quoteDepth = line.quoteDepth
+                lines[l].listDepth = line.listDepth
+                lines[l].isListStart = line.isListStart
+                lines[l].listPrefixLength = line.listPrefixLength > 0
+                    ? offset(line.range.location + line.listPrefixLength) - lines[l].range.location : 0
+            }
+            foundReferences += sub.foundReferences.map { Footnotes.FoundReference(range: map($0.range), labelRange: map($0.labelRange), key: $0.key) }
+        }
+        images.sort { $0.range.location < $1.range.location }
+        taskBoxes.sort { $0.range.location < $1.range.location }
+        codeBlocks.sort { $0.range.location < $1.range.location }
+        tables.sort { $0.range.location < $1.range.location }
+        links.sort { $0.range.location < $1.range.location }
+    }
+
+    /// Numbers the notes and records what the editor styles: a resolved reference is a marker that hides unless the selection touches it,
+    /// a numbered definition's `[^label]:` a marker that hides unless the selection is on its first line, and the token of an unused or
+    /// duplicate definition a dimmed span. A `[^label]` that resolves to nothing gets nothing (spec R11).
+    private mutating func resolveFootnotes() {
+        footnotes = Footnotes.number(definitions: definitions, references: foundReferences)
+        // In a table's source every cell marker stays shown (hiding one would shift the monospaced columns, see `table`): so does a reference.
+        let whole = NSRange(location: 0, length: src.length)
+        for r in footnotes.references {
+            let inTable = tables.contains { $0.range.location <= r.range.location && NSMaxRange(r.range) <= NSMaxRange($0.range) }
+            addMarker(r.range, reveal: inTable ? whole : r.range, flags: [.footnote, .marker])
+        }
+        for n in footnotes.notes { addMarker(n.tokenRange, reveal: n.firstLineRange, flags: [.footnote, .marker]) }
+        for d in footnotes.unusedDefinitions + footnotes.duplicateDefinitions { addSpan(d.tokenRange, [.footnote, .dim]) }
+    }
+
+    /// The reveal length that means "always shown" (table cells outside the grid). Larger than any document; mapped to the whole document.
+    static let alwaysLength = 1 << 40
+
+    /// A string cmark took from the parsed text, with any footnote mask put back to the `[` it stands for.
+    private func unmasked(_ s: String) -> String {
+        hasMasks ? Footnotes.unmask(s, mask) : s
     }
 
     func finish() -> MarkdownAnalysis {
@@ -121,7 +337,8 @@ private struct Builder {
         return MarkdownAnalysis(
             length: src.length, spans: spans, markers: markers, lines: lines, links: links, images: images,
             taskBoxes: taskBoxes, mermaid: mermaid, tables: tables, headings: withPlainTitles(headings), imageBlocks: blocks,
-            htmlBlocks: htmlBlocks, codeBlocks: codeBlocks, callouts: callouts, foldRegions: cellMode ? [] : foldRegions()
+            htmlBlocks: htmlBlocks, codeBlocks: codeBlocks, callouts: callouts, foldRegions: cellMode || subMode ? [] : foldRegions(),
+            footnotes: footnotes
         )
     }
 
@@ -205,8 +422,8 @@ private struct Builder {
 
     /// YAML front matter (`---` … `---` at the very top) is blanked out before parsing so cmark does not
     /// see a thematic break / setext heading, while line numbers stay intact.
-    private mutating func maskFrontMatter() -> String {
-        guard let end = FrontMatter.endLine(in: src) else { return original }
+    private mutating func maskFrontMatter() -> [UInt16] {
+        guard !subMode, let end = FrontMatter.endLine(in: src) else { return src.units }
         var units = src.units
         for l in 0...end {
             for p in src.lineStarts[l]..<src.lineContentEnds[l] { units[p] = 32 }
@@ -214,7 +431,7 @@ private struct Builder {
         }
         let r = NSRange(location: 0, length: src.lineContentEnds[end])
         spans.append(FormatSpan(range: r, flags: .frontMatter))
-        return String(decoding: units, as: UTF16.self)
+        return units
     }
 
     private func content(_ line: Int) -> String {
@@ -254,10 +471,13 @@ private struct Builder {
         return out
     }
 
+    /// The lines a node occupies. A definition's lines are blank in the parse the walk reads, and cmark runs a code block or a list
+    /// item over blank lines (or takes them in as its own whitespace), so a node that starts before a definition ends before it.
     private func lineSpan(_ r: NSRange) -> ClosedRange<Int> {
         let a = src.lineIndex(containing: r.location)
-        let b = src.lineIndex(containing: max(r.location, NSMaxRange(r) - 1))
-        return a...max(a, b)
+        var b = max(a, src.lineIndex(containing: max(r.location, NSMaxRange(r) - 1)))
+        if !isDefinitionLine.isEmpty, b > a, let first = (a + 1...b).first(where: { isDefinitionLine[$0] }) { b = first - 1 }
+        return a...b
     }
 
     private func firstNonSpace(line: Int) -> Int {
@@ -325,7 +545,8 @@ private struct Builder {
                 addMarker(NSRange(location: s, length: end - s), reveal: reveal, flags: .headingMarker)
             }
             lines[l0].kind = .heading(h.level)
-        } else {                                      // Setext
+        } else {                                      // Setext (cmark's range can run over the line after the underline)
+            let ls = headingLines(ls)
             for l in ls { lines[l].kind = .heading(h.level) }
             if ls.count > 1 {
                 let u = ls.upperBound
@@ -383,7 +604,7 @@ private struct Builder {
     /// Records the quote as a callout when `CalloutSyntax` says it is one (only top-level quotes can be). The `[!TYPE]` marker
     /// hides like the line's own `>` does: it reveals when the selection touches the marker line, and only then.
     private mutating func callout(_ q: BlockQuote, lines span: ClosedRange<Int>) {
-        guard let found = CalloutSyntax.match(q, in: parsedSrc) else { return }
+        guard !subMode, let found = CalloutSyntax.match(q, in: parsedSrc) else { return }
         let m = original(found)
         guard span.contains(m.markerLine) else { return }
         let start = lines[span.lowerBound].range.location
@@ -462,8 +683,14 @@ private struct Builder {
     /// tag and any quote or list prefix) with one final line break removed. Blocks with nothing left have no record.
     private mutating func recordCopyableText(_ c: CodeBlock, range: NSRange, lines span: ClosedRange<Int>) {
         guard !cellMode else { return }
-        var text = c.code
+        var text = unmasked(c.code)
         if text.last == "\n" || text.last == "\r\n" { text.removeLast() }
+        // A footnote definition right under the block is blank in the parse, and cmark may have taken its lines into the code.
+        if span.upperBound + 1 < isDefinitionLine.count, isDefinitionLine[span.upperBound + 1] {
+            var kept = text.components(separatedBy: "\n")
+            while kept.count > 1, kept.count > span.count || kept.last!.allSatisfy({ $0 == " " || $0 == "\t" }) { kept.removeLast() }
+            text = kept.joined(separator: "\n")
+        }
         guard !text.isEmpty else { return }
         codeBlocks.append(CodeBlockInfo(range: range, firstLine: span.lowerBound, lastLine: span.upperBound, text: text))
     }
@@ -483,7 +710,7 @@ private struct Builder {
         for l in ls { lines[l].kind = .html }
         addSpan(NSRange(location: src.lineStarts[ls.lowerBound], length: NSMaxRange(r) - src.lineStarts[ls.lowerBound]), .html)
         // Top-level blocks that draw something are also rendered as a card (nested ones keep showing their source, like tables).
-        guard !cellMode, ctx.quoteDepth == 0, ctx.listDepth == 0 else { return }
+        guard !cellMode, !subMode, ctx.quoteDepth == 0, ctx.listDepth == 0 else { return }
         let whole = NSRange(location: src.lineStarts[ls.lowerBound], length: src.lineContentEnds[ls.upperBound] - src.lineStarts[ls.lowerBound])
         let source = src.string(whole)
         guard HTMLSupport.isRenderable(source) else { return }
@@ -573,7 +800,7 @@ private struct Builder {
                                               length: src.lineContentEnds[ls.upperBound] - src.lineStarts[ls.lowerBound]),
                                firstLine: ls.lowerBound, lastLine: ls.upperBound)
         // Top-level tables are edited as a grid; the model must agree with what cmark parsed, otherwise fall back to source.
-        if !cellMode, ctx.quoteDepth == 0, ctx.listDepth == 0,
+        if !cellMode, !subMode, ctx.quoteDepth == 0, ctx.listDepth == 0,
            let parsed = TableModel.parse(lines: ls.map { content($0) }),
            parsed.model.columnCount == t.head.childCount, parsed.model.rowCount == 1 + t.body.childCount {
             block.model = parsed.model
@@ -586,11 +813,35 @@ private struct Builder {
         // Inline formatting inside cells. In the source view markers stay visible: hiding them would shift the
         // monospaced columns. (Cells of the grid are analysed on their own and do hide them.)
         let firstMarker = markers.count
-        for cell in t.head.children { inlineContent(of: cell) }
-        for row in t.body.children { for cell in row.children { inlineContent(of: cell) } }
+        for cell in t.head.children { cellContent(cell) }
+        for row in t.body.children { for cell in row.children { cellContent(cell) } }
         guard !cellMode else { return }
-        let always = NSRange(location: 0, length: src.length)
+        let always = NSRange(location: 0, length: subMode ? Self.alwaysLength : src.length)
         for i in firstMarker..<markers.count { markers[i].reveal = always }
+    }
+
+    /// A table cell's inline content. cmark-gfm unescapes `\|` in a cell and reports the ranges of the nodes inside it as if each `\|`
+    /// were one character (the cell's own start is right), so while such a cell is walked text ranges are mapped back (`escapedCell`).
+    private mutating func cellContent(_ cell: Markup) {
+        if let r = range(of: cell), r.length > 1, (r.location..<(NSMaxRange(r) - 1)).contains(where: { src.units[$0] == 92 && src.units[$0 + 1] == 124 }) {
+            escapedCell = r
+        }
+        inlineContent(of: cell)
+        escapedCell = nil
+    }
+
+    /// A range cmark reported inside `escapedCell`, in the document: each `\|` counts as one reported character.
+    private func unescaped(_ r: NSRange, in cell: NSRange) -> NSRange {
+        func offset(_ p: Int) -> Int {
+            var q = cell.location, left = p - cell.location
+            while left > 0, q < NSMaxRange(cell) {
+                q += (src.units[q] == 92 && q + 1 < NSMaxRange(cell) && src.units[q + 1] == 124) ? 2 : 1
+                left -= 1
+            }
+            return q
+        }
+        let a = offset(r.location)
+        return NSRange(location: a, length: max(0, offset(NSMaxRange(r)) - a))
     }
 
     // MARK: Inline
@@ -652,12 +903,22 @@ private struct Builder {
                     addSpan(r, .image)
                     addMarker(head, reveal: r, flags: .image)
                     addMarker(tail, reveal: r, flags: .image)
-                    images.append(ImageSpan(range: r, alt: i.plainText, source: i.source ?? ""))
+                    images.append(ImageSpan(range: r, alt: unmasked(i.plainText), source: unmasked(i.source ?? "")))
                     protected.append(tail)
                 }
+                linkDepth += 1
                 inline(child, &protected, parent: nil)
+                linkDepth -= 1
             case is InlineHTML:
                 if let r = reported { htmlTag(r, &openTags); protected.append(r) }
+            case is Text:
+                if linkDepth == 0, var r = reported {
+                    if let cell = escapedCell { r = unescaped(r, in: cell) }
+                    guard r.length >= 4 else { break }
+                    // cmark merges a paragraph's adjacent text into one node, escapes included, so `[^1]` is read from the node's source.
+                    foundReferences += Footnotes.referenceTokens(in: maskedUnits[r.location..<NSMaxRange(r)], base: r.location)
+                        .map { Footnotes.FoundReference(range: $0.range, labelRange: $0.labelRange, key: $0.key) }
+                }
             default:
                 inline(child, &protected, parent: nil)
             }
@@ -745,13 +1006,13 @@ private struct Builder {
             addMarker(tail, reveal: r, flags: .link)
             protected.append(tail)
         }
-        links.append(LinkSpan(range: r, textRange: textRange.length > 0 ? textRange : r, destination: l.destination ?? ""))
+        links.append(LinkSpan(range: r, textRange: textRange.length > 0 ? textRange : r, destination: unmasked(l.destination ?? "")))
+        linkDepth += 1
         inline(l, &protected, parent: nil)
+        linkDepth -= 1
     }
 
-    // MARK: Extensions (highlight, footnotes, math)
-
-    private static let footnoteRE = try! NSRegularExpression(pattern: "\\[\\^[^\\]\\s]+\\]:?")
+    // MARK: Extensions (highlight, math)
     private static let mathInlineRE = try! NSRegularExpression(pattern: "(?<![\\\\$])\\$(?![\\s$])([^$\\n]+?)(?<![\\s\\\\])\\$(?![\\d$])")
     private static let mathBlockRE = try! NSRegularExpression(pattern: "\\$\\$(.+?)\\$\\$", options: [.dotMatchesLineSeparators])
 
@@ -780,7 +1041,6 @@ private struct Builder {
             addSpan(r, .link)
             links.append(LinkSpan(range: r, textRange: r, destination: InlineExtensions.destination(forBareURL: text)))
         }
-        for m in Self.footnoteRE.matches(in: s, range: whole) { addSpan(shift(m.range), .footnote) }
         for m in Self.mathBlockRE.matches(in: s, range: whole) { addSpan(shift(m.range), .math) }
         for m in Self.mathInlineRE.matches(in: s, range: whole) { addSpan(shift(m.range), .math) }
     }

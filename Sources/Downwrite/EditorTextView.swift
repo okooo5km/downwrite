@@ -247,6 +247,10 @@ final class EditorTextView: NSTextView {
     /// Edit ▸ Copy Code Block (⇧⌘C): the code of the block the caret is in.
     @objc func dwCopyCodeBlock(_ sender: Any?) { coordinator?.copyCodeBlockAtCaret() }
 
+    /// Edit ▸ Go to Footnote / Back to Footnote Reference (no shortcut): the jumps a ⌘-click makes, from the caret.
+    @objc func dwGoToFootnote(_ sender: Any?) { coordinator?.goToFootnote() }
+    @objc func dwBackToFootnoteReference(_ sender: Any?) { coordinator?.backToFootnoteReference() }
+
     /// VoiceOver's actions menu offers Copy Code Block while the caret is in a code block, for anyone who cannot see or point at
     /// the drawn control.
     override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
@@ -254,6 +258,16 @@ final class EditorTextView: NSTextView {
         if coordinator?.hasCodeBlockAtCaret == true {
             actions.append(NSAccessibilityCustomAction(name: "Copy Code Block") { [weak self] in
                 MainActor.assumeIsolated { self?.coordinator?.copyCodeBlockAtCaret() ?? false }
+            })
+        }
+        if coordinator?.canGoToFootnote == true {
+            actions.append(NSAccessibilityCustomAction(name: "Go to Footnote") { [weak self] in
+                MainActor.assumeIsolated { self?.coordinator?.goToFootnote() ?? false }
+            })
+        }
+        if coordinator?.canGoBackToFootnoteReference == true {
+            actions.append(NSAccessibilityCustomAction(name: "Back to Footnote Reference") { [weak self] in
+                MainActor.assumeIsolated { self?.coordinator?.backToFootnoteReference() ?? false }
             })
         }
         return actions.isEmpty ? nil : actions
@@ -367,6 +381,8 @@ final class EditorTextView: NSTextView {
     /// Edit ▸ Paste is available for an image-only pasteboard too: the text view alone cannot read one and would disable it.
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
         if item.action == #selector(NSText.paste(_:)), coordinator?.canPasteImages() == true { return true }
+        if item.action == #selector(dwGoToFootnote(_:)) { return coordinator?.canGoToFootnote == true }
+        if item.action == #selector(dwBackToFootnoteReference(_:)) { return coordinator?.canGoBackToFootnoteReference == true }
         return super.validateUserInterfaceItem(item)
     }
 
@@ -461,6 +477,19 @@ final class EditorTextView: NSTextView {
         coordinator?.pointerMoved(to: convert(event.locationInWindow, from: nil))
     }
 
+    /// A key press, a key equivalent included, closes the footnote popover (R10). (A scroll closes it through the clip view's bounds
+    /// notification, so this view keeps AppKit's responsive scrolling; keys typed elsewhere in the window go through the coordinator's
+    /// key monitor.)
+    override func keyDown(with event: NSEvent) {
+        coordinator?.closeFootnotePopover()
+        super.keyDown(with: event)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        coordinator?.closeFootnotePopover()
+        return super.performKeyEquivalent(with: event)
+    }
+
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
         coordinator?.pointerLeft()
@@ -487,6 +516,8 @@ final class EditorTextView: NSTextView {
                 apply(ListEditing.toggleTask(in: string, box: box.range, keeping: selectedRange()), scrollToSelection: false)
                 return
             }
+            // ⌘-click on a footnote reference or a numbered note's label jumps between them (R9), before the link branch.
+            if event.modifierFlags.contains(.command), event.clickCount == 1, coordinator?.handleFootnoteClick(at: point) == true { return }
             if event.modifierFlags.contains(.command), let link = analysis.link(at: index) {
                 coordinator?.open(destination: link.destination)
                 return

@@ -127,6 +127,9 @@ extension NSAttributedString.Key {
     /// On every line of a callout: its colour. The layout manager draws the first level of the quote bar with it; deeper levels keep
     /// `dwQuoteBarColor`, which every quote line carries.
     static let dwCalloutBar = NSAttributedString.Key("dw.calloutBar")
+    /// On the first character of a hidden footnote reference (`[^label]`) or of a numbered note's hidden label token (`[^label]:`): a
+    /// `FootnoteMark` for the layout manager to draw as the note's number.
+    static let dwFootnote = NSAttributedString.Key("dw.footnote")
 }
 
 /// What the layout manager draws for a foldable header: a chevron (always while the region is folded, otherwise only while
@@ -228,6 +231,40 @@ final class CalloutMark: NSObject {
     override var hash: Int {
         var h = Hasher()
         h.combine(kind); h.combine(iconSide); h.combine(nameWidth)
+        return h.finalize()
+    }
+}
+
+/// What the layout manager draws in place of hidden footnote syntax: the note's number, raised and small for a reference (`¹`), on the
+/// baseline with a period for a definition's label token (`1.`). Attached to the syntax's first character together with a `.kern` that
+/// reserves `advance`, so the number never runs into the next character; the styler measures `width` once, from `font`, and the layout
+/// manager draws with the same numbers. Compares by value, like every attribute the restyle diff looks at (DW-024).
+final class FootnoteMark: NSObject {
+    /// "1" for a reference, "1." for a definition.
+    let text: String
+    let color: NSColor
+    let font: NSFont
+    /// How far the number's baseline sits above the line's.
+    let raise: CGFloat
+    /// The drawn text's width in `font`.
+    let width: CGFloat
+    /// The room the syntax's first character takes: `width` and a little air after a reference.
+    let advance: CGFloat
+
+    init(text: String, color: NSColor, font: NSFont, raise: CGFloat, gap: CGFloat) {
+        self.text = text; self.color = color; self.font = font; self.raise = raise
+        width = (text as NSString).size(withAttributes: [.font: font]).width
+        advance = (width + gap).rounded(.up)
+    }
+
+    override func isEqual(_ object: Any?) -> Bool {
+        guard let o = object as? FootnoteMark else { return false }
+        return text == o.text && color == o.color && font == o.font && raise == o.raise && width == o.width && advance == o.advance
+    }
+
+    override var hash: Int {
+        var h = Hasher()
+        h.combine(text); h.combine(raise); h.combine(advance)
         return h.finalize()
     }
 }

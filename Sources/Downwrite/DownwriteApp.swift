@@ -41,6 +41,8 @@ struct EditorScene: View {
     @AppStorage(Prefs.darkTheme) private var darkTheme = ThemeCatalog.defaultDarkID
     @AppStorage(Prefs.showTOC) private var showTOC = false
     @StateObject private var toc = TOCModel()
+    /// Whether Go to Footnote / Back to Footnote Reference have something to act on in this window.
+    @StateObject private var footnoteMenu = FootnoteMenuState()
     /// Print…, Export as PDF… and Export as HTML… for this window (see `DocumentOutput.swift`).
     @StateObject private var output = DocumentOutputController()
     @ObservedObject private var themeStore = ThemeStore.shared
@@ -55,7 +57,7 @@ struct EditorScene: View {
     }
 
     var body: some View {
-        EditorView(text: $document.text, settings: settings, fileURL: fileURL, toc: toc, sourceMode: sourceMode)
+        EditorView(text: $document.text, settings: settings, fileURL: fileURL, toc: toc, footnoteMenu: footnoteMenu, sourceMode: sourceMode)
             // The editor starts *below* the toolbar/tab bar. The title bar is transparent (so the page colour runs behind the
             // toolbar), which means anything scrolled under it would show straight through.
             .ignoresSafeArea(.container, edges: [.leading, .trailing, .bottom])
@@ -70,6 +72,7 @@ struct EditorScene: View {
             }
             .frame(minWidth: 420, minHeight: 320)
             .focusedSceneObject(output)
+            .focusedSceneObject(footnoteMenu)
             .focusedSceneValue(\.sourceMode, $sourceMode)
             .focusedSceneValue(\.keepOnTop, $keepOnTop)
             .background(WindowLevelSetter(floating: keepOnTop))
@@ -162,6 +165,8 @@ enum Responder {
         NSApp.sendAction(#selector(TableGridView.dwTableCommand(_:)), to: nil, from: TableCommandBox(command))
     }
     static func indent() { NSApp.sendAction(#selector(EditorTextView.dwIndent(_:)), to: nil, from: nil) }
+    static func goToFootnote() { NSApp.sendAction(#selector(EditorTextView.dwGoToFootnote(_:)), to: nil, from: nil) }
+    static func backToFootnoteReference() { NSApp.sendAction(#selector(EditorTextView.dwBackToFootnoteReference(_:)), to: nil, from: nil) }
     static func copyCodeBlock() { NSApp.sendAction(#selector(EditorTextView.dwCopyCodeBlock(_:)), to: nil, from: nil) }
     static func fold() { NSApp.sendAction(#selector(EditorTextView.dwFold(_:)), to: nil, from: nil) }
     static func unfold() { NSApp.sendAction(#selector(EditorTextView.dwUnfold(_:)), to: nil, from: nil) }
@@ -247,11 +252,16 @@ struct TableMenuItems: View {
 }
 
 struct FormatCommands: Commands {
+    @FocusedObject private var footnotes: FootnoteMenuState?
+
     var body: some Commands {
         CommandGroup(replacing: .textFormatting) { FormatMenuItems() }
         // Edit ▸ Copy Code Block: the way to do what the drawn copy control does without seeing or pointing at it.
         CommandGroup(after: .pasteboard) {
             Button("Copy Code Block") { Responder.copyCodeBlock() }.keyboardShortcut("c", modifiers: [.command, .shift])
+            // The jumps a ⌘-click on a footnote makes, from the caret (no shortcut; disabled where there is nothing to jump from).
+            Button("Go to Footnote") { Responder.goToFootnote() }.disabled(footnotes?.canGoToFootnote != true)
+            Button("Back to Footnote Reference") { Responder.backToFootnoteReference() }.disabled(footnotes?.canGoBack != true)
         }
         CommandGroup(after: .textEditing) {
             Menu("Find") {

@@ -8,6 +8,23 @@ import Markdown
 /// ``HTMLSanitizer`` afterwards, together with the markup written here. After each block the renderer writes a block boundary (see
 /// ``HTMLSanitizer/blockBoundary``) so that a broken tag in one block cannot swallow the next. A diagram is a slot, `U+E000 D<n> U+E001`;
 /// the document cannot forge one because every use of these three characters in its text is written as a numeric reference.
+/// The footnote references one export may write: each sentinel `N-k` the table expects, once (`Footnotes.exportText`). The document's body
+/// and every note's body share one, so a reference can be written only once in the whole page.
+final class FootnoteLedger {
+    private var expected: [String: Int] = [:]
+
+    init(_ table: FootnoteTable) {
+        for r in table.references where r.occurrence > 0 { expected["\(r.number)-\(r.occurrence)", default: 0] += 1 }
+    }
+
+    /// Takes `token` if it is still expected.
+    func take(_ token: String) -> Bool {
+        guard let n = expected[token], n > 0 else { return false }
+        expected[token] = n - 1
+        return true
+    }
+}
+
 final class DocumentRenderer {
     private(set) var html = ""
     private(set) var diagrams: [String] = []
@@ -15,20 +32,94 @@ final class DocumentRenderer {
     /// The exact text the tree was parsed from, which `CalloutSyntax` reads where cmark's tree cannot say (the marker's characters).
     private let source: SourceText
     private var nextHeading = 0
+    /// Whether a top-level quote may be a callout: not in a footnote's body, where the editor does not show one either.
+    private let allowsCallouts: Bool
+    /// The number of the first diagram slot this renderer writes (a note's renderer continues the body's numbering).
+    private let firstDiagram: Int
+    /// Which reference sentinels may become references; nil writes none.
+    private let ledger: FootnoteLedger?
+    /// The sentinels the text node being written holds *literally* in the parsed text, as opposed to ones a character reference
+    /// (`&#xE003;`) decoded to: only those can be references.
+    private var literalSentinels: [String: Int] = [:]
+    /// The literal sentinels of a callout's marker node, for the title text made from it (a new node, with no range).
+    private var calloutTitleSentinels: [String: Int] = [:]
 
     static let boundary = "\u{E002}"
     static func slot(_ number: Int) -> String { "\u{E000}D\(number)\u{E001}" }
 
-    init(headingIDs: [String?], source: SourceText) {
+    init(headingIDs: [String?], source: SourceText, allowsCallouts: Bool = true, firstDiagram: Int = 1, ledger: FootnoteLedger? = nil) {
         self.headingIDs = headingIDs
         self.source = source
+        self.allowsCallouts = allowsCallouts
+        self.firstDiagram = firstDiagram
+        self.ledger = ledger
+    }
+
+    /// The sentinels written literally in `node`'s source.
+    private func sentinels(inSourceOf node: Markup) -> [String: Int] {
+        guard let r = node.range else { return [:] }
+        let a = source.offset(line: r.lowerBound.line, column: r.lowerBound.column)
+        let b = source.offset(line: r.upperBound.line, column: r.upperBound.column)
+        guard b > a else { return [:] }
+        let text = source.string(NSRange(location: a, length: b - a))
+        guard text.unicodeScalars.contains(Footnotes.sentinelOpen) else { return [:] }
+        var out: [String: Int] = [:]
+        let ns = NSString(string: text)
+        for m in Self.referenceSentinel.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            out[ns.substring(with: m.range(at: 1)) + "-" + ns.substring(with: m.range(at: 2)), default: 0] += 1
+        }
+        return out
     }
 
     func render(_ document: Document) { blocks(of: document) }
 
+    // MARK: Footnotes
+
+    /// The notes section (footnotes spec R14), after everything else: one `<li id="fn-N">` per numbered note in number order, its body
+    /// rendered from its Markdown like the rest of the document (no heading ids, no callouts), and one back-link per reference at the
+    /// end of its last paragraph, or in a paragraph of its own when it does not end with one.
+    func renderNotes(_ table: FootnoteTable) {
+        guard !table.notes.isEmpty else { return }
+        html += "<section class=\"footnotes\" data-footnotes>\n<ol>\n"
+        endBlock()
+        for note in table.notes {
+            let n = note.number
+            html += "<li id=\"fn-\(n)\">\n"
+            endBlock()
+            let parsed = TableTails.parse(Footnotes.exportMarkdown(of: note, table: table), options: [.disableSmartOpts])
+            let inner = DocumentRenderer(headingIDs: [], source: SourceText(parsed.text), allowsCallouts: false,
+                                         firstDiagram: firstDiagram + diagrams.count, ledger: ledger)
+            let backlinks = (1...max(1, note.references.count)).map { i in
+                i == 1
+                    ? "<a href=\"#fnref-\(n)\" class=\"footnote-backref\" aria-label=\"Back to reference \(n)\">↩</a>"
+                    : "<a href=\"#fnref-\(n)-\(i)\" class=\"footnote-backref\" aria-label=\"Back to reference \(n)-\(i)\">↩<sup>\(i)</sup></a>"
+            }.joined(separator: " ")
+            inner.note(parsed.document, backlinks: backlinks)
+            html += inner.html
+            diagrams += inner.diagrams
+            html += "</li>\n"
+            endBlock()
+        }
+        html += "</ol>\n</section>\n"
+        endBlock()
+    }
+
+    private func note(_ document: Document, backlinks: String) {
+        let kids = Array(document.children)
+        if let last = kids.last as? Paragraph {
+            blocks(Array(kids.dropLast()))
+            html += "<p>" + inlines(of: last) + " " + backlinks + "</p>\n"
+        } else {
+            blocks(kids)
+            html += "<p>" + backlinks + "</p>\n"
+        }
+        endBlock()
+    }
+
     // MARK: Escaping
 
-    private static func isSentinel(_ c: Unicode.Scalar) -> Bool { c.value >= 0xE000 && c.value <= 0xE002 }
+    /// U+E000 to U+E002 are the slot and block markers, U+E003 and U+E004 enclose a footnote reference (`Footnotes.exportText`).
+    private static func isSentinel(_ c: Unicode.Scalar) -> Bool { c.value >= 0xE000 && c.value <= 0xE004 }
 
     private static func escape(_ s: String, quotes: Bool) -> String {
         var needs = false
@@ -117,7 +208,7 @@ final class DocumentRenderer {
             html += "<p>" + inlines(of: p) + "</p>\n"
             endBlock()
         case let q as BlockQuote:
-            if let match = CalloutSyntax.match(q, in: source) {
+            if allowsCallouts, let match = CalloutSyntax.match(q, in: source) {
                 callout(q, match)
             } else {
                 html += "<blockquote>\n"
@@ -156,6 +247,7 @@ final class DocumentRenderer {
         if let first = quote.child(at: 0) as? Paragraph {
             var kids = Array(first.inlineChildren)
             if let marker = kids.first as? Text {               // `[!NOTE] My title` is one text node: drop the marker and the space
+                calloutTitleSentinels = sentinels(inSourceOf: marker)
                 var rest = Substring(marker.string)
                 rest = rest.firstIndex(of: "]").map { rest[rest.index(after: $0)...] } ?? ""
                 rest = rest.drop(while: { $0 == " " || $0 == "\t" })
@@ -183,7 +275,7 @@ final class DocumentRenderer {
         let language = (c.language ?? "").split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "{" }).first.map(String.init) ?? ""
         if language.lowercased() == "mermaid" {
             diagrams.append(c.code.hasSuffix("\n") ? String(c.code.dropLast()) : c.code)
-            html += Self.slot(diagrams.count) + "\n"
+            html += Self.slot(firstDiagram + diagrams.count - 1) + "\n"
         } else {
             html += "<pre><code>" + Self.escapeText(c.code) + "</code></pre>\n"
         }
@@ -249,7 +341,7 @@ final class DocumentRenderer {
         var longest = [Int](repeating: 0, count: max(headCells.count, rows.map(\.count).max() ?? 0))
         for cells in [headCells] + rows {
             for (i, cell) in cells.enumerated() where i < longest.count {
-                for line in Self.plainText(of: cell).components(separatedBy: "\n") { longest[i] = max(longest[i], line.count) }
+                for line in Self.plainText(of: cell).components(separatedBy: "\n") { longest[i] = max(longest[i], Footnotes.drawnLength(line)) }
             }
         }
         let weights = longest.count > PrintStyle.maxWeightedColumns ? "" :
@@ -346,7 +438,11 @@ final class DocumentRenderer {
             case let t as Text:
                 let start = tracking && unit < offsets.count ? offsets[unit] : 0
                 unit += 1
-                out += tracking ? highlightedRuns(t.string, start: start, marked: marked, delimiters: delimiters, linkify: !inLink) : Self.textRun(t.string, linkify: !inLink)
+                if t.string.unicodeScalars.contains(Footnotes.sentinelOpen) {
+                    if t.range == nil { literalSentinels = calloutTitleSentinels; calloutTitleSentinels = [:] } else { literalSentinels = sentinels(inSourceOf: t) }
+                }
+                out += tracking ? highlightedRuns(t.string, start: start, marked: marked, delimiters: delimiters, linkify: !inLink) : textRun(t.string, linkify: !inLink)
+                literalSentinels = [:]
             case is SoftBreak:
                 unit += 1
                 out += "\n"
@@ -409,8 +505,8 @@ final class DocumentRenderer {
             while j < units.count, kind(at: j) == k { j += 1 }
             let run = String(decoding: units[i..<j], as: UTF16.self)
             switch k {
-            case .plain: out += Self.textRun(run, linkify: linkify)
-            case .mark: out += "<mark>" + Self.textRun(run, linkify: linkify) + "</mark>"
+            case .plain: out += textRun(run, linkify: linkify)
+            case .mark: out += "<mark>" + textRun(run, linkify: linkify) + "</mark>"
             case .delimiter: break
             }
             i = j
@@ -418,8 +514,30 @@ final class DocumentRenderer {
         return out
     }
 
-    /// Text, escaped, with each bare URL in it made a link (`https://…`, `www.…`).
-    private static func textRun(_ s: String, linkify: Bool) -> String {
+    private static let referenceSentinel = try! NSRegularExpression(pattern: "\\[\u{E003}([0-9]+)-([0-9]+)\u{E004}\\]")
+
+    /// Text, escaped, with each bare URL in it made a link (`https://…`, `www.…`) and each footnote reference sentinel the reference's
+    /// markup (footnotes spec R13). A sentinel becomes a reference only if the node holds it literally and the ledger still expects it;
+    /// anything else (one decoded from a character reference, a repeat) stays text, its private characters escaped.
+    private func textRun(_ s: String, linkify: Bool) -> String {
+        guard s.unicodeScalars.contains(Footnotes.sentinelOpen) else { return Self.linkified(s, linkify: linkify) }
+        let ns = NSString(string: s)
+        var out = ""
+        var at = 0
+        for m in Self.referenceSentinel.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
+            let n = ns.substring(with: m.range(at: 1)), k = ns.substring(with: m.range(at: 2))
+            let token = n + "-" + k
+            guard let left = literalSentinels[token], left > 0, ledger?.take(token) == true else { continue }
+            literalSentinels[token] = left - 1
+            out += Self.linkified(ns.substring(with: NSRange(location: at, length: m.range.location - at)), linkify: linkify)
+            let id = k == "1" ? "fnref-\(n)" : "fnref-\(n)-\(k)"
+            out += "<sup class=\"footnote-ref\"><a href=\"#fn-\(n)\" id=\"\(id)\">\(n)</a></sup>"
+            at = NSMaxRange(m.range)
+        }
+        return out + Self.linkified(ns.substring(from: at), linkify: linkify)
+    }
+
+    private static func linkified(_ s: String, linkify: Bool) -> String {
         guard linkify, s.contains("http") || s.contains("www.") else { return escapeText(s) }
         let ns = NSString(string: s)
         var out = ""
