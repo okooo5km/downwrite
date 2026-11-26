@@ -31,4 +31,41 @@ public enum HeadingAnchor {
             return id
         }
     }
+
+    /// The anchor of each heading of a document (R9): its explicit id (`{#id}`) if it has one, else its slug. Explicit ids are claimed
+    /// first, in document order: the first heading with an id keeps it, a repeat takes `-1`, `-2` … after it. Then each heading without
+    /// an id takes its slug the way `unique` does, so a slug that equals any id in the document is suffixed too. A suffix never lands
+    /// on an explicit id or on a slug that some other heading has by its own title. An anchor in `reserved` (the export's footnote ids) is
+    /// never given: a heading whose id or slug is one takes the next free suffix. Without any explicit id this is `unique` of the slugs.
+    public static func anchors(for headings: [HeadingInfo], reserved claimedElsewhere: Set<String> = []) -> [String?] {
+        let explicit = headings.map { $0.id.flatMap { $0.isEmpty ? nil : $0 } }
+        let slugs = headings.indices.map { explicit[$0] == nil ? slug(headings[$0].title) : "" }
+        var reserved = Set(slugs.filter { !$0.isEmpty })
+        reserved.formUnion(explicit.compactMap { $0 })
+        reserved.formUnion(claimedElsewhere)
+        var used = claimedElsewhere
+        var nextSuffix: [String: Int] = [:]
+        func claim(_ name: String) -> String {
+            if used.insert(name).inserted { return name }
+            var n = nextSuffix[name, default: 1]
+            while reserved.contains("\(name)-\(n)") || used.contains("\(name)-\(n)") { n += 1 }
+            let anchor = "\(name)-\(n)"
+            used.insert(anchor)
+            nextSuffix[name] = n + 1
+            return anchor
+        }
+        var out = [String?](repeating: nil, count: headings.count)
+        for i in headings.indices { if let id = explicit[i] { out[i] = claim(id) } }
+        for i in headings.indices where explicit[i] == nil && !slugs[i].isEmpty { out[i] = claim(slugs[i]) }
+        return out
+    }
+
+    /// The heading a `#fragment` link goes to: the first whose anchor is exactly `fragment`, failing that the first whose anchor is
+    /// `fragment` lower-cased (the editor's case-insensitive reading of a slug).
+    public static func resolve(_ fragment: String, in anchors: [String?]) -> Int? {
+        guard !fragment.isEmpty else { return nil }
+        if let i = anchors.firstIndex(where: { $0 == fragment }) { return i }
+        let lowered = fragment.lowercased()
+        return anchors.firstIndex { $0 == lowered }
+    }
 }

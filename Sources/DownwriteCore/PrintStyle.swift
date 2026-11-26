@@ -10,6 +10,24 @@ public enum PrintStyle {
     private static let sansSerif = "-apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,Helvetica,Arial,sans-serif"
     private static let monospace = "ui-monospace,Menlo,Consolas,\"Liberation Mono\",monospace"
 
+    /// The class names the export page's own stylesheet uses (every class selector in it, either target), plus `toc`; a class in a
+    /// heading's attribute block that is one of these, or starts with `dw-` or `callout`, is dropped from the exported heading so a
+    /// document cannot borrow the page's look (`{.keep}`, `{.dw-table}`).
+    public static let reservedClassNames: Set<String> = {
+        var names: Set<String> = ["toc"]
+        let pattern = try! NSRegularExpression(pattern: "\\.([A-Za-z_][A-Za-z0-9_-]*)")
+        for css in [css(for: .screen), css(for: .print)] {
+            let ns = NSString(string: css)
+            for m in pattern.matches(in: css, range: NSRange(location: 0, length: ns.length)) { names.insert(ns.substring(with: m.range(at: 1))) }
+        }
+        return names
+    }()
+
+    /// Whether `name` may not be carried into the export as a heading class: `reservedClassNames`, and anything starting `dw-` or `callout`.
+    public static func isReservedClass(_ name: String) -> Bool {
+        reservedClassNames.contains(name) || name.hasPrefix("dw-") || name.hasPrefix("callout")
+    }
+
     public static func css(for target: DocumentHTML.Target) -> String {
         let p = Palette.palette(for: .light)
         let isPrint = target == .print
@@ -24,6 +42,8 @@ public enum PrintStyle {
             "h1{font-size:2em}h2{font-size:1.55em}h3{font-size:1.3em}h4{font-size:1.15em}h5{font-size:1em}h6{font-size:.9em}",
             "p,ul,ol,dl,pre,blockquote,details,.dw-table,.dw-diagram{margin:0 0 .8em}",
             "ul,ol{padding-left:1.6em}li{margin:.15em 0}li>ul,li>ol{margin-bottom:0}",
+            // A `[TOC]` placeholder: a plain nested list of links, indented per level.
+            "nav.toc{margin:0 0 .8em}nav.toc ul{list-style:none;padding-left:0;margin:0}nav.toc ul ul{padding-left:1.4em}nav.toc a[href]{text-decoration:none}",
             "summary{font-weight:600}",
             "a[href]{color:\(p.link.css);text-decoration:underline}",
             "mark{background:\(p.highlightBackground.css);color:inherit;border-radius:3px;padding:0 .1em}",
