@@ -336,6 +336,35 @@ final class HTMLCardTests: XCTestCase {
         XCTAssertEqual(cards(h).count, 1)
     }
 
+    /// V3/V4: a table within the limits is never cut off. The card's room covers the page's whole height.
+    private func assertTallCardIsNotCut(_ csv: String, rows: Int) async throws {
+        let h = EditorHarness(text: "```csv\n\(csv)\n```\n\nafter\n")
+        closeWhenDone(h)
+        h.pinColumnWidth()
+        h.select(h.index(of: "after"))
+        let ok = await waitUntil(timeout: 90) { self.reserved(h, 0) > 30 }
+        XCTAssertTrue(ok, "the CSV card never reported a height: \(h.coordinator.overlay.reservedHeights)")
+        let card = try XCTUnwrap(cards(h).first)
+        let n = await card.evaluate("document.querySelectorAll('tr').length") as? Int
+        XCTAssertEqual(n, rows, "every row is in the page")
+        let page = await card.evaluate("Math.ceil(document.documentElement.scrollHeight)") as? Double
+        let room = Double(reserved(h, 0))
+        XCTAssertGreaterThan(page ?? 0, 20_000, "the table is taller than any other HTML card may be")
+        XCTAssertGreaterThanOrEqual(room, (page ?? .infinity) - 1, "the card reserves the page's whole height (room \(room), page \(page ?? -1))")
+    }
+
+    func testATwoThousandRowCSVCardIsNeverCutOff() async throws {
+        let csv = (0..<2_000).map { "row \($0),Ann Example,ann@example.com,a note of some length" }.joined(separator: "\n")
+        try await assertTallCardIsNotCut(csv, rows: 2_000)
+    }
+
+    func testTheTallestTableTheLimitsAllowIsNeverCutOff() async throws {
+        // One column of about 120 characters per row: the byte limit (256 KB) allows 2,000 such rows, each wrapping to several lines.
+        let csv = (0..<2_000).map { "r\($0) " + String(repeating: "word ", count: 23) }.joined(separator: "\n")
+        XCTAssertLessThanOrEqual(csv.utf8.count, DataTable.maxBytes)
+        try await assertTallCardIsNotCut(csv, rows: 2_000)
+    }
+
     func testABlankOrOverLimitCSVFenceIsAnOrdinaryCodeBlock() {
         let wide = (1...65).map { "c\($0)" }.joined(separator: ",")
         let h = EditorHarness(text: "```csv\n\n```\n\n```csv\n\(wide)\n```\n\nafter\n")

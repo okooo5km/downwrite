@@ -430,6 +430,19 @@ final class HTMLSanitizerTests: XCTestCase {
         }
     }
 
+    /// The plan's proof for the new output: a CSV block whose cells are markup, and a definition list, go through the sanitiser as the
+    /// export writes them (the table is `DataTableHTML.table` of the parsed block; the list is `<dl>`/`<dt>`/`<dd>`, all allowed).
+    func testACSVTableWithScriptCellsAndADefinitionListSurviveOrAreCleaned() throws {
+        let csv = "a,b\n\"<script>alert(1)</script>\",<img src=x onerror=alert(1)>\n"
+        let table = DataTableHTML.table(try XCTUnwrap(DataTable.parse(csv, tsv: false)))
+        XCTAssertFalse(table.contains("<script") || table.contains("<img"), "the cells are escaped text")
+        XCTAssertEqual(clean(table), table, "escaped cells pass through unchanged")
+        assertSafe(clean(table), from: table)
+        let list = "<dl>\n<dt>Term</dt>\n<dd>Meaning &lt;script&gt;</dd>\n</dl>\n"
+        XCTAssertEqual(clean(list), list)
+        XCTAssertEqual(clean("<dl><dt>T<script>x</script></dt><dd onclick=x>D</dd></dl>"), "<dl><dt>T</dt><dd>D</dd></dl>")
+    }
+
     func testEveryAdversarialInputPassesTheIndependentCheck() {
         let seeds = SanitizerCorpus.dangerous + SanitizerCorpus.benign
         for s in seeds { assertSafe(clean(s), from: s) ; assertSafe(clean(s, openDetails: true), from: s) }
@@ -473,6 +486,11 @@ enum SanitizerCorpus {
         "<img src=\"javascript:alert(1)\"><video src=\"vbscript:x\">", "<title>t</title><frameset><frame src=x></frameset>",
         "<a href=\"jav&#9;ascript:alert(1)\">x</a><a href=\"java\nscript:alert(1)\">y</a>", "<noscript><p title=\"</noscript><img onerror=x>\"></noscript>",
         "<math><mi xlink:href=\"javascript:alert(1)\">x</mi></math>", "<script src=x>", "<style>", "<!--", "<img src=x onerror=alert(1)",
+        // The markup of a CSV/TSV table with hostile cells written raw (as if a renderer had forgotten to escape them) and of a definition list.
+        "<div class=\"dw-table\"><table><thead><tr><th><script>alert(1)</script></th></tr></thead><tbody><tr><td><img src=x onerror=alert(1)></td>"
+            + "<td><a href=\"javascript:alert(1)\">x</a></td></tr></tbody></table></div>",
+        "<dl><dt><script>alert(1)</script></dt><dd><img src=x onerror=alert(1)>text</dd><dd><a href=\"&#x6A;avascript:x\">y</a></dd></dl>",
+        "<dl><dt>Term<dd><style>p{}</style>one<dd><scr<script>ipt>x</scr</script>ipt>",
     ]
     static let benign = [
         "<p align=\"center\"><img src=\"local.png\"></p>", "<details><summary>More</summary><p>text</p></details>", "plain text with & and < and >",
@@ -480,6 +498,9 @@ enum SanitizerCorpus {
         "<svg viewBox=\"0 0 1 1\"><path d=\"M0 0\"/></svg>", "<b>b</b><i>i</i><u>u</u><sub>s</sub><sup>p</sup>", "<br/><hr><br />", "&lt;b&gt; &amp; &copy;",
         "<blockquote class=\"callout callout-note\">\n<p class=\"callout-title\"><span class=\"callout-type\">Note</span> My <strong>title</strong></p>\n<p>body</p>\n</blockquote>\n",
         "<blockquote class=\"callout callout-warning\">\n<p class=\"callout-title\"><span class=\"callout-type\">Warning</span></p>\n</blockquote>\n",
+        // What the export writes for a CSV block with `<script>` cells (escaped as text) and for a definition list.
+        DataTableHTML.table(DataTable(rows: [["a", "<script>alert(1)</script>"], ["<img src=x onerror=alert(1)>", "\"q\" & </td></tr></table>"]])),
+        "<dl>\n<dt>Term <strong>one</strong></dt>\n<dd>Definition with <code>code</code> &amp; <a href=\"https://example.com\">a link</a></dd>\n<dd>Second</dd>\n</dl>\n",
     ]
 }
 

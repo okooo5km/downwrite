@@ -111,8 +111,8 @@ extension SelfTest {
             let app = coordinator.analysis.dataTables
             check(app.count == expected && app.count == MarkdownAnalyzer.analyze(csvText).dataTables.count,
                   "extensions: the window finds the data tables Core and the corpus name", detail: "\(app.count) vs \(expected)")
-            let reserved = await waitUntil(timeout: 30) { app.allSatisfy { (coordinator.overlay.reservedHeights[$0.lastLine] ?? 0) > 14 } }
-            let short = app.filter { (coordinator.overlay.reservedHeights[$0.lastLine] ?? 0) <= 14 }.map(\.firstLine)
+            let reserved = await waitUntil(timeout: 30) { app.allSatisfy { (coordinator.overlay.reservedHeights[$0.firstLine] ?? 0) > 14 } }
+            let short = app.filter { (coordinator.overlay.reservedHeights[$0.firstLine] ?? 0) <= 14 }.map(\.firstLine)
             check(reserved, "extensions: every CSV card reserves its room", detail: "short at lines \(short)")
             if let t = app.first {
                 let source = coordinator.analysis.lines[t.firstLine + 1].range.location

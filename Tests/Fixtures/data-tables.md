@@ -167,12 +167,6 @@ a,b
   1,2
   ```
 
-## unclosed-fence table 2x2
-
-```csv
-a,b
-1,2
-
 ## blank-body code
 
 ```csv
@@ -214,3 +208,9 @@ a,b
 graph TD
   A --> B
 ```
+
+## unclosed-fence table 2x2
+
+```csv
+a,b
+1,2

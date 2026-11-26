@@ -201,3 +201,7 @@ see https://example.com :tada:
 ## strike emoji 🎉
 
 ~~:tada:~~
+
+## html-anchor-text emoji 🎉
+
+x <a href="https://example.com/u">:tada:</a> y

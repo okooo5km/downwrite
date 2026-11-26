@@ -1150,6 +1150,15 @@ private struct Builder {
 
     // MARK: Extensions (highlight, bare URLs, math)
 
+    /// True when a link's source is a CommonMark autolink: `<scheme:…>` or `<name@host>`, with no whitespace inside. An `<a href="…">`
+    /// pair (which also starts with `<`) has a space and is not one.
+    static func isAutolinkSource(_ text: String) -> Bool {
+        guard text.hasPrefix("<"), text.hasSuffix(">"), text.count > 2 else { return false }
+        let inner = text.dropFirst().dropLast()
+        guard !inner.contains(where: { $0 == " " || $0 == "\t" || $0 == "\n" || $0 == "\r" || $0 == "<" || $0 == ">" }) else { return false }
+        return inner.contains("@") || inner.contains(":")
+    }
+
     /// `firstLink`: the first entry of `links` recorded for this container (its autolinks are among the ones after it).
     private mutating func extensions(in container: NSRange, protected: [NSRange], firstLink: Int) {
         var units = Array(src.units[container.location..<NSMaxRange(container)])
@@ -1182,8 +1191,8 @@ private struct Builder {
         for m in InlineExtensions.mathInline.matches(in: s, range: whole) { addSpan(shift(m.range), .math) }
 
         // `:shortcode:` emoji (E1, E2), on the same buffer (code, link destinations and inline HTML are already masked), but never in a
-        // bare URL or an autolink (`<https://…>` is a `Link` whose text is the URL; its source starts with `<`).
-        let autolinks = links[firstLink...].filter { $0.range.length > 0 && src.units[$0.range.location] == 60 }.map(\.range)
+        // bare URL or an autolink (`<https://…>` is a `Link` whose text is the URL). A link written as `<a href>…</a>` is not one: its text counts as text (E1).
+        let autolinks = links[firstLink...].filter { $0.range.length > 0 && Self.isAutolinkSource(src.string($0.range)) }.map(\.range)
         for hit in Emoji.shortcodes(in: units) {
             let r = shift(hit.range)
             guard !bareURLs.contains(where: { NSIntersectionRange($0, r).length > 0 }),

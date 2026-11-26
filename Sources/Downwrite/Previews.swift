@@ -438,7 +438,8 @@ final class DiagramOverlay {
                 guard !Task.isCancelled, let e = self.entries[key], e.kind == kind, e.style == style else { return }
                 card = e.view
                 if let height, height >= 2 {
-                    reserved = min(height, 20_000) + 14
+                    // (A data table is never cut off: its rows are bounded by `DataTable.maxRows`; other HTML keeps the 20,000 pt cap.)
+                    reserved = min(height, DataTableHTML.isCard(source) ? CGFloat(DataTableHTML.maxCardHeight) : 20_000) + 14
                 } else {
                     e.view.showError(height == nil ? "Could not render this HTML" : "Nothing to show — this HTML draws no content", palette: self.palette)
                 }

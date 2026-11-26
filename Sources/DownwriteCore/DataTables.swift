@@ -170,6 +170,13 @@ public enum DataTableHTML {
         return style + "</style>" + table(t)
     }
 
+    /// True for the source of a data-table card (what `card` writes), as against any other HTML block.
+    public static func isCard(_ source: String) -> Bool { source.hasPrefix("<style>.dw-table") }
+
+    /// How tall a card may reserve (points). The row limit (`DataTable.maxRows`, 2,000) and the byte limit (`maxBytes`, 256 KB) bound a table,
+    /// and a row of wrapped text in a narrow column can take 100 pt, so 400,000 covers every table the limits allow (V3: never truncated).
+    public static let maxCardHeight: Double = 400_000
+
     private static func lines(of cell: String) -> [String] {
         guard cell.contains(where: { $0 == "\n" || $0 == "\r" || $0 == "\r\n" }) else { return [cell] }
         return cell.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").components(separatedBy: "\n")
