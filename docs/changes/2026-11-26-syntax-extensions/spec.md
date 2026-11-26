@@ -124,3 +124,4 @@ Boss approved these with `plan.md` ("Spec corrections proposed"); they override 
 3. **D1:** the first paragraph of a callout is never a definition list; later paragraphs of a callout can be.
 4. **E5:** two contrived inputs may differ between editor and export and are pinned by tests, not fixed: a `*`/`_` directly against a shortcode, and a shortcode inside a reference link's label.
 5. **V1:** all trailing empty lines of a CSV/TSV block are ignored, not only the last one.
+6. **V4:** the editor card shows at most 200 rows × 30 columns: a bigger table shows its header, its first 200 rows and first 30 columns, and a footer line ("Showing 200 of 1,999 rows and 30 of 64 columns"). The export stays complete (`<table>` with every row and column). Coordinator/Boss instruction, 2026-11-26.
