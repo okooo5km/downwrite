@@ -115,28 +115,27 @@ private func detectDiagramType(_ text: String) -> _DiagramRoutingType {
     return .flowchart
 }
 
-private func buildColors(_ options: RenderOptions) -> DiagramColors {
-    DiagramColors(
-        bg: options.bg ?? _IndexDefaults.bg,
-        fg: options.fg ?? _IndexDefaults.fg,
-        line: options.line,
-        accent: options.accent,
-        muted: options.muted,
-        surface: options.surface,
-        border: options.border
-    )
-}
+// DW: `buildColors` removed; the theme is a `DiagramTheme` (DiagramTheme.swift), resolved once per render.
 
 func renderMermaidSVG(
     _ text: String,
     _ options: RenderOptions = RenderOptions()
 ) throws -> String {
+    // DW: the colour options are upstream's hex strings; they become a `DiagramTheme` (unparseable ones are left out).
+    let theme = DiagramTheme(strings: options.bg, options.fg, options.line, options.accent, options.muted,
+                             options.surface, options.border)
+    return try renderMermaidSVG(text, theme: theme, options)
+}
+
+func renderMermaidSVG(
+    _ text: String,
+    theme diagramTheme: DiagramTheme,
+    _ options: RenderOptions = RenderOptions()
+) throws -> String {
     // DW: `_ = ElkSwift.version` removed (ELK is not vendored).
 
     let decodedText = _decodeXML(text)
-    let colors = buildColors(options)
-    let font = options.font ?? "Inter"
-    let transparent = options.transparent ?? false
+    let theme = ResolvedTheme(diagramTheme)  // DW: concrete colours (plan D4); `font`/`transparent` are gone
     let diagramType = detectDiagramType(decodedText)
 
     let lines = decodedText
@@ -148,23 +147,23 @@ func renderMermaidSVG(
     case .sequence:
         let diagram = try parseSequenceDiagram(lines)
         let positioned = try layoutSequenceDiagram(diagram, options)
-        return try renderSequenceSvg(positioned, colors, font, transparent)
+        return try renderSequenceSvg(positioned, theme)
     case .class:
         let diagram = try parseClassDiagram(lines)
         let positioned = try layoutClassDiagramSync(diagram, options: options)
-        return try renderClassSvg(positioned, colors, font, transparent)
+        return try renderClassSvg(positioned, theme)
     case .er:
         let diagram = try parseErDiagram(lines)
         let positioned = try layoutErDiagramSync(diagram, options: options)
-        return try renderErSvg(positioned, colors, font, transparent)
+        return try renderErSvg(positioned, theme)
     case .xychart:
         let chart = parseXYChart(lines)
         let positioned = layoutXYChart(chart, options)
-        return renderXYChartSvg(positioned, colors, font, transparent, interactive: options.interactive ?? false)
+        return renderXYChartSvg(positioned, theme)
     case .flowchart:
         let graph = try parseMermaid(decodedText)
         let positioned = try layoutGraphSync(graph, options)
-        return try renderSvg(positioned, colors, font, transparent)
+        return try renderSvg(positioned, theme)
     }
 }
 

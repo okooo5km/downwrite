@@ -100,11 +100,43 @@ local change is marked with a `// DW:` comment in the file; `grep -rn "// DW:" .
     draws the pill there, falling back to the path's midpoint as upstream did. Upstream drew it at the path's midpoint,
     which need not be where the layout made room for it.
 
+11. **Concrete colours and a self-contained SVG (plan D4, step 4; spec R5, R6).** The six writers
+    (`src_renderer.swift`, `src_sequence_renderer.swift`, `src_class_renderer.swift`, `src_er_renderer.swift`,
+    `src_xychart_renderer.swift`) and `src_index.swift`:
+    - take a `ResolvedTheme` (`Sources/DownwriteDiagrams/DiagramTheme.swift`) instead of `DiagramColors`, `font`,
+      `transparent` and xychart's `interactive`; every `var(--…)` (95 lines, 130 references) is the resolved colour as
+      `#rrggbb`. `renderMermaidSVG(_:theme:_:)` is the entry; the old `renderMermaidSVG(_:_:)` builds a `DiagramTheme`
+      from `RenderOptions`' hex strings.
+    - `src_theme.swift`: `buildStyleBlock` (the `<style>` block, the Google Fonts `@import`, the font rules and the
+      `color-mix()` variables), `svgOpenTag` (the root's `style="--bg:…"` and `background:var(--bg)`) and
+      `_formatNumber` are deleted; the root is `SVGWriter.openTag` (`viewBox`, `width`, `height`, no background).
+    - No `class` or `data-*` attribute is written (45 `class=` and 56 `data-*` sites in the writers); the `<g>` wrappers stay.
+    - xychart: its `<style>` (twelve rules, the `--xychart-color-N` variables, hover rules) is written as attributes on
+      each element; the interactive output (hit areas, `<title>` tooltips, tooltip writers, `_formatTipValue`'s
+      `NumberFormatter`) and the root's `data-xychart-colors` are gone; `_r` writes through `SVGWriter.number`; the
+      zero-radius bar path uses absolute `L` instead of relative `h`/`v`; `text-anchor` is one of the three SVG values.
+    - ER: an attribute's comment was a `<g><title>` hover tooltip and is no longer drawn; the key badge text is escaped
+      (upstream wrote it raw).
+    - Every `<text>` carries `font-family` (`SVGWriter.sans`, or `SVGWriter.mono` where upstream had `class="mono"`);
+      `original_src_multiline_utils.renderMultilineText` gained a `font:` parameter for it.
+    - Every `Double` interpolated into SVG text in these files goes through `SVGWriter.number` (a `fileprivate`
+      `DefaultStringInterpolation.appendInterpolation(_: Double)` in each file): at most two decimals, no `-0`, no
+      exponent, locale-free.
+    - Source text is escaped by `SVGWriter.text` (`escapeXml` and xychart's `_escapeXml` call it): the XML characters
+      plus `=` → `&#61;` and `:` → `&#58;`, so `DocumentAssemble.unsafeSVG` cannot match a label; the class member
+      separator `: ` is written `&#58; ` too.
+    - `style`/`classDef`/`linkStyle` values reach the flowchart writer only through `ResolvedTheme.userColor` (hex or
+      a CSS colour name, else dropped) and `userLength` (0…20); other keys are dropped.
+12. **Labels are literal text (spec R6).** `normalizeBrTags` keeps only the line breaks (`<br>`, `<br/>`, `\n`):
+    upstream's removal of `<sub>`/`<sup>`/`<small>`/`<mark>` and its Markdown-to-tag pass (`**`, `*`, `~~`) are gone,
+    and so is the formatting-tag reader in `renderLineContent` (`hasFormatTags`, `parseInlineFormatting`,
+    `StyledSegment`); `measureMultilineText` measures the line as written (its `stripFormattingTags` is gone). The
+    sequence parser's `_normalizeBrTags` (which turned `<br/>` into a literal `<br>`) and the notes'
+    `_brTagsToNewlines` now give line breaks for `<br>` variants and `\n` in every label, and a multi-line message
+    label grows upward from where a one-line label sits.
+
 ## Pending (later steps of the plan)
 
-- `src_xychart_renderer.swift`: a `NumberFormatter` (locale-dependent) formats interactive tooltip values; interactive
-  output is removed in step 4 (D4), with one fixed number formatter of our own.
-- The `<style>` block, the Google Fonts `@import`, `var(--…)` colours, `class` and `data-*` attributes (D4, step 4).
 - Parser quirks pinned by fixtures later (D10): statements are split on `;` as well as newlines, the whole source is
   XML-entity-decoded before parsing, and a node's label is taken from its first mention.
 - ER parser: `_parseCardinality` compares the sorted marker characters and accepts `o{`/`{o` but not `}o`, so a

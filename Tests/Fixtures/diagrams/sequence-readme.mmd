@@ -1,0 +1,16 @@
+sequenceDiagram
+    participant A as Alice
+    participant B as Bob
+    participant C as Carol
+    A->>+B: Hello Bob
+    B->>+C: Ask Carol
+    C-->>B: Answer
+    Note over A,B: A note
+    loop Every minute
+        A->>B: ping
+    end
+    alt ok
+        B->>A: pong
+    else fail
+        B-xA: error
+    end

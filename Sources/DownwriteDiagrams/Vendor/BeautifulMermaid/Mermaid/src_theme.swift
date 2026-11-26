@@ -252,76 +252,8 @@ class original_src_theme {
         )
     }
 
-    static func buildStyleBlock(_ font: String, _ hasMonoFont: Bool) -> String {
-        let encodedFont = font.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? font
-
-        var fontImports: [String] = [
-            "@import url('https://fonts.googleapis.com/css2?family=\(encodedFont):wght@400;500;600;700&amp;display=swap');"
-        ]
-        if hasMonoFont {
-            fontImports.append(
-                "@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;display=swap');"
-            )
-        }
-
-        let derivedVars = """
-            /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
-            --_text:          var(--fg);
-            --_text-sec:      var(--muted, color-mix(in srgb, var(--fg) \(MIX.textSec)%, var(--bg)));
-            --_text-muted:    var(--muted, color-mix(in srgb, var(--fg) \(MIX.textMuted)%, var(--bg)));
-            --_text-faint:    color-mix(in srgb, var(--fg) \(MIX.textFaint)%, var(--bg));
-            --_line:          var(--line, color-mix(in srgb, var(--fg) \(MIX.line)%, var(--bg)));
-            --_arrow:         var(--accent, color-mix(in srgb, var(--fg) \(MIX.arrow)%, var(--bg)));
-            --_node-fill:     var(--surface, color-mix(in srgb, var(--fg) \(MIX.nodeFill)%, var(--bg)));
-            --_node-stroke:   var(--border, color-mix(in srgb, var(--fg) \(MIX.nodeStroke)%, var(--bg)));
-            --_group-fill:    var(--bg);
-            --_group-hdr:     color-mix(in srgb, var(--fg) \(MIX.groupHeader)%, var(--bg));
-            --_inner-stroke:  color-mix(in srgb, var(--fg) \(MIX.innerStroke)%, var(--bg));
-            --_key-badge:     color-mix(in srgb, var(--fg) \(MIX.keyBadge)%, var(--bg));
-        """
-
-        var lines: [String] = [
-            "<style>",
-            "  \(fontImports.joined(separator: "\n  "))",
-            "  text { font-family: '\(font)', system-ui, sans-serif; }",
-        ]
-        if hasMonoFont {
-            lines.append("  .mono { font-family: 'JetBrains Mono', 'SF Mono', 'Fira Code', ui-monospace, monospace; }")
-        }
-        lines.append("  svg {\(derivedVars)")
-        lines.append("  }")
-        lines.append("</style>")
-        return lines.joined(separator: "\n")
-    }
-
-    static func svgOpenTag(
-        _ width: Double,
-        _ height: Double,
-        _ colors: DiagramColors,
-        _ transparent: Bool? = nil
-    ) -> String {
-        let styleVars = [
-            "--bg:\(colors.bg)",
-            "--fg:\(colors.fg)",
-            colors.line.map { "--line:\($0)" } ?? "",
-            colors.accent.map { "--accent:\($0)" } ?? "",
-            colors.muted.map { "--muted:\($0)" } ?? "",
-            colors.surface.map { "--surface:\($0)" } ?? "",
-            colors.border.map { "--border:\($0)" } ?? "",
-        ].filter { !$0.isEmpty }.joined(separator: ";")
-
-        let bgStyle = (transparent ?? false) ? "" : ";background:var(--bg)"
-        let widthStr = _formatNumber(width)
-        let heightStr = _formatNumber(height)
-
-        return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 \(widthStr) \(heightStr)\" " +
-            "width=\"\(widthStr)\" height=\"\(heightStr)\" style=\"\(styleVars)\(bgStyle)\">"
-    }
-
-    private static func _formatNumber(_ value: Double) -> String {
-        if value.rounded() == value {
-            return String(Int(value))
-        }
-        return String(value)
-    }
+    // DW: `buildStyleBlock` (the `<style>` block with the Google Fonts `@import`, the `text`/`.mono` font rules and the
+    // derived `--_*` variables as `color-mix()`), `svgOpenTag` (the root's `style="--bg:…"` and `background:var(--bg)`)
+    // and `_formatNumber` were removed: the writers emit concrete colours from `ResolvedTheme` (DiagramTheme.swift),
+    // a `font-family` on every `<text>`, and the root through `SVGWriter.openTag` (plan D4, spec R5).
 }

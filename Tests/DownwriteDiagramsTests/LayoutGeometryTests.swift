@@ -381,7 +381,10 @@ struct LayoutScene {
 
     static func all() throws -> [LayoutScene] {
         if let cache { return cache }
-        let scenes = try fixtures().map { try scene($0) }
+        // The laid-out graph types only: sequence, xychart and the hostile-label fixtures have no graph layout.
+        let laidOut = Set(Kind.allCases.map(\.rawValue))
+        let scenes = try fixtures().filter { laidOut.contains($0.name.split(separator: "-").first.map(String.init) ?? "") }
+            .map { try scene($0) }
         cache = scenes
         return scenes
     }

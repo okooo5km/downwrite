@@ -1,0 +1,9 @@
+flowchart TD
+    A["<script>alert(1)</script>"] --> B[x onerror=alert(1)]
+    B -->|javascript:alert(1)| C["&quot; onload=&quot;x"]
+    C --> D["<img src=x onerror=y>"]
+    D -- "</text><script>" --> E[JavaScript:void]
+    subgraph S ["<svg onload=alert(1)>"]
+        F[" onclick = go"]
+    end
+    E --> F

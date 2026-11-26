@@ -3,6 +3,11 @@
 import Foundation
 // DW: the ElkSwift module import was removed (ELK is not vendored; elkLayoutSync is ElkToDagre.swift).
 
+// DW: every Double written into the SVG goes through `SVGWriter.number` (two decimals at most, locale-free; R2).
+fileprivate extension DefaultStringInterpolation {
+    mutating func appendInterpolation(_ value: Double) { appendLiteral(SVGWriter.number(value)) }
+}
+
 private enum _ClassFont {
     static let memberSize: Double = 11
     static let memberWeight: Int = 400
@@ -10,52 +15,38 @@ private enum _ClassFont {
     static let annotationWeight: Int = 500
 }
 
+// DW: takes the resolved theme (concrete colours, plan D4) instead of `DiagramColors`, `font` and `transparent`.
 func renderClassSvg(
     _ diagram: PositionedClassDiagram,
-    _ colors: DiagramColors,
-    _ font: String = "Inter",
-    _ transparent: Bool = false
+    _ theme: ResolvedTheme
 ) throws -> String {
-    try _renderClassSvgEntry(diagram, colors, font, transparent)
+    try _renderClassSvgEntry(diagram, theme)
 }
 
 private func _renderClassSvgEntry(
     _ diagram: PositionedClassDiagram,
-    _ colors: DiagramColors,
-    _ font: String,
-    _ transparent: Bool
+    _ theme: ResolvedTheme
 ) throws -> String {
     var parts: [String] = []
 
-    let themedColors = original_src_theme.DiagramColors(
-        bg: colors.bg,
-        fg: colors.fg,
-        line: colors.line,
-        accent: colors.accent,
-        muted: colors.muted,
-        surface: colors.surface,
-        border: colors.border
-    )
-
-    parts.append(original_src_theme.svgOpenTag(diagram.width, diagram.height, themedColors, transparent))
-    parts.append(original_src_theme.buildStyleBlock(font, true))
+    parts.append(SVGWriter.openTag(width: diagram.width, height: diagram.height))
     parts.append("<defs>")
-    parts.append(_relationshipMarkerDefs())
+    parts.append(_relationshipMarkerDefs(theme))
     parts.append("</defs>")
 
     for rel in diagram.relationships {
-        let rendered = _renderRelationship(rel)
+        let rendered = _renderRelationship(rel, theme)
         if !rendered.isEmpty {
             parts.append(rendered)
         }
     }
 
     for cls in diagram.classes {
-        parts.append(_renderClassBox(cls))
+        parts.append(_renderClassBox(cls, theme))
     }
 
     for rel in diagram.relationships {
-        let rendered = _renderRelationshipLabels(rel)
+        let rendered = _renderRelationshipLabels(rel, theme)
         if !rendered.isEmpty {
             parts.append(rendered)
         }
@@ -65,22 +56,22 @@ private func _renderClassSvgEntry(
     return parts.joined(separator: "\n")
 }
 
-private func _relationshipMarkerDefs() -> String {
+private func _relationshipMarkerDefs(_ theme: ResolvedTheme) -> String {
     "  <marker id=\"cls-inherit\" markerWidth=\"12\" markerHeight=\"10\" refX=\"12\" refY=\"5\" orient=\"auto-start-reverse\">\n" +
-        "    <polygon points=\"0 0, 12 5, 0 10\" fill=\"var(--bg)\" stroke=\"var(--_arrow)\" stroke-width=\"1.5\" />\n" +
+        "    <polygon points=\"0 0, 12 5, 0 10\" fill=\"\(theme.bg.svg)\" stroke=\"\(theme.arrow.svg)\" stroke-width=\"1.5\" />\n" +
         "  </marker>\n" +
         "  <marker id=\"cls-composition\" markerWidth=\"12\" markerHeight=\"10\" refX=\"0\" refY=\"5\" orient=\"auto-start-reverse\">\n" +
-        "    <polygon points=\"6 0, 12 5, 6 10, 0 5\" fill=\"var(--_arrow)\" stroke=\"var(--_arrow)\" stroke-width=\"1\" />\n" +
+        "    <polygon points=\"6 0, 12 5, 6 10, 0 5\" fill=\"\(theme.arrow.svg)\" stroke=\"\(theme.arrow.svg)\" stroke-width=\"1\" />\n" +
         "  </marker>\n" +
         "  <marker id=\"cls-aggregation\" markerWidth=\"12\" markerHeight=\"10\" refX=\"0\" refY=\"5\" orient=\"auto-start-reverse\">\n" +
-        "    <polygon points=\"6 0, 12 5, 6 10, 0 5\" fill=\"var(--bg)\" stroke=\"var(--_arrow)\" stroke-width=\"1.5\" />\n" +
+        "    <polygon points=\"6 0, 12 5, 6 10, 0 5\" fill=\"\(theme.bg.svg)\" stroke=\"\(theme.arrow.svg)\" stroke-width=\"1.5\" />\n" +
         "  </marker>\n" +
         "  <marker id=\"cls-arrow\" markerWidth=\"8\" markerHeight=\"6\" refX=\"8\" refY=\"3\" orient=\"auto-start-reverse\">\n" +
-        "    <polyline points=\"0 0, 8 3, 0 6\" fill=\"none\" stroke=\"var(--_arrow)\" stroke-width=\"1.5\" />\n" +
+        "    <polyline points=\"0 0, 8 3, 0 6\" fill=\"none\" stroke=\"\(theme.arrow.svg)\" stroke-width=\"1.5\" />\n" +
         "  </marker>"
 }
 
-private func _renderClassBox(_ cls: PositionedClassNode) -> String {
+private func _renderClassBox(_ cls: PositionedClassNode, _ theme: ResolvedTheme) -> String {
     let x = cls.x
     let y = cls.y
     let width = cls.width
@@ -89,28 +80,25 @@ private func _renderClassBox(_ cls: PositionedClassNode) -> String {
     let attrHeight = cls.attrHeight
 
     var parts: [String] = []
-    let annotationAttr = cls.annotation.map { " data-annotation=\"\(_escapeAttr($0))\"" } ?? ""
-    parts.append(
-        "<g class=\"class-node\" data-id=\"\(_escapeAttr(cls.id))\" data-label=\"\(_escapeAttr(cls.label))\"\(annotationAttr)>"
-    )
+    parts.append("<g>")  // DW: was `class="class-node"` with `data-id/-label/-annotation`
 
     parts.append(
         "  <rect x=\"\(x)\" y=\"\(y)\" width=\"\(width)\" height=\"\(height)\" " +
-            "rx=\"0\" ry=\"0\" fill=\"var(--_node-fill)\" stroke=\"var(--_node-stroke)\" stroke-width=\"\(original_src_styles.STROKE_WIDTHS.outerBox)\" />"
+            "rx=\"0\" ry=\"0\" fill=\"\(theme.nodeFill.svg)\" stroke=\"\(theme.nodeStroke.svg)\" stroke-width=\"\(original_src_styles.STROKE_WIDTHS.outerBox)\" />"
     )
 
     parts.append(
         "  <rect x=\"\(x)\" y=\"\(y)\" width=\"\(width)\" height=\"\(headerHeight)\" " +
-            "rx=\"0\" ry=\"0\" fill=\"var(--_group-hdr)\" stroke=\"var(--_node-stroke)\" stroke-width=\"\(original_src_styles.STROKE_WIDTHS.outerBox)\" />"
+            "rx=\"0\" ry=\"0\" fill=\"\(theme.groupHeader.svg)\" stroke=\"\(theme.nodeStroke.svg)\" stroke-width=\"\(original_src_styles.STROKE_WIDTHS.outerBox)\" />"
     )
 
     var nameY = y + headerHeight / 2
     if let annotation = cls.annotation {
         let annotY = y + 12
         parts.append(
-            "  <text x=\"\(x + width / 2)\" y=\"\(annotY)\" text-anchor=\"middle\" dy=\"\(original_src_styles.TEXT_BASELINE_SHIFT)\" " +
+            "  <text x=\"\(x + width / 2)\" y=\"\(annotY)\" \(SVGWriter.sans) text-anchor=\"middle\" dy=\"\(original_src_styles.TEXT_BASELINE_SHIFT)\" " +
                 "font-size=\"\(_ClassFont.annotationSize)\" font-weight=\"\(_ClassFont.annotationWeight)\" " +
-                "font-style=\"italic\" fill=\"var(--_text-muted)\">&lt;&lt;\(original_src_multiline_utils.escapeXml(annotation))&gt;&gt;</text>"
+                "font-style=\"italic\" fill=\"\(theme.textMuted.svg)\">&lt;&lt;\(original_src_multiline_utils.escapeXml(annotation))&gt;&gt;</text>"
         )
         nameY = y + headerHeight / 2 + 6
     }
@@ -121,61 +109,61 @@ private func _renderClassBox(_ cls: PositionedClassNode) -> String {
             cx: x + width / 2,
             cy: nameY,
             fontSize: original_src_styles.FONT_SIZES.nodeLabel,
-            attrs: "text-anchor=\"middle\" font-size=\"\(original_src_styles.FONT_SIZES.nodeLabel)\" font-weight=\"700\" fill=\"var(--_text)\""
+            attrs: "text-anchor=\"middle\" font-size=\"\(original_src_styles.FONT_SIZES.nodeLabel)\" font-weight=\"700\" fill=\"\(theme.text.svg)\""
         )
     )
 
     let attrTop = y + headerHeight
     parts.append(
         "  <line x1=\"\(x)\" y1=\"\(attrTop)\" x2=\"\(x + width)\" y2=\"\(attrTop)\" " +
-            "stroke=\"var(--_node-stroke)\" stroke-width=\"\(original_src_styles.STROKE_WIDTHS.innerBox)\" />"
+            "stroke=\"\(theme.nodeStroke.svg)\" stroke-width=\"\(original_src_styles.STROKE_WIDTHS.innerBox)\" />"
     )
 
     let memberRowH = 20.0
     for (i, member) in cls.attributes.enumerated() {
         let memberY = attrTop + 4 + Double(i) * memberRowH + memberRowH / 2
-        parts.append("  " + _renderMember(member, x + CLS.boxPadX, memberY))
+        parts.append("  " + _renderMember(member, x + CLS.boxPadX, memberY, theme))
     }
 
     let methodTop = attrTop + attrHeight
     parts.append(
         "  <line x1=\"\(x)\" y1=\"\(methodTop)\" x2=\"\(x + width)\" y2=\"\(methodTop)\" " +
-            "stroke=\"var(--_node-stroke)\" stroke-width=\"\(original_src_styles.STROKE_WIDTHS.innerBox)\" />"
+            "stroke=\"\(theme.nodeStroke.svg)\" stroke-width=\"\(original_src_styles.STROKE_WIDTHS.innerBox)\" />"
     )
 
     for (i, member) in cls.methods.enumerated() {
         let memberY = methodTop + 4 + Double(i) * memberRowH + memberRowH / 2
-        parts.append("  " + _renderMember(member, x + CLS.boxPadX, memberY))
+        parts.append("  " + _renderMember(member, x + CLS.boxPadX, memberY, theme))
     }
 
     parts.append("</g>")
     return parts.joined(separator: "\n")
 }
 
-private func _renderMember(_ member: ClassMember, _ x: Double, _ y: Double) -> String {
+private func _renderMember(_ member: ClassMember, _ x: Double, _ y: Double, _ theme: ResolvedTheme) -> String {
     let fontStyle = member.isAbstract ? " font-style=\"italic\"" : ""
     let decoration = member.isStatic ? " text-decoration=\"underline\"" : ""
 
     var spans: [String] = []
     if !member.visibility.isEmpty {
-        spans.append("<tspan fill=\"var(--_text-faint)\">\(original_src_multiline_utils.escapeXml(member.visibility)) </tspan>")
+        spans.append("<tspan fill=\"\(theme.textFaint.svg)\">\(original_src_multiline_utils.escapeXml(member.visibility)) </tspan>")
     }
 
     let displayName = member.isMethod
         ? "\(member.name)(\(member.params ?? ""))"
         : member.name
-    spans.append("<tspan fill=\"var(--_text-sec)\">\(original_src_multiline_utils.escapeXml(displayName))</tspan>")
+    spans.append("<tspan fill=\"\(theme.textSec.svg)\">\(original_src_multiline_utils.escapeXml(displayName))</tspan>")
 
     if let type = member.type, !type.isEmpty {
-        spans.append("<tspan fill=\"var(--_text-faint)\">: </tspan>")
-        spans.append("<tspan fill=\"var(--_text-muted)\">\(original_src_multiline_utils.escapeXml(type))</tspan>")
+        spans.append("<tspan fill=\"\(theme.textFaint.svg)\">&#58; </tspan>")  // DW: the separator as `&#58;`, like every `:` in the SVG text (R6)
+        spans.append("<tspan fill=\"\(theme.textMuted.svg)\">\(original_src_multiline_utils.escapeXml(type))</tspan>")
     }
 
-    return "<text x=\"\(x)\" y=\"\(y)\" class=\"mono\" dy=\"\(original_src_styles.TEXT_BASELINE_SHIFT)\" " +
+    return "<text x=\"\(x)\" y=\"\(y)\" \(SVGWriter.mono) dy=\"\(original_src_styles.TEXT_BASELINE_SHIFT)\" " +
         "font-size=\"\(_ClassFont.memberSize)\" font-weight=\"\(_ClassFont.memberWeight)\"\(fontStyle)\(decoration)>\(spans.joined())</text>"
 }
 
-private func _renderRelationship(_ rel: PositionedClassRelationship) -> String {
+private func _renderRelationship(_ rel: PositionedClassRelationship, _ theme: ResolvedTheme) -> String {
     if rel.points.count < 2 {
         return ""
     }
@@ -188,24 +176,8 @@ private func _renderRelationship(_ rel: PositionedClassRelationship) -> String {
     let markerAt = rel.markerAt.lowercased() == "from" ? "from" : "to"
     let markers = _getRelationshipMarkers(type, markerAt)
 
-    var dataAttrs: [String] = [
-        "class=\"class-relationship\"",
-        "data-from=\"\(_escapeAttr(rel.from))\"",
-        "data-to=\"\(_escapeAttr(rel.to))\"",
-        "data-type=\"\(_escapeAttr(rel.type))\"",
-        "data-marker-at=\"\(_escapeAttr(markerAt))\"",
-    ]
-    if let label = rel.label, !label.isEmpty {
-        dataAttrs.append("data-label=\"\(_escapeAttr(label))\"")
-    }
-    if let fromCardinality = rel.fromCardinality, !fromCardinality.isEmpty {
-        dataAttrs.append("data-from-cardinality=\"\(_escapeAttr(fromCardinality))\"")
-    }
-    if let toCardinality = rel.toCardinality, !toCardinality.isEmpty {
-        dataAttrs.append("data-to-cardinality=\"\(_escapeAttr(toCardinality))\"")
-    }
-
-    return "<polyline \(dataAttrs.joined(separator: " ")) points=\"\(pathData)\" fill=\"none\" stroke=\"var(--_line)\" " +
+    // DW: upstream's `class="class-relationship"` and `data-*` attributes are not written.
+    return "<polyline points=\"\(pathData)\" fill=\"none\" stroke=\"\(theme.line.svg)\" " +
         "stroke-width=\"\(original_src_styles.STROKE_WIDTHS.connector)\"\(dashArray)\(markers) />"
 }
 
@@ -235,7 +207,7 @@ private func _getMarkerDefId(_ type: String) -> String? {
     }
 }
 
-private func _renderRelationshipLabels(_ rel: PositionedClassRelationship) -> String {
+private func _renderRelationshipLabels(_ rel: PositionedClassRelationship, _ theme: ResolvedTheme) -> String {
     let hasLabel = rel.label.map { !$0.isEmpty } ?? false
     let hasFrom = rel.fromCardinality.map { !$0.isEmpty } ?? false
     let hasTo = rel.toCardinality.map { !$0.isEmpty } ?? false
@@ -253,7 +225,7 @@ private func _renderRelationshipLabels(_ rel: PositionedClassRelationship) -> St
                 cx: pos.x,
                 cy: pos.y - 8,
                 fontSize: original_src_styles.FONT_SIZES.edgeLabel,
-                attrs: "font-size=\"\(original_src_styles.FONT_SIZES.edgeLabel)\" text-anchor=\"middle\" font-weight=\"\(original_src_styles.FONT_WEIGHTS.edgeLabel)\" fill=\"var(--_text-muted)\""
+                attrs: "font-size=\"\(original_src_styles.FONT_SIZES.edgeLabel)\" text-anchor=\"middle\" font-weight=\"\(original_src_styles.FONT_WEIGHTS.edgeLabel)\" fill=\"\(theme.textMuted.svg)\""
             )
         )
     }
@@ -268,7 +240,7 @@ private func _renderRelationshipLabels(_ rel: PositionedClassRelationship) -> St
                 cx: p.x + offset.x,
                 cy: p.y + offset.y,
                 fontSize: original_src_styles.FONT_SIZES.edgeLabel,
-                attrs: "font-size=\"\(original_src_styles.FONT_SIZES.edgeLabel)\" text-anchor=\"middle\" font-weight=\"\(original_src_styles.FONT_WEIGHTS.edgeLabel)\" fill=\"var(--_text-muted)\""
+                attrs: "font-size=\"\(original_src_styles.FONT_SIZES.edgeLabel)\" text-anchor=\"middle\" font-weight=\"\(original_src_styles.FONT_WEIGHTS.edgeLabel)\" fill=\"\(theme.textMuted.svg)\""
             )
         )
     }
@@ -283,7 +255,7 @@ private func _renderRelationshipLabels(_ rel: PositionedClassRelationship) -> St
                 cx: p.x + offset.x,
                 cy: p.y + offset.y,
                 fontSize: original_src_styles.FONT_SIZES.edgeLabel,
-                attrs: "font-size=\"\(original_src_styles.FONT_SIZES.edgeLabel)\" text-anchor=\"middle\" font-weight=\"\(original_src_styles.FONT_WEIGHTS.edgeLabel)\" fill=\"var(--_text-muted)\""
+                attrs: "font-size=\"\(original_src_styles.FONT_SIZES.edgeLabel)\" text-anchor=\"middle\" font-weight=\"\(original_src_styles.FONT_WEIGHTS.edgeLabel)\" fill=\"\(theme.textMuted.svg)\""
             )
         )
     }
@@ -325,10 +297,8 @@ class original_src_class_renderer {
     // - export function renderClassSvg
     static func renderClassSvg(
         _ diagram: PositionedClassDiagram,
-        _ colors: DiagramColors,
-        _ font: String = "Inter",
-        _ transparent: Bool = false
+        _ theme: ResolvedTheme
     ) throws -> String {
-        try _renderClassSvgEntry(diagram, colors, font, transparent)
+        try _renderClassSvgEntry(diagram, theme)
     }
 }

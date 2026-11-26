@@ -107,10 +107,11 @@ final class VendoredRenderTests: XCTestCase {
     /// `activationStacks` loop; the vendored parser reads only the `->>+` / `->>-`
     /// form, not `activate X` lines) and xychart dots (sparse lines).
     func testTheReorderedPathsAreExercised() throws {
-        let sequence = try renderMermaidSVG(Self.sources[2].source)
-        XCTAssertEqual(sequence.components(separatedBy: "class=\"activation\"").count - 1, 2)
+        let lines = LayoutScene.lines(Self.sources[2].source)
+        let sequence = try layoutSequenceDiagram(try parseSequenceDiagram(lines), RenderOptions())
+        XCTAssertEqual(sequence.activations.count, 2)
         let chart = try renderMermaidSVG(Self.sources[5].source)
-        XCTAssertEqual(chart.components(separatedBy: "class=\"xychart-dot").count - 1, 10)
+        XCTAssertEqual(chart.components(separatedBy: "r=\"5\"").count - 1, 10)  // the dots (r 5; grid dots are r 1.5)
     }
 
     /// The flowchart's sibling subgraphs go through the adapter's compound path.

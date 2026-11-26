@@ -3,18 +3,15 @@
 import Foundation
 // DW: the ElkSwift module import was removed (ELK is not vendored; elkLayoutSync is ElkToDagre.swift).
 
+// DW: every Double written into the SVG goes through `SVGWriter.number` (two decimals at most, locale-free; R2).
+fileprivate extension DefaultStringInterpolation {
+    mutating func appendInterpolation(_ value: Double) { appendLiteral(SVGWriter.number(value)) }
+}
+
 class original_src_multiline_utils {
     init() {}
 
     // DW: `__elkVersion` marker removed (ELK is not vendored).
-
-    private struct StyledSegment {
-        var text: String
-        var bold: Bool
-        var italic: Bool
-        var underline: Bool
-        var strikethrough: Bool
-    }
 
     static func normalizeBrTags(_ label: String) -> String {
         let unquoted: String
@@ -27,12 +24,10 @@ class original_src_multiline_utils {
         var result = unquoted
         result = regexReplace(result, pattern: #"<br\s*/?>"#, template: "\n", options: [.caseInsensitive])
         result = result.replacingOccurrences(of: "\\n", with: "\n")
-        result = regexReplace(result, pattern: #"</?(?:sub|sup|small|mark)\s*>"#, template: "", options: [.caseInsensitive])
-
-        // Markdown formatting -> HTML tags (order matters)
-        result = regexReplace(result, pattern: #"\*\*(.+?)\*\*"#, template: "<b>$1</b>")
-        result = regexReplace(result, pattern: #"\*([^\s*](?:[^*]*[^\s*])?)\*"#, template: "<i>$1</i>")
-        result = regexReplace(result, pattern: #"~~(.+?)~~"#, template: "<s>$1</s>")
+        // DW: upstream also deleted `<sub>`/`<sup>`/`<small>`/`<mark>` tags and turned `**x**`, `*x*` and `~~x~~` into
+        // `<b>`/`<i>`/`<s>`, which the writer then drew as bold/italic/struck tspans. Spec R6: only `<br>`, `<br/>` and
+        // `\n` are line breaks and any other markup is literal text (Markdown in labels is out of scope), so both
+        // passes are gone and a label is drawn as written.
 
         return result
     }
@@ -47,12 +42,7 @@ class original_src_multiline_utils {
     }
 
     static func escapeXml(_ text: String) -> String {
-        text
-            .replacingOccurrences(of: "&", with: "&amp;")
-            .replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
-            .replacingOccurrences(of: "\"", with: "&quot;")
-            .replacingOccurrences(of: "'", with: "&#39;")
+        SVGWriter.text(text)  // DW: was the five XML characters only; `SVGWriter.text` also encodes `=` and `:` (R6)
     }
 
     static func renderMultilineText(
@@ -61,12 +51,13 @@ class original_src_multiline_utils {
         cy: Double,
         fontSize: Double,
         attrs: String,
-        baselineShift: Double = 0.35
+        baselineShift: Double = 0.35,
+        font: String = SVGWriter.sans  // DW: every <text> names its font (the `<style>` rule is gone)
     ) -> String {
         let lines = text.components(separatedBy: "\n")
         if lines.count == 1 {
             let dy = fontSize * baselineShift
-            return "<text x=\"\(cx)\" y=\"\(cy)\" \(attrs) dy=\"\(dy)\">\(renderLineContent(text))</text>"
+            return "<text x=\"\(cx)\" y=\"\(cy)\" \(font) \(attrs) dy=\"\(dy)\">\(renderLineContent(text))</text>"
         }
 
         let lineHeight = fontSize * original_src_text_metrics.LINE_HEIGHT_RATIO
@@ -78,7 +69,7 @@ class original_src_multiline_utils {
             tspans.append("<tspan x=\"\(cx)\" dy=\"\(dy)\">\(renderLineContent(line))</tspan>")
         }
 
-        return "<text x=\"\(cx)\" y=\"\(cy)\" \(attrs)>\(tspans.joined())</text>"
+        return "<text x=\"\(cx)\" y=\"\(cy)\" \(font) \(attrs)>\(tspans.joined())</text>"
     }
 
     static func renderMultilineTextWithBackground(
@@ -101,122 +92,11 @@ class original_src_multiline_utils {
     }
 
     private static func renderLineContent(_ line: String) -> String {
-        if !hasFormatTags(line) {
-            return escapeXml(line)
-        }
-
-        let segments = parseInlineFormatting(line)
-        if segments.isEmpty {
-            return ""
-        }
-
-        let allPlain = segments.allSatisfy { !$0.bold && !$0.italic && !$0.underline && !$0.strikethrough }
-        if allPlain {
-            return segments.map { escapeXml($0.text) }.joined()
-        }
-
-        return segments.map { seg in
-            let escaped = escapeXml(seg.text)
-            if !seg.bold && !seg.italic && !seg.underline && !seg.strikethrough {
-                return escaped
-            }
-
-            var attrs: [String] = []
-            if seg.bold {
-                attrs.append("font-weight=\"bold\"")
-            }
-            if seg.italic {
-                attrs.append("font-style=\"italic\"")
-            }
-            var deco: [String] = []
-            if seg.underline {
-                deco.append("underline")
-            }
-            if seg.strikethrough {
-                deco.append("line-through")
-            }
-            if !deco.isEmpty {
-                attrs.append("text-decoration=\"\(deco.joined(separator: " "))\"")
-            }
-
-            return "<tspan \(attrs.joined(separator: " "))>\(escaped)</tspan>"
-        }.joined()
+        // DW: a label is literal text (R6): no formatting tags are read, every character is escaped.
+        escapeXml(line)
     }
 
-    private static func hasFormatTags(_ line: String) -> Bool {
-        guard let regex = try? NSRegularExpression(
-            pattern: #"</?(?:b|strong|i|em|u|s|del)\s*>"#,
-            options: [.caseInsensitive]
-        ) else {
-            return false
-        }
-        let range = NSRange(line.startIndex..<line.endIndex, in: line)
-        return regex.firstMatch(in: line, options: [], range: range) != nil
-    }
-
-    private static func parseInlineFormatting(_ line: String) -> [StyledSegment] {
-        guard let regex = try? NSRegularExpression(
-            pattern: #"<(\/)?(?:(b|strong)|(i|em)|(u)|(s|del))\s*>"#,
-            options: [.caseInsensitive]
-        ) else {
-            return [StyledSegment(text: line, bold: false, italic: false, underline: false, strikethrough: false)]
-        }
-
-        var segments: [StyledSegment] = []
-        var bold = false
-        var italic = false
-        var underline = false
-        var strikethrough = false
-        var lastUtf16Index = 0
-
-        let fullRange = NSRange(line.startIndex..<line.endIndex, in: line)
-        let matches = regex.matches(in: line, options: [], range: fullRange)
-
-        for match in matches {
-            if match.range.location > lastUtf16Index {
-                let start = String.Index(utf16Offset: lastUtf16Index, in: line)
-                let end = String.Index(utf16Offset: match.range.location, in: line)
-                if start <= end {
-                let text = String(line[start..<end])
-                segments.append(
-                    StyledSegment(text: text, bold: bold, italic: italic, underline: underline, strikethrough: strikethrough)
-                )
-                }
-            }
-
-            let isClosing = rangeText(line, match.range(at: 1)) != nil
-            if rangeText(line, match.range(at: 2)) != nil {
-                bold = !isClosing
-            } else if rangeText(line, match.range(at: 3)) != nil {
-                italic = !isClosing
-            } else if rangeText(line, match.range(at: 4)) != nil {
-                underline = !isClosing
-            } else if rangeText(line, match.range(at: 5)) != nil {
-                strikethrough = !isClosing
-            }
-
-            lastUtf16Index = match.range.location + match.range.length
-        }
-
-        if lastUtf16Index < NSString(string: line).length {  // DW: was a bridging cast to NSString (not on Linux corelibs)
-            let start = String.Index(utf16Offset: lastUtf16Index, in: line)
-            let text = String(line[start...])
-            segments.append(
-                StyledSegment(text: text, bold: bold, italic: italic, underline: underline, strikethrough: strikethrough)
-            )
-        }
-
-        return segments
-    }
-
-    private static func rangeText(_ source: String, _ range: NSRange) -> String? {
-        guard range.location != NSNotFound,
-              let r = Range(range, in: source)
-        else {
-            return nil
-        }
-        return String(source[r])
-    }
+    // DW: `hasFormatTags`, `parseInlineFormatting` and `rangeText` (the formatting-tag reader) were removed with it.
 
     private static func regexReplace(
         _ source: String,

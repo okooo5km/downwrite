@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 225.88 629.4" width="225.88" height="629.4">
+<defs>
+  <marker id="arrowhead" markerWidth="8" markerHeight="5" refX="7" refY="2.5" orient="auto">
+    <polygon points="0 0, 8 2.5, 0 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+  <marker id="arrowhead-start" markerWidth="8" markerHeight="5" refX="1" refY="2.5" orient="auto-start-reverse">
+    <polygon points="8 0, 0 2.5, 8 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+</defs>
+<g>
+  <rect x="40" y="104.9" width="145.88" height="181.8" rx="0" ry="0" fill="#ffffff" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="40" y="104.9" width="145.88" height="28" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="52" y="118.9" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="600" fill="#7d7d7f" dy="4.2">Group one</text>
+</g>
+<g>
+  <rect x="59" y="407.6" width="107.87" height="181.8" rx="0" ry="0" fill="#ffffff" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="59" y="407.6" width="107.87" height="28" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="71" y="421.6" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="600" fill="#7d7d7f" dy="4.2">Group two</text>
+</g>
+<polyline points="112.94,76.9 112.94,104.9" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="112.94,185.8 112.94,233.8" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="112.94,286.7 112.94,342.7" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="112.94,379.6 112.94,407.6" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="112.94,488.5 112.94,536.5" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<g>
+  <rect x="76.09" y="40" width="73.69" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="112.94" y="58.45" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Start</text>
+</g>
+<g>
+  <rect x="54.54" y="342.7" width="116.8" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="112.94" y="361.15" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">After group</text>
+</g>
+<g>
+  <rect x="72.19" y="148.9" width="81.5" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="112.94" y="167.35" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Inside</text>
+</g>
+<g>
+  <rect x="56" y="233.8" width="113.88" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="112.94" y="252.25" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Also inside</text>
+</g>
+<g>
+  <rect x="79.31" y="451.6" width="67.26" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="112.94" y="470.05" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Left</text>
+</g>
+<g>
+  <rect x="75" y="536.5" width="75.87" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="112.94" y="554.95" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Right</text>
+</g>
+</svg>

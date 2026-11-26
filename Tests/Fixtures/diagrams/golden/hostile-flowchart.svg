@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 284.42 642" width="284.42" height="642">
+<defs>
+  <marker id="arrowhead" markerWidth="8" markerHeight="5" refX="7" refY="2.5" orient="auto">
+    <polygon points="0 0, 8 2.5, 0 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+  <marker id="arrowhead-start" markerWidth="8" markerHeight="5" refX="1" refY="2.5" orient="auto-start-reverse">
+    <polygon points="8 0, 0 2.5, 8 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+</defs>
+<g>
+  <rect x="63.11" y="505.1" width="158.2" height="96.9" rx="0" ry="0" fill="#ffffff" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="63.11" y="505.1" width="158.2" height="28" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="75.11" y="519.1" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="600" fill="#7d7d7f" dy="4.2">&lt;svg onload&#61;alert(1)&gt;</text>
+</g>
+<polyline points="142.21,76.9 142.21,124.9" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="142.21,161.8 142.21,240.1" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="142.21,277 142.21,325" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="142.21,361.9 142.21,440.2" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="142.21,477.1 142.21,549.1" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<g>
+  <rect x="86.13" y="185.8" width="112.15" height="30.3" rx="2" ry="2" fill="#ffffff" stroke="#e5e5e5" stroke-width="1" />
+  <text x="142.21" y="200.95" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="400" fill="#7d7d7f" dy="3.85">javascript&#58;alert(1)</text>
+</g>
+<g>
+  <rect x="89.99" y="385.9" width="104.45" height="30.3" rx="2" ry="2" fill="#ffffff" stroke="#e5e5e5" stroke-width="1" />
+  <text x="142.21" y="401.05" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="400" fill="#7d7d7f" dy="3.85">&lt;/text&gt;&lt;script&gt;</text>
+</g>
+<g>
+  <rect x="40" y="40" width="204.42" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="142.21" y="58.45" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">&lt;script&gt;alert(1)&lt;/script&gt;</text>
+</g>
+<g>
+  <rect x="63.69" y="124.9" width="157.03" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="142.21" y="143.35" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">x onerror&#61;alert(1)</text>
+</g>
+<g>
+  <rect x="81.7" y="240.1" width="121.02" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="142.21" y="258.55" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">&quot; onload&#61;&quot;x</text>
+</g>
+<g>
+  <rect x="45.06" y="325" width="194.3" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="142.21" y="343.45" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">&lt;img src&#61;x onerror&#61;y&gt;</text>
+</g>
+<g>
+  <rect x="70.08" y="440.2" width="144.26" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="142.21" y="458.65" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">JavaScript&#58;void</text>
+</g>
+<g>
+  <rect x="79.11" y="549.1" width="126.2" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="142.21" y="567.55" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55"> onclick &#61; go</text>
+</g>
+</svg>

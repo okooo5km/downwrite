@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 697.18 116.9" width="697.18" height="116.9">
+<defs>
+  <marker id="arrowhead" markerWidth="8" markerHeight="5" refX="7" refY="2.5" orient="auto">
+    <polygon points="0 0, 8 2.5, 0 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+  <marker id="arrowhead-start" markerWidth="8" markerHeight="5" refX="1" refY="2.5" orient="auto-start-reverse">
+    <polygon points="8 0, 0 2.5, 8 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+  <marker id="arrowhead-23ff0000" markerWidth="8" markerHeight="5" refX="7" refY="2.5" orient="auto">
+    <polygon points="0 0, 8 2.5, 0 5" fill="#ff0000" stroke="#ff0000" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+  <marker id="arrowhead-start-23ff0000" markerWidth="8" markerHeight="5" refX="1" refY="2.5" orient="auto-start-reverse">
+    <polygon points="8 0, 0 2.5, 8 5" fill="#ff0000" stroke="#ff0000" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+  <marker id="arrowhead-23ff3366" markerWidth="8" markerHeight="5" refX="7" refY="2.5" orient="auto">
+    <polygon points="0 0, 8 2.5, 0 5" fill="#ff3366" stroke="#ff3366" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+  <marker id="arrowhead-start-23ff3366" markerWidth="8" markerHeight="5" refX="1" refY="2.5" orient="auto-start-reverse">
+    <polygon points="8 0, 0 2.5, 8 5" fill="#ff3366" stroke="#ff3366" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+</defs>
+<polyline points="127.04,58.45 175.04,58.45" fill="none" stroke="#ff3366" stroke-width="3" marker-end="url(#arrowhead-23ff3366)" />
+<polyline points="316.88,58.45 364.88,58.45" fill="none" stroke="#ff0000" stroke-width="1" marker-end="url(#arrowhead-23ff0000)" />
+<polyline points="470.04,58.45 518.04,58.45" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<g>
+  <rect x="40" y="40" width="87.04" height="36.9" rx="0" ry="0" fill="#fde68a" stroke="#b45309" stroke-width="2" />
+  <text x="83.52" y="58.45" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#78350f" dy="4.55">Hex fill</text>
+</g>
+<g>
+  <rect x="175.04" y="40" width="141.83" height="36.9" rx="0" ry="0" fill="#add8e6" stroke="#000080" stroke-width="0.75" />
+  <text x="245.96" y="58.45" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#00008b" dy="4.55">Named colours</text>
+</g>
+<g>
+  <rect x="364.88" y="40" width="105.16" height="36.9" rx="0" ry="0" fill="#ff99ff" stroke="#333333" stroke-width="0.75" />
+  <text x="417.46" y="58.45" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Short hex</text>
+</g>
+<g>
+  <rect x="518.04" y="40" width="139.14" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="20" />
+  <text x="587.61" y="58.45" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Ignored values</text>
+</g>
+</svg>

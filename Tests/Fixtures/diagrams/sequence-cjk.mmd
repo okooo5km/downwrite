@@ -1,0 +1,9 @@
+sequenceDiagram
+    participant 用户
+    participant 服务器 as 后端服务
+    用户->>服务器: 登录请求
+    服务器-->>用户: 返回令牌
+    Note over 用户,服务器: 使用 HTTPS 加密
+    loop 每五分钟
+        用户->>服务器: 刷新令牌
+    end

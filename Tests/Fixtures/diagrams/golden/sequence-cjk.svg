@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 308.39 309" width="308.39" height="309">
+<defs>
+  <marker id="seq-arrow" markerWidth="8" markerHeight="5" refX="8" refY="2.5" orient="auto-start-reverse">
+    <polygon points="0 0, 8 2.5, 0 5" fill="#47474a" />
+  </marker>
+  <marker id="seq-arrow-open" markerWidth="8" markerHeight="5" refX="8" refY="2.5" orient="auto-start-reverse">
+    <polyline points="0 0, 8 2.5, 0 5" fill="none" stroke="#47474a" stroke-width="1" />
+  </marker>
+</defs>
+<g>
+  <rect x="30" y="199" width="248.39" height="60" rx="0" ry="0" fill="none" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="30" y="199" width="109.78" height="18" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="36" y="208" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="600" fill="#7d7d7f" dy="3.85">loop [每五分钟]</text>
+</g>
+<line x1="80" y1="70" x2="80" y2="279" stroke="#939395" stroke-width="0.75" stroke-dasharray="6 4" />
+<line x1="220" y1="70" x2="220" y2="279" stroke="#939395" stroke-width="0.75" stroke-dasharray="6 4" />
+<g>
+  <line x1="80" y1="90" x2="220" y2="90" stroke="#939395" stroke-width="1" marker-end="url(#seq-arrow)" />
+  <text x="150" y="84" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="400" fill="#a9a9aa" dy="3.85">登录请求</text>
+</g>
+<g>
+  <line x1="220" y1="130" x2="80" y2="130" stroke="#939395" stroke-width="1" stroke-dasharray="6 4" marker-end="url(#seq-arrow)" />
+  <text x="150" y="124" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="400" fill="#a9a9aa" dy="3.85">返回令牌</text>
+</g>
+<g>
+  <line x1="80" y1="239" x2="220" y2="239" stroke="#939395" stroke-width="1" marker-end="url(#seq-arrow)" />
+  <text x="150" y="233" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="400" fill="#a9a9aa" dy="3.85">刷新令牌</text>
+</g>
+<g>
+  <rect x="90" y="134" width="120" height="27" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="0.75" />
+  <polygon points="204,134 210,140 204,140" fill="#e5e5e5" />
+  <text x="150" y="147.5" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="400" fill="#a9a9aa" dy="3.85">使用 HTTPS 加密</text>
+</g>
+<g>
+  <rect x="40" y="30" width="80" height="40" rx="4" ry="4" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="1" />
+  <text x="80" y="50" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="13" text-anchor="middle" font-weight="500" fill="#27272a" dy="4.55">用户</text>
+</g>
+<g>
+  <rect x="171.61" y="30" width="96.79" height="40" rx="4" ry="4" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="1" />
+  <text x="220" y="50" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="13" text-anchor="middle" font-weight="500" fill="#27272a" dy="4.55">后端服务</text>
+</g>
+</svg>

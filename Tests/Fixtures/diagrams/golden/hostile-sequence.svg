@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 465.46 309" width="465.46" height="309">
+<defs>
+  <marker id="seq-arrow" markerWidth="8" markerHeight="5" refX="8" refY="2.5" orient="auto-start-reverse">
+    <polygon points="0 0, 8 2.5, 0 5" fill="#47474a" />
+  </marker>
+  <marker id="seq-arrow-open" markerWidth="8" markerHeight="5" refX="8" refY="2.5" orient="auto-start-reverse">
+    <polyline points="0 0, 8 2.5, 0 5" fill="none" stroke="#47474a" stroke-width="1" />
+  </marker>
+</defs>
+<g>
+  <rect x="30" y="199" width="405.46" height="60" rx="0" ry="0" fill="none" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="30" y="199" width="143.55" height="18" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="36" y="208" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" font-weight="600" fill="#7d7d7f" dy="3.85">loop [&lt;/text&gt;&lt;script&gt;]</text>
+</g>
+<line x1="138.21" y1="70" x2="138.21" y2="279" stroke="#939395" stroke-width="0.75" stroke-dasharray="6 4" />
+<line x1="350.94" y1="70" x2="350.94" y2="279" stroke="#939395" stroke-width="0.75" stroke-dasharray="6 4" />
+<g>
+  <line x1="138.21" y1="90" x2="350.94" y2="90" stroke="#939395" stroke-width="1" marker-end="url(#seq-arrow)" />
+  <text x="244.58" y="84" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="400" fill="#a9a9aa" dy="3.85">javascript&#58;alert(1)</text>
+</g>
+<g>
+  <line x1="350.94" y1="130" x2="138.21" y2="130" stroke="#939395" stroke-width="1" stroke-dasharray="6 4" marker-end="url(#seq-arrow)" />
+  <text x="244.58" y="124" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="400" fill="#a9a9aa" dy="3.85">&quot; onload&#61;&quot;x</text>
+</g>
+<g>
+  <line x1="138.21" y1="239" x2="350.94" y2="239" stroke="#939395" stroke-width="1" marker-end="url(#seq-arrow)" />
+  <text x="244.58" y="233" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="400" fill="#a9a9aa" dy="3.85">ONLOAD&#61;1</text>
+</g>
+<g>
+  <rect x="172" y="134" width="145.16" height="27" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="0.75" />
+  <polygon points="311.16,134 317.16,140 311.16,140" fill="#e5e5e5" />
+  <text x="244.58" y="147.5" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="11" text-anchor="middle" font-weight="400" fill="#a9a9aa" dy="3.85">&lt;img src&#61;x onerror&#61;y&gt;</text>
+</g>
+<g>
+  <rect x="40" y="30" width="196.42" height="40" rx="4" ry="4" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="1" />
+  <text x="138.21" y="50" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="13" text-anchor="middle" font-weight="500" fill="#27272a" dy="4.55">&lt;script&gt;alert(1)&lt;/script&gt;</text>
+</g>
+<g>
+  <rect x="276.42" y="30" width="149.03" height="40" rx="4" ry="4" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="1" />
+  <text x="350.94" y="50" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="13" text-anchor="middle" font-weight="500" fill="#27272a" dy="4.55">x onerror&#61;alert(1)</text>
+</g>
+</svg>

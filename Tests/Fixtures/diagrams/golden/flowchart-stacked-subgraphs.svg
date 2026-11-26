@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 626.74 294.3" width="626.74" height="294.3">
+<defs>
+  <marker id="arrowhead" markerWidth="8" markerHeight="5" refX="7" refY="2.5" orient="auto">
+    <polygon points="0 0, 8 2.5, 0 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+  <marker id="arrowhead-start" markerWidth="8" markerHeight="5" refX="1" refY="2.5" orient="auto-start-reverse">
+    <polygon points="8 0, 0 2.5, 8 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+</defs>
+<g>
+  <rect x="184.58" y="40" width="254.57" height="96.9" rx="0" ry="0" fill="#ffffff" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="184.58" y="40" width="254.57" height="28" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="196.58" y="54" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="600" fill="#7d7d7f" dy="4.2">Web tier</text>
+</g>
+<g>
+  <rect x="184.58" y="157.4" width="242.37" height="96.9" rx="0" ry="0" fill="#ffffff" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="184.58" y="157.4" width="242.37" height="28" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="196.58" y="171.4" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="600" fill="#7d7d7f" dy="4.2">Data tier</text>
+</g>
+<polyline points="128.58,146.9 164.58,146.9 164.58,102.45 200.58,102.45" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="128.58,146.9 164.58,146.9 164.58,219.85 200.58,219.85" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="260.58,102.45 308.58,102.45" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="260.58,219.85 320.78,219.85" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="423.15,102.45 459.15,102.45 459.15,146.9 495.15,146.9" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="410.94,219.85 459.15,219.85 459.15,146.9 495.15,146.9" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<g>
+  <rect x="40" y="128.45" width="88.58" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="84.29" y="146.9" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Source</text>
+</g>
+<g>
+  <rect x="495.15" y="128.45" width="91.59" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="540.95" y="146.9" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Metrics</text>
+</g>
+<g>
+  <rect x="200.58" y="84" width="60" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="230.58" y="102.45" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">A</text>
+</g>
+<g>
+  <rect x="308.58" y="84" width="114.57" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="365.86" y="102.45" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">App server</text>
+</g>
+<g>
+  <rect x="200.58" y="201.4" width="60" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="230.58" y="219.85" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">C</text>
+</g>
+<g>
+  <rect x="320.78" y="201.4" width="90.16" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="365.86" y="219.85" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Replica</text>
+</g>
+</svg>

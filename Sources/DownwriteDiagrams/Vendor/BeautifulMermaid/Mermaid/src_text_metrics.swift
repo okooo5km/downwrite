@@ -131,8 +131,8 @@ class original_src_text_metrics {
 
         var maxWidth = 0.0
         for line in lines {
-            let plain = stripFormattingTags(line)
-            let w = measureTextWidth(plain, fontSize: fontSize, fontWeight: fontWeight)
+            // DW: measured as written; formatting tags are literal text now (R6), so they are not stripped first.
+            let w = measureTextWidth(line, fontSize: fontSize, fontWeight: fontWeight)
             if w > maxWidth {
                 maxWidth = w
             }
@@ -146,11 +146,5 @@ class original_src_text_metrics {
         )
     }
 
-    private static func stripFormattingTags(_ text: String) -> String {
-        guard let regex = try? NSRegularExpression(pattern: #"</?(?:b|strong|i|em|u|s|del)\s*>"#, options: [.caseInsensitive]) else {
-            return text
-        }
-        let range = NSRange(text.startIndex..<text.endIndex, in: text)
-        return regex.stringByReplacingMatches(in: text, options: [], range: range, withTemplate: "")
-    }
+    // DW: `stripFormattingTags` removed (see `measureMultilineText`).
 }

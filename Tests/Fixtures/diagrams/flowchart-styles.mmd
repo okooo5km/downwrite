@@ -1,0 +1,12 @@
+flowchart LR
+    A[Hex fill] --> B[Named colours]
+    B --> C[Short hex]
+    C --> D[Ignored values]
+    classDef warm fill:#fde68a,stroke:#b45309,stroke-width:2px,color:#78350f
+    class A warm
+    style B fill:lightblue,stroke:navy,color:darkblue
+    style C fill:#f9f,stroke:#333
+    style D fill:url(http://example.com/x.svg),stroke:var(--evil),stroke-width:9999px,color:expression(alert(1))
+    linkStyle 0 stroke:#ff3366,stroke-width:3px
+    linkStyle 1 stroke:red
+    linkStyle 2 stroke:javascript:alert(1)

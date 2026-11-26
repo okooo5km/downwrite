@@ -3,6 +3,11 @@
 import Foundation
 // DW: the ElkSwift module import was removed (ELK is not vendored; elkLayoutSync is ElkToDagre.swift).
 
+// DW: every Double written into the SVG goes through `SVGWriter.number` (two decimals at most, locale-free; R2).
+fileprivate extension DefaultStringInterpolation {
+    mutating func appendInterpolation(_ value: Double) { appendLiteral(SVGWriter.number(value)) }
+}
+
 private struct _SvgPoint {
     var x: Double
     var y: Double
@@ -49,38 +54,26 @@ private struct _SvgGraphModel {
     var groups: [_SvgGroup]
 }
 
+// DW: the writer takes the resolved theme (concrete colours, plan D4) instead of upstream's `DiagramColors`, `font`
+// and `transparent`: no `<style>` block, no root `style`, no `class`/`data-*` attributes, colours from the source
+// only after `ResolvedTheme.userColor` has read them.
 func renderSvg(
     _ graph: PositionedGraph,
-    _ colors: DiagramColors,
-    _ font: String = "Inter",
-    _ transparent: Bool = false
+    _ theme: ResolvedTheme
 ) throws -> String {
-    try _renderSvgEntry(graph, colors, font, transparent)
+    try _renderSvgEntry(graph, theme)
 }
 
 private func _renderSvgEntry(
     _ graph: PositionedGraph,
-    _ colors: DiagramColors,
-    _ font: String,
-    _ transparent: Bool
+    _ theme: ResolvedTheme
 ) throws -> String {
-    let model = _extractSvgGraphModel(graph)
+    let model = _sanitizedModel(_extractSvgGraphModel(graph), theme)
     var parts: [String] = []
 
-    let themeColors = original_src_theme.DiagramColors(
-        bg: colors.bg,
-        fg: colors.fg,
-        line: colors.line,
-        accent: colors.accent,
-        muted: colors.muted,
-        surface: colors.surface,
-        border: colors.border
-    )
-
-    parts.append(original_src_theme.svgOpenTag(model.width, model.height, themeColors, transparent))
-    parts.append(original_src_theme.buildStyleBlock(font, false))
+    parts.append(SVGWriter.openTag(width: model.width, height: model.height))
     parts.append("<defs>")
-    parts.append(_arrowMarkerDefs())
+    parts.append(_arrowMarkerDefs(theme))
     // Per-color arrow markers for edges with custom stroke via linkStyle
     var customStrokeColors = Set<String>()
     for edge in model.edges {
@@ -94,29 +87,47 @@ private func _renderSvgEntry(
     parts.append("</defs>")
 
     for group in model.groups {
-        parts.append(_renderGroup(group, font))
+        parts.append(_renderGroup(group, theme))
     }
 
     for edge in model.edges {
-        parts.append(_renderEdge(edge))
+        parts.append(_renderEdge(edge, theme))
     }
 
     for edge in model.edges where edge.label != nil {
-        parts.append(_renderEdgeLabel(edge, font))
+        parts.append(_renderEdgeLabel(edge, theme))
     }
 
     for node in model.nodes {
-        parts.append(_renderNode(node, font))
+        parts.append(_renderNode(node, theme))
     }
 
     parts.append("</svg>")
     return parts.joined(separator: "\n")
 }
 
-private func _arrowMarkerDefs() -> String {
+/// DW: the source's `style`/`classDef`/`linkStyle` values the writer uses (`fill`, `stroke`, `color`,
+/// `stroke-width`), read into concrete values; a value that does not read is dropped, so the theme's colour is used
+/// (R5, R6). Every other key is dropped too (the writer never read them).
+private func _sanitizedModel(_ model: _SvgGraphModel, _ theme: ResolvedTheme) -> _SvgGraphModel {
+    func clean(_ style: [String: String]) -> [String: String] {
+        var out: [String: String] = [:]
+        for key in ["fill", "stroke", "color"] {
+            if let v = style[key], let c = theme.userColor(v) { out[key] = c.svg }
+        }
+        if let v = style["stroke-width"], let w = theme.userLength(v) { out["stroke-width"] = SVGWriter.number(w) }
+        return out
+    }
+    var m = model
+    m.nodes = m.nodes.map { var n = $0; n.inlineStyle = clean(n.inlineStyle); return n }
+    m.edges = m.edges.map { var e = $0; e.inlineStyle = e.inlineStyle.map(clean); return e }
+    return m
+}
+
+private func _arrowMarkerDefs(_ theme: ResolvedTheme) -> String {
     let w = original_src_styles.ARROW_HEAD.width
     let h = original_src_styles.ARROW_HEAD.height
-    let arrowStyle = "fill=\"var(--_arrow)\" stroke=\"var(--_arrow)\" stroke-width=\"0.75\" stroke-linejoin=\"round\""
+    let arrowStyle = "fill=\"\(theme.arrow.svg)\" stroke=\"\(theme.arrow.svg)\" stroke-width=\"0.75\" stroke-linejoin=\"round\""
     let refX = w - 1
     return "  <marker id=\"arrowhead\" markerWidth=\"\(w)\" markerHeight=\"\(h)\" refX=\"\(refX)\" refY=\"\(h / 2)\" orient=\"auto\">\n" +
         "    <polygon points=\"0 0, \(w) \(h / 2), 0 \(h)\" \(arrowStyle) />\n" +
@@ -149,19 +160,18 @@ private func _markerSuffix(_ color: String) -> String {
     }.joined()
 }
 
-private func _renderGroup(_ group: _SvgGroup, _ font: String) -> String {
-    _ = font
+private func _renderGroup(_ group: _SvgGroup, _ theme: ResolvedTheme) -> String {
     let headerHeight = original_src_styles.FONT_SIZES.groupHeader + 16
     var parts: [String] = []
 
-    parts.append("<g class=\"subgraph\" data-id=\"\(_escapeAttr(group.id))\" data-label=\"\(_escapeAttr(group.label))\">")
+    parts.append("<g>")  // DW: was `class="subgraph"` with `data-id`/`data-label` (source text in attributes)
     parts.append(
         "  <rect x=\"\(group.x)\" y=\"\(group.y)\" width=\"\(group.width)\" height=\"\(group.height)\" " +
-            "rx=\"0\" ry=\"0\" fill=\"var(--_group-fill)\" stroke=\"var(--_node-stroke)\" stroke-width=\"\(original_src_styles.STROKE_WIDTHS.outerBox)\" />"
+            "rx=\"0\" ry=\"0\" fill=\"\(theme.groupFill.svg)\" stroke=\"\(theme.nodeStroke.svg)\" stroke-width=\"\(original_src_styles.STROKE_WIDTHS.outerBox)\" />"
     )
     parts.append(
         "  <rect x=\"\(group.x)\" y=\"\(group.y)\" width=\"\(group.width)\" height=\"\(headerHeight)\" " +
-            "rx=\"0\" ry=\"0\" fill=\"var(--_group-hdr)\" stroke=\"var(--_node-stroke)\" stroke-width=\"\(original_src_styles.STROKE_WIDTHS.outerBox)\" />"
+            "rx=\"0\" ry=\"0\" fill=\"\(theme.groupHeader.svg)\" stroke=\"\(theme.nodeStroke.svg)\" stroke-width=\"\(original_src_styles.STROKE_WIDTHS.outerBox)\" />"
     )
 
     let header = original_src_multiline_utils.renderMultilineText(
@@ -169,19 +179,19 @@ private func _renderGroup(_ group: _SvgGroup, _ font: String) -> String {
         cx: group.x + 12,
         cy: group.y + headerHeight / 2,
         fontSize: original_src_styles.FONT_SIZES.groupHeader,
-        attrs: "font-size=\"\(original_src_styles.FONT_SIZES.groupHeader)\" font-weight=\"\(original_src_styles.FONT_WEIGHTS.groupHeader)\" fill=\"var(--_text-sec)\""
+        attrs: "font-size=\"\(original_src_styles.FONT_SIZES.groupHeader)\" font-weight=\"\(original_src_styles.FONT_WEIGHTS.groupHeader)\" fill=\"\(theme.textSec.svg)\""
     )
     parts.append("  \(header)")
 
     for child in group.children {
-        parts.append(_renderGroup(child, font))
+        parts.append(_renderGroup(child, theme))
     }
 
     parts.append("</g>")
     return parts.joined(separator: "\n")
 }
 
-private func _renderEdge(_ edge: _SvgEdge) -> String {
+private func _renderEdge(_ edge: _SvgEdge, _ theme: ResolvedTheme) -> String {
     if edge.points.count < 2 {
         return ""
     }
@@ -191,8 +201,8 @@ private func _renderEdge(_ edge: _SvgEdge) -> String {
     let baseStrokeWidth = edge.style == "thick"
         ? original_src_styles.STROKE_WIDTHS.connector * 2
         : original_src_styles.STROKE_WIDTHS.connector
-    let strokeColor = _escapeAttr(edge.inlineStyle?["stroke"] ?? "var(--_line)")
-    let strokeWidth = _escapeAttr(edge.inlineStyle?["stroke-width"] ?? "\(baseStrokeWidth)")
+    let strokeColor = _escapeAttr(edge.inlineStyle?["stroke"] ?? theme.line.svg)
+    let strokeWidth = _escapeAttr(edge.inlineStyle?["stroke-width"] ?? SVGWriter.number(baseStrokeWidth))
 
     // Use color-specific markers when edge has a custom stroke from linkStyle
     let suffix: String
@@ -209,19 +219,8 @@ private func _renderEdge(_ edge: _SvgEdge) -> String {
         markers += " marker-start=\"url(#arrowhead-start\(suffix))\""
     }
 
-    var dataAttrs: [String] = [
-        "class=\"edge\"",
-        "data-from=\"\(_escapeAttr(edge.source))\"",
-        "data-to=\"\(_escapeAttr(edge.target))\"",
-        "data-style=\"\(_escapeAttr(edge.style))\"",
-        "data-arrow-start=\"\(edge.hasArrowStart)\"",
-        "data-arrow-end=\"\(edge.hasArrowEnd)\"",
-    ]
-    if let label = edge.label {
-        dataAttrs.append("data-label=\"\(_escapeAttr(label))\"")
-    }
-
-    return "<polyline \(dataAttrs.joined(separator: " ")) points=\"\(pathData)\" fill=\"none\" stroke=\"\(strokeColor)\" " +
+    // DW: upstream's `class="edge"` and `data-from/-to/-style/-arrow-*/-label` attributes are not written.
+    return "<polyline points=\"\(pathData)\" fill=\"none\" stroke=\"\(strokeColor)\" " +
         "stroke-width=\"\(strokeWidth)\"\(dashArray)\(markers) />"
 }
 
@@ -229,8 +228,7 @@ private func _pointsToPolylinePath(_ points: [_SvgPoint]) -> String {
     points.map { "\($0.x),\($0.y)" }.joined(separator: " ")
 }
 
-private func _renderEdgeLabel(_ edge: _SvgEdge, _ font: String) -> String {
-    _ = font
+private func _renderEdgeLabel(_ edge: _SvgEdge, _ theme: ResolvedTheme) -> String {
     let mid = edge.labelPosition ?? _edgeMidpoint(edge.points)
     let label = edge.label ?? ""
     let padding = 8.0
@@ -248,11 +246,11 @@ private func _renderEdgeLabel(_ edge: _SvgEdge, _ font: String) -> String {
         textHeight: metrics.height,
         fontSize: original_src_styles.FONT_SIZES.edgeLabel,
         padding: padding,
-        textAttrs: "text-anchor=\"middle\" font-size=\"\(original_src_styles.FONT_SIZES.edgeLabel)\" font-weight=\"\(original_src_styles.FONT_WEIGHTS.edgeLabel)\" fill=\"var(--_text-sec)\"",
-        bgAttrs: "rx=\"2\" ry=\"2\" fill=\"var(--bg)\" stroke=\"var(--_inner-stroke)\" stroke-width=\"1\""
+        textAttrs: "text-anchor=\"middle\" font-size=\"\(original_src_styles.FONT_SIZES.edgeLabel)\" font-weight=\"\(original_src_styles.FONT_WEIGHTS.edgeLabel)\" fill=\"\(theme.textSec.svg)\"",
+        bgAttrs: "rx=\"2\" ry=\"2\" fill=\"\(theme.bg.svg)\" stroke=\"\(theme.innerStroke.svg)\" stroke-width=\"1\""
     )
 
-    return "<g class=\"edge-label\" data-from=\"\(_escapeAttr(edge.source))\" data-to=\"\(_escapeAttr(edge.target))\" data-label=\"\(_escapeAttr(label))\">\n" +
+    return "<g>\n" +  // DW: was `class="edge-label"` with `data-from/-to/-label`
         "  \(content.replacingOccurrences(of: "\n", with: "\n  "))\n" +
         "</g>"
 }
@@ -292,12 +290,12 @@ private func _dist(_ a: _SvgPoint, _ b: _SvgPoint) -> Double {
     return (dx * dx + dy * dy).squareRoot()
 }
 
-private func _renderNode(_ node: _SvgNode, _ font: String) -> String {
-    let shape = _renderNodeShape(node)
-    let label = _renderNodeLabel(node, font)
+private func _renderNode(_ node: _SvgNode, _ theme: ResolvedTheme) -> String {
+    let shape = _renderNodeShape(node, theme)
+    let label = _renderNodeLabel(node, theme)
 
     var parts: [String] = []
-    parts.append("<g class=\"node\" data-id=\"\(_escapeAttr(node.id))\" data-label=\"\(_escapeAttr(node.label))\" data-shape=\"\(_escapeAttr(node.shape))\">")
+    parts.append("<g>")  // DW: was `class="node"` with `data-id/-label/-shape`
     parts.append("  \(shape.replacingOccurrences(of: "\n", with: "\n  "))")
     if !label.isEmpty {
         parts.append("  \(label.replacingOccurrences(of: "\n", with: "\n  "))")
@@ -306,7 +304,7 @@ private func _renderNode(_ node: _SvgNode, _ font: String) -> String {
     return parts.joined(separator: "\n")
 }
 
-private func _renderNodeShape(_ node: _SvgNode) -> String {
+private func _renderNodeShape(_ node: _SvgNode, _ theme: ResolvedTheme) -> String {
     let x = node.x
     let y = node.y
     let width = node.width
@@ -314,9 +312,9 @@ private func _renderNodeShape(_ node: _SvgNode) -> String {
     let shape = node.shape
     let inlineStyle = node.inlineStyle
 
-    let fill = _escapeAttr(inlineStyle["fill"] ?? "var(--_node-fill)")
-    let stroke = _escapeAttr(inlineStyle["stroke"] ?? "var(--_node-stroke)")
-    let sw = _escapeAttr(inlineStyle["stroke-width"] ?? "\(original_src_styles.STROKE_WIDTHS.innerBox)")
+    let fill = _escapeAttr(inlineStyle["fill"] ?? theme.nodeFill.svg)
+    let stroke = _escapeAttr(inlineStyle["stroke"] ?? theme.nodeStroke.svg)
+    let sw = _escapeAttr(inlineStyle["stroke-width"] ?? SVGWriter.number(original_src_styles.STROKE_WIDTHS.innerBox))
 
     switch shape {
     case "diamond":
@@ -342,9 +340,9 @@ private func _renderNodeShape(_ node: _SvgNode) -> String {
     case "trapezoid-alt":
         return _renderTrapezoidAlt(x: x, y: y, w: width, h: height, fill: fill, stroke: stroke, sw: sw)
     case "state-start":
-        return _renderStateStart(x: x, y: y, w: width, h: height)
+        return _renderStateStart(x: x, y: y, w: width, h: height, theme)
     case "state-end":
-        return _renderStateEnd(x: x, y: y, w: width, h: height)
+        return _renderStateEnd(x: x, y: y, w: width, h: height, theme)
     default:
         return _renderRect(x: x, y: y, w: width, h: height, fill: fill, stroke: stroke, sw: sw)
     }
@@ -459,31 +457,30 @@ private func _renderTrapezoidAlt(x: Double, y: Double, w: Double, h: Double, fil
     return "<polygon points=\"\(points)\" fill=\"\(fill)\" stroke=\"\(stroke)\" stroke-width=\"\(sw)\" />"
 }
 
-private func _renderStateStart(x: Double, y: Double, w: Double, h: Double) -> String {
+private func _renderStateStart(x: Double, y: Double, w: Double, h: Double, _ theme: ResolvedTheme) -> String {
     let cx = x + w / 2
     let cy = y + h / 2
     let r = min(w, h) / 2 - 2
-    return "<circle cx=\"\(cx)\" cy=\"\(cy)\" r=\"\(r)\" fill=\"var(--_text)\" stroke=\"none\" />"
+    return "<circle cx=\"\(cx)\" cy=\"\(cy)\" r=\"\(r)\" fill=\"\(theme.text.svg)\" stroke=\"none\" />"
 }
 
-private func _renderStateEnd(x: Double, y: Double, w: Double, h: Double) -> String {
+private func _renderStateEnd(x: Double, y: Double, w: Double, h: Double, _ theme: ResolvedTheme) -> String {
     let cx = x + w / 2
     let cy = y + h / 2
     let outerR = min(w, h) / 2 - 2
     let innerR = outerR - 4
-    return "<circle cx=\"\(cx)\" cy=\"\(cy)\" r=\"\(outerR)\" fill=\"none\" stroke=\"var(--_text)\" stroke-width=\"\(original_src_styles.STROKE_WIDTHS.innerBox * 2)\" />\n" +
-        "<circle cx=\"\(cx)\" cy=\"\(cy)\" r=\"\(innerR)\" fill=\"var(--_text)\" stroke=\"none\" />"
+    return "<circle cx=\"\(cx)\" cy=\"\(cy)\" r=\"\(outerR)\" fill=\"none\" stroke=\"\(theme.text.svg)\" stroke-width=\"\(original_src_styles.STROKE_WIDTHS.innerBox * 2)\" />\n" +
+        "<circle cx=\"\(cx)\" cy=\"\(cy)\" r=\"\(innerR)\" fill=\"\(theme.text.svg)\" stroke=\"none\" />"
 }
 
-private func _renderNodeLabel(_ node: _SvgNode, _ font: String) -> String {
-    _ = font
+private func _renderNodeLabel(_ node: _SvgNode, _ theme: ResolvedTheme) -> String {
     if (node.shape == "state-start" || node.shape == "state-end"), node.label.isEmpty {
         return ""
     }
 
     let cx = node.x + node.width / 2
     let cy = node.y + node.height / 2
-    let textColor = _escapeAttr(node.inlineStyle["color"] ?? "var(--_text)")
+    let textColor = _escapeAttr(node.inlineStyle["color"] ?? theme.text.svg)
 
     return original_src_multiline_utils.renderMultilineText(
         node.label,
@@ -645,10 +642,8 @@ class original_src_renderer {
     // - export function renderSvg
     static func renderSvg(
         _ graph: PositionedGraph,
-        _ colors: DiagramColors,
-        _ font: String = "Inter",
-        _ transparent: Bool = false
+        _ theme: ResolvedTheme
     ) throws -> String {
-        try _renderSvgEntry(graph, colors, font, transparent)
+        try _renderSvgEntry(graph, theme)
     }
 }

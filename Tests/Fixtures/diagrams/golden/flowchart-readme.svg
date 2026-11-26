@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 625.71 968.02" width="625.71" height="968.02">
+<defs>
+  <marker id="arrowhead" markerWidth="8" markerHeight="5" refX="7" refY="2.5" orient="auto">
+    <polygon points="0 0, 8 2.5, 0 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+  <marker id="arrowhead-start" markerWidth="8" markerHeight="5" refX="1" refY="2.5" orient="auto-start-reverse">
+    <polygon points="8 0, 0 2.5, 8 5" fill="#47474a" stroke="#47474a" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+</defs>
+<g>
+  <rect x="330.4" y="40" width="255.32" height="858.47" rx="0" ry="0" fill="#ffffff" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="330.4" y="40" width="255.32" height="28" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="342.4" y="54" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="600" fill="#7d7d7f" dy="4.2">CI Pipeline</text>
+</g>
+<polyline points="445.55,120.9 445.55,168.9" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="405.83,272.95 405.83,390.97" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="485.27,272.95 485.27,845.57" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="545.57,845.57 545.57,132.9 510.41,132.9 510.41,120.9" fill="none" stroke="#939395" stroke-width="1" stroke-dasharray="4 4" marker-end="url(#arrowhead)" />
+<polyline points="405.83,427.87 405.83,463.87 120.47,463.87 120.47,475.87" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="120.47,512.77 120.47,560.77" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="120.47,721.72 120.47,800.02" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline points="147.3,694.89 147.3,733.72 303.18,733.72 303.18,788.02 473.27,788.02 473.27,845.57" fill="none" stroke="#939395" stroke-width="1" marker-end="url(#arrowhead)" />
+<g>
+  <rect x="387.02" y="336.67" width="37.62" height="30.3" rx="2" ry="2" fill="#ffffff" stroke="#e5e5e5" stroke-width="1" />
+  <text x="405.83" y="351.82" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="400" fill="#7d7d7f" dy="3.85">Yes</text>
+</g>
+<g>
+  <rect x="468.56" y="479.17" width="33.43" height="30.3" rx="2" ry="2" fill="#ffffff" stroke="#e5e5e5" stroke-width="1" />
+  <text x="485.27" y="494.32" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="400" fill="#7d7d7f" dy="3.85">No</text>
+</g>
+<g>
+  <rect x="101.66" y="745.72" width="37.62" height="30.3" rx="2" ry="2" fill="#ffffff" stroke="#e5e5e5" stroke-width="1" />
+  <text x="120.47" y="760.87" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="400" fill="#7d7d7f" dy="3.85">Yes</text>
+</g>
+<g>
+  <rect x="286.47" y="745.72" width="33.43" height="30.3" rx="2" ry="2" fill="#ffffff" stroke="#e5e5e5" stroke-width="1" />
+  <text x="303.18" y="760.87" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="11" font-weight="400" fill="#7d7d7f" dy="3.85">No</text>
+</g>
+<g>
+  <rect x="49.49" y="475.87" width="141.96" height="36.9" rx="18.45" ry="18.45" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="120.47" y="494.32" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Deploy Staging</text>
+</g>
+<g>
+  <polygon points="120.47,560.77 200.95,641.24 120.47,721.72 40,641.24" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="120.47" y="641.24" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">QA Approved?</text>
+</g>
+<g>
+  <circle cx="120.47" cy="864.02" r="64" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="120.47" y="864.02" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Production</text>
+</g>
+<g>
+  <rect x="434.74" y="84" width="113.51" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="491.49" y="102.45" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Push Code</text>
+</g>
+<g>
+  <polygon points="445.55,168.9 517.44,240.78 445.55,312.67 373.67,240.78" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="445.55" y="240.78" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Tests Pass?</text>
+</g>
+<g>
+  <rect x="346.4" y="390.97" width="118.88" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="405.83" y="409.42" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Build Image</text>
+</g>
+<g>
+  <rect x="457.15" y="845.57" width="112.57" height="36.9" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="513.43" y="864.02" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="500" fill="#27272a" dy="4.55">Fix &amp; Retry</text>
+</g>
+</svg>

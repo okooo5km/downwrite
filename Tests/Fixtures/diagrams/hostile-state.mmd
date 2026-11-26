@@ -1,0 +1,7 @@
+stateDiagram-v2
+    [*] --> Start
+    Start --> Mid : x onerror=alert(1)
+    Mid --> Done : javascript:alert(1)
+    state "<img src=x onerror=y>" as Img
+    Done --> Img : </text><script>
+    Img --> [*]

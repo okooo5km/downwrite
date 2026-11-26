@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 549.6 520" width="549.6" height="520">
+<defs>
+  <marker id="cls-inherit" markerWidth="12" markerHeight="10" refX="12" refY="5" orient="auto-start-reverse">
+    <polygon points="0 0, 12 5, 0 10" fill="#ffffff" stroke="#47474a" stroke-width="1.5" />
+  </marker>
+  <marker id="cls-composition" markerWidth="12" markerHeight="10" refX="0" refY="5" orient="auto-start-reverse">
+    <polygon points="6 0, 12 5, 6 10, 0 5" fill="#47474a" stroke="#47474a" stroke-width="1" />
+  </marker>
+  <marker id="cls-aggregation" markerWidth="12" markerHeight="10" refX="0" refY="5" orient="auto-start-reverse">
+    <polygon points="6 0, 12 5, 6 10, 0 5" fill="#ffffff" stroke="#47474a" stroke-width="1.5" />
+  </marker>
+  <marker id="cls-arrow" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto-start-reverse">
+    <polyline points="0 0, 8 3, 0 6" fill="none" stroke="#47474a" stroke-width="1.5" />
+  </marker>
+</defs>
+<polyline points="247.8,184 247.8,199 180.4,199 180.4,244" fill="none" stroke="#939395" stroke-width="1" marker-start="url(#cls-inherit)" />
+<polyline points="287.8,184 287.8,199 435.6,199 435.6,244" fill="none" stroke="#939395" stroke-width="1" marker-start="url(#cls-inherit)" />
+<polyline points="156.83,332 156.83,347 100,347 100,392" fill="none" stroke="#939395" stroke-width="1" marker-start="url(#cls-inherit)" />
+<polyline points="203.97,332 203.97,347 260.8,347 260.8,392" fill="none" stroke="#939395" stroke-width="1" marker-start="url(#cls-inherit)" />
+<polyline points="435.6,332 435.6,392" fill="none" stroke="#939395" stroke-width="1" marker-start="url(#cls-inherit)" />
+<g>
+  <rect x="207.8" y="40" width="120" height="144" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="207.8" y="40" width="120" height="48" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="267.8" y="52" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" dy="0.35em" font-size="10" font-weight="500" font-style="italic" fill="#a9a9aa">&lt;&lt;abstract&gt;&gt;</text>
+  <text x="267.8" y="70" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="700" fill="#27272a" dy="4.55">Animal</text>
+  <line x1="207.8" y1="88" x2="327.8" y2="88" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="215.8" y="102" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#c9c9ca">+ </tspan><tspan fill="#7d7d7f">name</tspan><tspan fill="#c9c9ca">&#58; </tspan><tspan fill="#a9a9aa">String</tspan></text>
+  <text x="215.8" y="122" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#c9c9ca">+ </tspan><tspan fill="#7d7d7f">age</tspan><tspan fill="#c9c9ca">&#58; </tspan><tspan fill="#a9a9aa">int</tspan></text>
+  <line x1="207.8" y1="136" x2="327.8" y2="136" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="215.8" y="150" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#c9c9ca">+ </tspan><tspan fill="#7d7d7f">eat()</tspan><tspan fill="#c9c9ca">&#58; </tspan><tspan fill="#a9a9aa">void</tspan></text>
+  <text x="215.8" y="170" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#c9c9ca">+ </tspan><tspan fill="#7d7d7f">sleep()</tspan><tspan fill="#c9c9ca">&#58; </tspan><tspan fill="#a9a9aa">void</tspan></text>
+</g>
+<g>
+  <rect x="109.7" y="244" width="141.4" height="88" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="109.7" y="244" width="141.4" height="32" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="180.4" y="260" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="700" fill="#27272a" dy="4.55">Mammal</text>
+  <line x1="109.7" y1="276" x2="251.1" y2="276" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="117.7" y="290" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#c9c9ca">+ </tspan><tspan fill="#7d7d7f">warmBlooded</tspan><tspan fill="#c9c9ca">&#58; </tspan><tspan fill="#a9a9aa">bool</tspan></text>
+  <line x1="109.7" y1="304" x2="251.1" y2="304" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="117.7" y="318" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#c9c9ca">+ </tspan><tspan fill="#7d7d7f">nurse()</tspan><tspan fill="#c9c9ca">&#58; </tspan><tspan fill="#a9a9aa">void</tspan></text>
+</g>
+<g>
+  <rect x="371.5" y="244" width="128.2" height="88" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="371.5" y="244" width="128.2" height="32" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="435.6" y="260" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="700" fill="#27272a" dy="4.55">Bird</text>
+  <line x1="371.5" y1="276" x2="499.7" y2="276" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="379.5" y="290" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#c9c9ca">+ </tspan><tspan fill="#7d7d7f">canFly</tspan><tspan fill="#c9c9ca">&#58; </tspan><tspan fill="#a9a9aa">bool</tspan></text>
+  <line x1="371.5" y1="304" x2="499.7" y2="304" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="379.5" y="318" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#c9c9ca">+ </tspan><tspan fill="#7d7d7f">layEggs()</tspan><tspan fill="#c9c9ca">&#58; </tspan><tspan fill="#a9a9aa">void</tspan></text>
+</g>
+<g>
+  <rect x="40" y="392" width="120" height="88" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="40" y="392" width="120" height="32" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="100" y="408" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="700" fill="#27272a" dy="4.55">Dog</text>
+  <line x1="40" y1="424" x2="160" y2="424" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="48" y="438" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#c9c9ca">+ </tspan><tspan fill="#7d7d7f">breed</tspan><tspan fill="#c9c9ca">&#58; </tspan><tspan fill="#a9a9aa">String</tspan></text>
+  <line x1="40" y1="452" x2="160" y2="452" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="48" y="466" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#c9c9ca">+ </tspan><tspan fill="#7d7d7f">bark()</tspan><tspan fill="#c9c9ca">&#58; </tspan><tspan fill="#a9a9aa">void</tspan></text>
+</g>
+<g>
+  <rect x="200" y="392" width="121.6" height="88" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="200" y="392" width="121.6" height="32" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="260.8" y="408" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="700" fill="#27272a" dy="4.55">Cat</text>
+  <line x1="200" y1="424" x2="321.6" y2="424" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="208" y="438" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#c9c9ca">+ </tspan><tspan fill="#7d7d7f">isIndoor</tspan><tspan fill="#c9c9ca">&#58; </tspan><tspan fill="#a9a9aa">bool</tspan></text>
+  <line x1="200" y1="452" x2="321.6" y2="452" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="208" y="466" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#c9c9ca">+ </tspan><tspan fill="#7d7d7f">purr()</tspan><tspan fill="#c9c9ca">&#58; </tspan><tspan fill="#a9a9aa">void</tspan></text>
+</g>
+<g>
+  <rect x="361.6" y="392" width="148" height="88" rx="0" ry="0" fill="#f9f9f9" stroke="#d4d4d4" stroke-width="1" />
+  <rect x="361.6" y="392" width="148" height="32" rx="0" ry="0" fill="#f4f4f4" stroke="#d4d4d4" stroke-width="1" />
+  <text x="435.6" y="408" font-family="Inter, -apple-system, 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" font-size="13" font-weight="700" fill="#27272a" dy="4.55">Parrot</text>
+  <line x1="361.6" y1="424" x2="509.6" y2="424" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="369.6" y="438" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#c9c9ca">+ </tspan><tspan fill="#7d7d7f">vocabulary</tspan><tspan fill="#c9c9ca">&#58; </tspan><tspan fill="#a9a9aa">String</tspan></text>
+  <line x1="361.6" y1="452" x2="509.6" y2="452" stroke="#d4d4d4" stroke-width="0.75" />
+  <text x="369.6" y="466" font-family="ui-monospace, 'SF Mono', Menlo, monospace" dy="0.35em" font-size="11" font-weight="400"><tspan fill="#c9c9ca">+ </tspan><tspan fill="#7d7d7f">speak()</tspan><tspan fill="#c9c9ca">&#58; </tspan><tspan fill="#a9a9aa">void</tspan></text>
+</g>
+</svg>

@@ -178,7 +178,7 @@ private func _parseSequenceDiagramEntry(_ lines: [String]) throws -> SequenceDia
         if let m = _match(#"^Note\s+(left of|right of|over)\s+([^:]+):\s*(.+)$"#, line, caseInsensitive: true) {
             let positionRaw = m[1].lowercased()
             let actorTokens = m[2].split(separator: ",").map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
-            let text = _brTagsToNewlines(m[3].trimmingCharacters(in: .whitespacesAndNewlines))
+            let text = _normalizeBrTags(m[3].trimmingCharacters(in: .whitespacesAndNewlines))  // DW: was `_brTagsToNewlines` (no `\n`)
             for id in actorTokens where !id.isEmpty {
                 _ensureActor(&diagram, &actorIds, id)
             }
@@ -275,7 +275,10 @@ private func _ensureActor(_ diagram: inout SequenceDiagram, _ actorIds: inout Se
 }
 
 private func _normalizeBrTags(_ text: String) -> String {
-    text.replacingOccurrences(of: #"<br\s*/?>"#, with: "<br>", options: [.regularExpression, .caseInsensitive])
+    // DW: upstream normalised `<br/>` to `<br>` and kept it, so the writer drew the tag as text; spec R6 makes `<br>`,
+    // `<br/>` and `\n` line breaks in every label, as notes already had them (`_brTagsToNewlines`).
+    text.replacingOccurrences(of: #"<br\s*/?>"#, with: "\n", options: [.regularExpression, .caseInsensitive])
+        .replacingOccurrences(of: "\\n", with: "\n")
 }
 
 private func _brTagsToNewlines(_ text: String) -> String {
