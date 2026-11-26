@@ -889,6 +889,7 @@ private struct Builder {
                     open = 0
                     while eff.location + open < NSMaxRange(eff), src.units[eff.location + open] == 126, open < 2 { open += 1 }
                     open = max(1, open)
+                    if SupSubSyntax.isSubscript(in: src, range: eff, open: open) { flags = .sub }
                 }
                 delimited(eff, openLen: open, flags: flags, reveal: eff)
                 inline(child, &protected, parent: Parent(reported: reported, effective: eff, open: open))
@@ -1017,8 +1018,12 @@ private struct Builder {
     }
 
     // MARK: Extensions (highlight, math)
-    private static let mathInlineRE = try! NSRegularExpression(pattern: "(?<![\\\\$])\\$(?![\\s$])([^$\\n]+?)(?<![\\s\\\\])\\$(?![\\d$])")
-    private static let mathBlockRE = try! NSRegularExpression(pattern: "\\$\\$(.+?)\\$\\$", options: [.dotMatchesLineSeparators])
+
+    /// A link whose whole text is its destination: a bare URL or a `<…>` autolink. A superscript never starts or ends inside one.
+    private func isAutolinkOrBare(_ l: LinkSpan) -> Bool {
+        if l.textRange == l.range { return true }
+        return l.textRange.location == l.range.location + 1 && l.textRange.length == l.range.length - 2 && src.units[l.range.location] == 60
+    }
 
     private mutating func extensions(in container: NSRange, protected: [NSRange]) {
         var units = Array(src.units[container.location..<NSMaxRange(container)])
@@ -1045,7 +1050,14 @@ private struct Builder {
             addSpan(r, .link)
             links.append(LinkSpan(range: r, textRange: r, destination: InlineExtensions.destination(forBareURL: text)))
         }
-        for m in Self.mathBlockRE.matches(in: s, range: whole) { addSpan(shift(m.range), .math) }
-        for m in Self.mathInlineRE.matches(in: s, range: whole) { addSpan(shift(m.range), .math) }
+        for r0 in InlineExtensions.superscripts(in: s) {
+            let r = shift(r0)
+            guard !links.contains(where: { isAutolinkOrBare($0) && NSIntersectionRange($0.textRange, r).length > 0 }) else { continue }
+            addSpan(r, .sup)
+            addMarker(NSRange(location: r.location, length: 1), reveal: r)
+            addMarker(NSRange(location: NSMaxRange(r) - 1, length: 1), reveal: r)
+        }
+        for m in InlineExtensions.mathBlock.matches(in: s, range: whole) { addSpan(shift(m.range), .math) }
+        for m in InlineExtensions.mathInline.matches(in: s, range: whole) { addSpan(shift(m.range), .math) }
     }
 }
