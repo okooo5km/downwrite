@@ -2,7 +2,8 @@
 type: spec
 id: 2026-11-26-latex-math
 intent: ./intent.md
-status: draft
+status: approved
+approved: 2026-11-26
 ---
 
 # Spec: Typeset LaTeX math
@@ -13,7 +14,7 @@ Inline math `$…$` is typeset in place on the text baseline, and display math (
 
 ## Decisions for approval
 
-These two are the Boss's call; the requirements below assume the recommended answer.
+Both approved as recommended on 2026-11-26: SwiftMath is vendored (D1) and the export is inline SVG (D2).
 
 - **D1. How SwiftMath is brought in: vendored copy (recommended) or package dependency.** A probe of SwiftMath on 2026-11-26 (notes in the sessions' shared folder, `latex-math-swiftmath-research.md`) found that its public API can only draw into a view or an `NSImage`: the typesetter is internal, an image carries no ascent or descent (so a formula cannot be put on a text baseline), measuring needs an `NSView` on the main thread, and nothing exposes the glyph positions a vector export needs. The fixes that make off-main-thread use safe exist only on its `master` (125 commits past the last tag, 1.7.3, 2025-08-03). Its font bundle is 7.1 MB for twelve fonts, of which Downwrite needs one (Latin Modern Math, 0.8 MB).
   - **Recommended: vendor it.** A copy of SwiftMath at a pinned `master` commit lives in the repository as a local, macOS-only SwiftPM target with a short patch list (typesetter and display positions made public, an outline walker for the export, fonts trimmed to Latin Modern Math). Cost: about 0.8 MB in the app instead of 7.1 MB, vector export, baseline metrics, no network fetch at build. Price: upstream updates are a manual re-vendor against the patch list.
