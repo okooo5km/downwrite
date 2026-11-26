@@ -604,11 +604,14 @@ public enum Footnotes {
         let refs: [Ref] = found.compactMap { f in primary[f.key].map { Ref(found: f, target: $0, container: container(of: f.range)) } }
             .sorted { $0.found.range.location < $1.found.range.location }
 
+        // The targets referenced from inside each definition, grouped once, so the walk costs one visit per reference.
+        var targetsInside: [Int: [Int]] = [:]
+        for r in refs { if let c = r.container, r.target != c { targetsInside[c, default: []].append(r.target) } }
         var used = Set<Int>()
         var queue: [Int] = []
         for r in refs where r.container == nil && used.insert(r.target).inserted { queue.append(r.target) }
         while let d = queue.popLast() {
-            for r in refs where r.container == d && r.target != d && used.insert(r.target).inserted { queue.append(r.target) }
+            for t in targetsInside[d] ?? [] where used.insert(t).inserted { queue.append(t) }
         }
 
         var numberOf: [Int: Int] = [:]

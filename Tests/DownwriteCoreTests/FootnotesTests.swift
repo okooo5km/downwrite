@@ -583,6 +583,32 @@ final class FootnotesTests: XCTestCase {
         XCTAssertLessThan(growth, 3.0)
     }
 
+    /// Review finding 8: numbering walks the references once per used note only through a grouping made once, so four times the notes
+    /// cost about four times as much (a walk over every reference per used note would cost sixteen).
+    func testNumberingScalesLinearly() {
+        func inputs(_ n: Int) -> ([FootnoteDefinition], [Footnotes.FoundReference]) {
+            var defs: [FootnoteDefinition] = []
+            var refs: [Footnotes.FoundReference] = []
+            for i in 0..<n {
+                refs.append(.init(range: NSRange(location: i * 10, length: 4), labelRange: NSRange(location: i * 10 + 2, length: 1), key: "n\(i)"))
+                let at = n * 10 + i * 20
+                defs.append(FootnoteDefinition(label: "n\(i)", range: NSRange(location: at, length: 15), tokenRange: NSRange(location: at, length: 5),
+                                               labelRange: NSRange(location: at + 2, length: 1), bodyRange: NSRange(location: at + 6, length: 9),
+                                               firstLineRange: NSRange(location: at, length: 15), firstLine: n + i, lastLine: n + i,
+                                               markdown: "n", key: "n\(i)", lineMap: [.init(docStart: at + 6, bodyStart: 0, shift: 0)]))
+                // A reference from inside the previous note: the walk through used notes has work to do.
+                if i > 0 { refs.append(.init(range: NSRange(location: at - 10, length: 4), labelRange: NSRange(location: at - 8, length: 1), key: "n\(i)")) }
+            }
+            return (defs, refs)
+        }
+        let (small, smallRefs) = inputs(1500), (large, largeRefs) = inputs(6000)
+        XCTAssertEqual(Footnotes.number(definitions: large, references: largeRefs).notes.count, 6000)
+        let a = (0..<3).map { _ in cpuSeconds { _ = Footnotes.number(definitions: small, references: smallRefs) } }.min()!
+        let b = (0..<3).map { _ in cpuSeconds { _ = Footnotes.number(definitions: large, references: largeRefs) } }.min()!
+        print("TIMING: footnote numbering 1500 notes \(String(format: "%.1f", a * 1000)) ms, 6000 notes \(String(format: "%.1f", b * 1000)) ms (growth \(String(format: "%.1f", b / a)))")
+        XCTAssertLessThan(b / a, 8)
+    }
+
     private func cpuSeconds(_ body: () -> Void) -> Double {
         func now() -> Double {
             var ts = timespec()
