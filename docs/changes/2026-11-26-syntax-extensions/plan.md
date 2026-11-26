@@ -3,7 +3,7 @@ type: plan
 id: 2026-11-26-syntax-extensions
 intent: ./intent.md
 spec: ./spec.md
-status: approved       # draft | approved | in-progress | done
+status: in-progress    # draft | approved | in-progress | done
 approved: 2026-11-26
 branch: claude/syntax-extensions-a913a4
 ---
@@ -46,7 +46,7 @@ Not changed on purpose: `Previews.swift`, `EditorView.swift`, `EditorFolding.swi
 
 One commit per step, tests first. `caffeinate -u -t 2; caffeinate -d &` before macOS runs; Linux per CLAUDE.md's one-test-per-process workaround.
 
-- [ ] 1. **TOML.** `front-matter.txt` (cases separated by `%%% <id> <expected>` lines, each its own document, because front matter must be first) and `FrontMatterTests`; then `FrontMatter.endLine`.
+- [x] 1. **TOML.** `front-matter.txt` (cases separated by `%%% <id> <expected>` lines, each its own document, because front matter must be first) and `FrontMatterTests`; then `FrontMatter.endLine`.
 - [ ] 2. **Callout types.** C7 fixture edits and alias rows; `CalloutTests`, `ThemeCatalogTests`, `PrintStyleTests`, `DocumentHTMLTests` updates; then `Callouts.swift`, the renderer's fold-sign strip; then `CalloutIcon` and `DrawingTests` (15 icons).
 - [ ] 3. **Emoji data.** Generator, `EmojiTable.swift`, licence files; `EmojiTableTests` (1,913 names, spot values `tada` 🎉, `+1` 👍, `-1`, `white_check_mark`, header hash equals the script's pin) and `LicenseTests`.
 - [ ] 4. **Emoji Core.** `emoji.md` corpus and `EmojiTests` (scanner, analyzer, `plainTitle`/TOC, anchors unchanged, export parity); then `Emoji.swift`, analyzer hooks, `prepare` substitution.
@@ -116,3 +116,9 @@ The GitHub count changes with C7 (GitHub has no Obsidian types and no fold sign)
 3. **D1:** the first paragraph of a callout is never a definition list (its first line is the `[!TYPE]` marker, which D1 would otherwise make a term); later paragraphs of a callout are.
 4. **E5 parity, two contrived classes:** a `*`/`_` right against a shortcode and a shortcode inside a reference link's label can render differently in the export (D3). Fixing them needs the export to decide from its own tree, which the probe shows cannot see `\:`.
 5. **V1 "a trailing empty line":** read as "trailing empty lines" (all of them), so `a,b\n\n\n` has no empty rows.
+
+## Build notes
+
+Mutation results and departures from the plan, recorded as each step lands.
+
+- **Step 1 (TOML).** As planned. `front-matter.txt` uses `%%% <id> end <n>` / `%%% <id> none`. `+++` immediately closed by `+++` (no line between) is front matter ending at line 1, as `---\n---\n` already is for YAML (the "fewer than three lines" rule counts the empty last line). M11 (`---` also closes `+++`): `FrontMatterTests.testEveryCaseEndsWhereTheCorpusSays` and `testTheAnalyzerMarksExactlyTheFrontMatterLinesAndOneSpan` red (`toml-closed-by-yaml`, `toml-then-yaml-closer-then-toml`); reverted.

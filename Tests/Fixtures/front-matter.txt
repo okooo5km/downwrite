@@ -1,0 +1,98 @@
+Front-matter corpus for FrontMatterTests. Each case starts at a line `%%% <id> <expected>` and runs to the next one; it is a
+document of its own because front matter must be its first line. <expected> is `end <n>` (the zero-based line that closes the
+front matter) or `none`. Trailing empty lines of a case are dropped and the document ends with one line break. Text before the
+first case is not a case.
+
+%%% yaml-basic end 2
+---
+title: x
+---
+
+# Body
+%%% yaml-dots end 2
+---
+a: b
+...
+body
+%%% yaml-trailing-spaces end 2
+---   
+a: b
+---
+body
+%%% toml-basic end 2
++++
+title = "x"
++++
+
+# Body
+%%% toml-trailing-spaces end 3
++++  
+title = "x"
+tags = ["a", "b"]
++++
+body
+%%% toml-first-closer-wins end 2
++++
+a = 1
++++
+b
++++
+%%% toml-unclosed none
++++
+title = "x"
+still open
+%%% toml-closed-by-yaml none
++++
+title = "x"
+---
+body
+%%% toml-closed-by-dots none
++++
+title = "x"
+...
+body
+%%% yaml-closed-by-toml none
+---
+title: x
++++
+body
+%%% toml-then-yaml-closer-then-toml end 3
++++
+a = 1
+---
++++
+body
+%%% yaml-then-toml-closer-then-yaml end 3
+---
+a: 1
++++
+---
+body
+%%% toml-closer-with-spaces-does-not-close none
++++
+a = 1
++++ 
+body
+%%% toml-four-pluses none
+++++
+a = 1
++++
+body
+%%% toml-indented none
+ +++
+a = 1
++++
+body
+%%% toml-not-at-top none
+text
++++
+a = 1
++++
+%%% toml-nothing-between end 1
++++
++++
+%%% toml-empty end 2
++++
+
++++
+body
