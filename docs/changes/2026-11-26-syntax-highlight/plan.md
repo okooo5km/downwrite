@@ -3,7 +3,8 @@ type: plan
 id: 2026-11-26-syntax-highlight
 intent: ./intent.md
 spec: ./spec.md
-status: proposed       # proposed | approved | in-progress | done
+status: in-progress    # proposed | approved | in-progress | done
+approved: 2026-11-26
 branch: claude/syntax-highlight-82c3fe
 ---
 
@@ -252,10 +253,12 @@ The spec's requirements, item by item:
 
 ## Spec questions
 
-1. **R12 asks to "run the mutation 'no cache' to see the test fail".** I expect the 1.25× keystroke test not to fail under it (D15: a few milliseconds of lexing against a keystroke of about half a second of CPU on a 180 KB document), so that test cannot be the proof that the cache works. Proposal: R10's lexer-run counting is the proof for the cache (M9), R12's ratio test guards the cost of applying the colours (M10), and step 10 records what "no cache" does to the ratio, whatever it is. If you want the ratio test itself to catch "no cache", the fixture would need far more code than one tenth, which changes what R12 measures.
-2. **R7 italics** is decided by measurement, not asked: colour only in the editor (D8). The export keeps italic comments as R22 says, so print and screen differ in that one respect. Say if you would rather the export drop italics too, so they match.
-3. **R15 and Catppuccin Latte.** Meeting R19's floor moves five of Catppuccin's Latte assignments by 28 to 36 % toward black (yellow, peach, green, rosewater), so Latte's code looks browner than Catppuccin's own editor themes. The assignments are Catppuccin's; the values are not. That follows the spec; it is listed so you can judge it in the sample.
-4. Not a change to the spec, but worth knowing: a fence that shares its line with `>` or a list marker is shown as visible code text today (Probe finding 4). With highlighting its code lines are coloured and its fence lines are not, which is R8 as written.
+Answered at the plan's approval on 2026-11-26:
+
+1. R12's mutation: accepted as proposed. The lexer-run counting of R10 proves the cache (M9); the 1.25× test guards the cost of applying colours (M10); step 10 records what "no cache" does to the ratio. The spec's R12 was amended to say so.
+2. Italics: colour only in the editor (D8); the export keeps italic comments (R22).
+3. Catppuccin Latte: the darkened values are accepted with the sample.
+4. A fence sharing its line with `>` or a list marker: as written, no change.
 
 ## Deviations
 
