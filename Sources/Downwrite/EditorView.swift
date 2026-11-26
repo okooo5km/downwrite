@@ -408,6 +408,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
             scheduleReposition()
             return
         }
+        syncMathColumn()                          // (formulas are scaled to the column: EditorMath.swift)
         styler.styleAll(storage: storage, analysis: analysis, selection: sel, preview: preview)
         lastHidden = analysis.hiddenMarkerIndices(selection: sel)
         tv.typingAttributes = styler.baseAttributes()

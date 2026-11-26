@@ -12,6 +12,9 @@ struct PreviewState {
     /// The foldable headers that are on screen (not hidden by another fold), keyed by *every* line of the header: the chevron
     /// goes on its first line and the chip on its last.
     var foldHeaders: [Int: FoldHeader] = [:]
+    /// The width of the text column (container width minus padding), which a hidden formula is scaled to fit (R12); 0 means unknown
+    /// (no scaling). The coordinator sets it (`EditorMath.swift`).
+    var mathColumn: CGFloat = 0
 }
 
 /// Source lines hidden by folds, as sorted, merged ranges, so "is this line hidden?" is a binary search.
@@ -80,7 +83,9 @@ extension PreviewState {
 final class MarkdownStyler {
     let typography: Typography
     var palette: Palette { didSet { calloutColors.removeAll() } }
-    private let hiddenFont = NSFont.systemFont(ofSize: 0.1)
+    let hiddenFont = NSFont.systemFont(ofSize: 0.1)
+    /// Typeset formulas and the widths their kerns are made of (`MarkdownStyler+Math.swift`).
+    let mathCache = MathCache()
     /// `Palette.calloutColor` as an `NSColor`, per kind: asked for on every callout line, and it only changes with the palette.
     private var calloutColors: [CalloutKind: NSColor] = [:]
 
@@ -113,6 +118,8 @@ final class MarkdownStyler {
         // Reset to the base look first so characters outside any line (e.g. a trailing empty line) are sane.
         storage.setAttributes(baseAttributes(), range: all)
         let runs = analysis.runs(in: all, selection: selection)
+        beginMathPass(analysis: analysis, selection: selection, preview: preview)
+        defer { mathCache.endPass(formulas: analysis.math.count) }
         var cursor = 0
         for index in analysis.lines.indices {
             let line = analysis.lines[index]
@@ -252,7 +259,7 @@ final class MarkdownStyler {
 
     // MARK: Per-line styling
 
-    private struct LineLook {
+    struct LineLook {
         var size: CGFloat
         var bold = false
         var mono = false
@@ -263,7 +270,7 @@ final class MarkdownStyler {
         var callout: NSColor?
     }
 
-    private func applyLine(_ index: Int, analysis: MarkdownAnalysis, runs: ArraySlice<StyleRun>,
+    private func applyLine(_ index: Int, analysis: MarkdownAnalysis, runs typed: ArraySlice<StyleRun>,
                            storage: NSTextStorage, preview: PreviewState, selection: NSRange) {
         let line = analysis.lines[index]
         let r = line.range
@@ -272,6 +279,8 @@ final class MarkdownStyler {
             storage.setAttributes(collapsedAttributes(), range: r)
             return
         }
+        // A formula that cannot be typeset is never hidden: its runs style as revealed source.
+        let runs = mathRuns(typed, line: index, analysis: analysis)
         // A bulleted task whose `- [ ] ` source is hidden is drawn as a checkbox instead.
         let task = hiddenTask(onLine: index, analysis: analysis, runs: runs)
         var look = lineLook(line, index: index, analysis: analysis, storage: storage, preview: preview, hiddenTask: task)
@@ -335,6 +344,8 @@ final class MarkdownStyler {
             }
         }
 
+        applyInlineMath(line: index, analysis: analysis, runs: runs, storage: storage, look: look, font: font, preview: preview)
+
         if let header = preview.foldHeaders[index] {
             applyFoldMarks(header, line: line, index: index, runs: runs, storage: storage, task: task)
         }
@@ -371,6 +382,7 @@ final class MarkdownStyler {
         var p = content.location
         while p < NSMaxRange(content) {
             if let run = runs.first(where: { NSLocationInRange(p, $0.range) }), run.flags.contains(.hidden) {
+                if run.flags.contains(.math) { return p }          // a hidden formula is drawn: it is what the line starts with
                 p = NSMaxRange(run.range)
                 continue
             }
@@ -487,7 +499,7 @@ final class MarkdownStyler {
         return look
     }
 
-    private func runAttributes(_ f: StyleFlags, line: LineStyle, look: LineLook) -> [NSAttributedString.Key: Any] {
+    func runAttributes(_ f: StyleFlags, line: LineStyle, look: LineLook) -> [NSAttributedString.Key: Any] {
         var attrs: [NSAttributedString.Key: Any] = [:]
 
         if f.contains(.hidden) {
@@ -503,7 +515,7 @@ final class MarkdownStyler {
             attrs[.font] = typography.font(size: size, bold: bold, italic: italic, mono: mono)
         }
 
-        if f.contains(.marker) {
+        if f.contains(.marker), !f.contains(.math) {          // (a revealed formula keeps the accent colour below)
             attrs[.foregroundColor] = palette.marker.nsColor
         } else if f.contains(.listMarker) {
             attrs[.foregroundColor] = palette.accent.nsColor

@@ -413,6 +413,7 @@ final class DWLayoutManager: NSLayoutManager {
             guard value is CalloutMark else { return }
             self.drawCalloutLabel(forCharacterAt: range.location, origin: origin)
         }
+        drawMath(in: charRange, origin: origin)              // inline formulas, over their hidden source (DWLayoutManager+Math.swift)
 
         // Block-quote bars: one bar per nesting level, spanning contiguous quoted lines.
         var barsDrawn = Set<Int>()

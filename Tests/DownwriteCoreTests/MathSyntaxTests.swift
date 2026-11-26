@@ -565,7 +565,7 @@ final class MathSyntaxTests: XCTestCase {
         let s = "$a_i b_i$ and $c*d*e$\n"
         let a = MarkdownAnalyzer.analyze(s)
         XCTAssertFalse(a.spans.contains { $0.flags.contains(.italic) || $0.flags.contains(.bold) })
-        XCTAssertTrue(a.markers.isEmpty, "\(a.markers)")
+        XCTAssertEqual(a.markers.map(\.range), a.math.map(\.range), "one marker per formula, nothing inside")
         let around = "*a $x*y$ b*\n"
         let b = MarkdownAnalyzer.analyze(around)
         XCTAssertEqual(b.spans.filter { $0.flags.contains(.italic) }.map(\.range), [NSRange(location: 0, length: 11)])
@@ -595,10 +595,37 @@ final class MathSyntaxTests: XCTestCase {
         XCTAssertEqual(a.lines[2].kind, .tableRow)
         XCTAssertTrue(a.spans.contains { $0.flags.contains(.math) && $0.range == a.math[0].range })
 
+        XCTAssertEqual(a.markers.filter { $0.flags.contains(.math) }.map(\.reveal), [NSRange(location: 0, length: s.utf16.count)],
+                       "a formula in a table's source is always revealed, like the table's other markers")
+        XCTAssertTrue(a.hiddenMarkerIndices(selection: NSRange(location: 0, length: 0)).isEmpty)
+
         let cell = MarkdownAnalyzer.analyzeTableCell("x $y_1$ and $$z$$")
         XCTAssertEqual(cell.math.map(Formula.init), [Formula(.inline, "y_1"), Formula(.inlineDisplay, "z")])
         XCTAssertEqual(cell.math.map(\.range), [NSRange(location: 2, length: 5), NSRange(location: 12, length: 5)])
         XCTAssertFalse(cell.spans.contains { $0.flags.contains(.italic) })
+        XCTAssertFalse(cell.markers.contains { $0.flags.contains(.math) }, "the grid shows a cell's formulas as source")
+    }
+
+    /// D2: each inline formula (either kind) is one `.math` marker over its whole range whose reveal is that range, so the selection
+    /// touching either end reveals it; a display block has no marker (its card collapses the lines instead).
+    func testAnInlineFormulaIsOneMarkerRevealedByTouchingIt() {
+        let s = "a $x^2$ b $$y$$ c\n\n$$\nz\n$$\n\n# H $w$\n"
+        let a = MarkdownAnalyzer.analyze(s)
+        let ns = NSString(string: s)
+        let math = a.markers.filter { $0.flags.contains(.math) }
+        XCTAssertEqual(math.map { ns.substring(with: $0.range) }, ["$x^2$", "$$y$$", "$w$"])
+        XCTAssertEqual(math.map(\.reveal), math.map(\.range))
+        let x = ns.range(of: "$x^2$")
+        func hidden(_ sel: NSRange) -> Bool {
+            a.hiddenMarkerIndices(selection: sel).contains { a.markers[$0].range == x }
+        }
+        XCTAssertTrue(hidden(NSRange(location: 0, length: 0)))
+        XCTAssertTrue(hidden(NSRange(location: NSMaxRange(x) + 1, length: 0)))
+        XCTAssertFalse(hidden(NSRange(location: x.location, length: 0)), "a caret at the opening $")
+        XCTAssertFalse(hidden(NSRange(location: NSMaxRange(x), length: 0)), "a caret after the closing $")
+        XCTAssertFalse(hidden(NSRange(location: 3, length: 1)), "a selection inside")
+        XCTAssertFalse(hidden(NSRange(location: 0, length: ns.length)), "a selection that covers it")
+        XCTAssertEqual(a.headings.first { $0.level == 1 }?.plainTitle, "H $w$", "the contents title keeps the source")
     }
 
     /// Highlight, footnotes and bare URLs do not reach into a formula; a URL that runs into one is not linked.

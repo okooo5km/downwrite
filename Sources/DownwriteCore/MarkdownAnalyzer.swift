@@ -122,6 +122,21 @@ private struct Builder {
             walk(child, Context())
         }
         for f in math where f.kind != MathInfo.Kind.block(fenced: true) { addSpan(f.range, .math) }
+        addMathMarkers()
+    }
+
+    /// An inline formula (`$…$`, `$$…$$` on a line) is one marker over its whole range that reveals while the selection touches any of
+    /// it (D2), so the app hides the source and draws the formula in its place. On a table line it stays revealed, like every marker
+    /// in a table's source; a cell analysed on its own (the grid) shows the source, so it gets none.
+    private mutating func addMathMarkers() {
+        guard !cellMode else { return }
+        let always = NSRange(location: 0, length: src.length)
+        for f in math where !f.isBlock {
+            switch lines[f.firstLine].kind {
+            case .tableHeader, .tableRow, .tableDelimiter: addMarker(f.range, reveal: always, flags: .math)
+            default: addMarker(f.range, reveal: f.range, flags: .math)
+            }
+        }
     }
 
     func finish() -> MarkdownAnalysis {

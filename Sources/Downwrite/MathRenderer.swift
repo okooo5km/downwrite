@@ -13,6 +13,10 @@ enum MathRenderer {
     /// operator and script-size fractions in text style), once. A Swift `static let` is initialised exactly once, thread-safely.
     static func configure() { _ = configured }
 
+    /// How many threads the editor's cache may typeset on when a restyle meets many new formulas at once (D8). Tests set it to 1, so
+    /// every formula is typeset on the calling thread and its cost shows in that thread's CPU time.
+    static var parallelism = ProcessInfo.processInfo.activeProcessorCount
+
     private static let configured: Void = {
         MTFont.fontFile = { name, ext in AppResources.url(name, ext) }
         MTLayoutConventions.current = .tex
@@ -144,9 +148,11 @@ final class MathLayout: @unchecked Sendable {
 }
 
 /// The editor's cache of typeset formulas, keyed by (source, style, size), so a formula is typeset once and reused while
-/// typing elsewhere (R19). Step 4 adds the two kern widths and the bound (drop what the last full restyle did not touch once it
-/// holds over 2 × the document's formulas + 512 entries).
-@MainActor
+/// typing elsewhere (R19), plus the two widths the kern of a hidden formula is made of (D4). It is bounded: a full restyle is a
+/// pass (`beginPass`/`endPass`), and once the cache holds over 2 × the document's formulas + 512 entries the entries that pass did
+/// not touch are dropped. It belongs to one `MarkdownStyler` and is used only where the styler is, on the main thread (it is not
+/// `@MainActor` because the styler is not; `prewarm` is the one place that typesets on other threads, and it writes the results back
+/// on the calling one).
 final class MathCache {
     struct Key: Hashable {
         let source: String
@@ -154,20 +160,87 @@ final class MathCache {
         let size: CGFloat
     }
 
+    /// The text of a hidden formula (delimiters included) and the font its first character keeps.
+    struct WidthKey: Hashable {
+        let text: String
+        let fontName: String
+        let fontSize: CGFloat
+    }
+
     private var entries: [Key: MathLayout] = [:]
+    private var widths: [WidthKey: (first: CGFloat, rest: CGFloat)] = [:]
+    private var touched: Set<Key>?
+    private var touchedWidths: Set<WidthKey>?
     /// How many times this cache has called the typesetter (tests: typing outside a formula must not raise it).
     private(set) var typesetCount = 0
+    /// Testing seam (mutation M6): when false every lookup typesets again.
+    var isEnabled = true
 
     var count: Int { entries.count }
 
+    /// Spare room over the document's own formulas before a pass drops anything.
+    static let slack = 512
+
     func layout(_ source: String, display: Bool, size: CGFloat) -> MathLayout {
         let key = Key(source: source, display: display, size: size)
-        if let hit = entries[key] { return hit }
+        touched?.insert(key)
+        if isEnabled, let hit = entries[key] { return hit }
         typesetCount += 1
         let layout = MathRenderer.typeset(source, display: display, size: size)
         entries[key] = layout
         return layout
     }
 
-    func removeAll() { entries.removeAll() }
+    /// Typesets the keys not in the cache yet on several threads at once, when there are enough of them to be worth it (opening a
+    /// document with many formulas). With `MathRenderer.parallelism` 1 it does nothing, and `layout` typesets each on first use.
+    func prewarm(_ keys: [Key]) {
+        guard isEnabled, MathRenderer.parallelism > 1 else { return }
+        var seen = Set<Key>()
+        let misses = keys.filter { entries[$0] == nil && seen.insert($0).inserted }
+        guard misses.count > 16 else { return }
+        var results = [MathLayout?](repeating: nil, count: misses.count)
+        results.withUnsafeMutableBufferPointer { out in
+            nonisolated(unsafe) let buffer = out          // (each iteration writes its own slot)
+            DispatchQueue.concurrentPerform(iterations: misses.count) { i in
+                let k = misses[i]
+                buffer[i] = MathRenderer.typeset(k.source, display: k.display, size: k.size)
+            }
+        }
+        for (k, layout) in zip(misses, results) { if let layout { entries[k] = layout } }
+        typesetCount += misses.count
+    }
+
+    /// The advance of `text`'s first character in `font` and of the rest in `hidden` (the 0.1 pt font hidden syntax is set in):
+    /// the kern on the first character is the formula's width minus both, so the formula advances exactly its width.
+    func hiddenWidths(of text: String, font: NSFont, hidden: NSFont) -> (first: CGFloat, rest: CGFloat) {
+        let key = WidthKey(text: text, fontName: font.fontName, fontSize: font.pointSize)
+        touchedWidths?.insert(key)
+        if isEnabled, let hit = widths[key] { return hit }
+        let ns = NSString(string: text)
+        guard ns.length > 0 else { return (0, 0) }
+        let firstLength = ns.rangeOfComposedCharacterSequence(at: 0).length
+        let first = ns.substring(to: firstLength).size(withAttributes: [.font: font]).width
+        let rest = ns.substring(from: firstLength).size(withAttributes: [.font: hidden]).width
+        widths[key] = (first, rest)
+        return (first, rest)
+    }
+
+    /// A full restyle starts: from now on, note which entries are used.
+    func beginPass() {
+        touched = []
+        touchedWidths = []
+    }
+
+    /// The full restyle is over: if the cache has grown past 2 × `formulas` + `slack`, drop what it did not use.
+    func endPass(formulas: Int) {
+        defer { touched = nil; touchedWidths = nil }
+        let limit = 2 * formulas + Self.slack
+        if entries.count > limit, let touched { entries = entries.filter { touched.contains($0.key) } }
+        if widths.count > limit, let touchedWidths { widths = widths.filter { touchedWidths.contains($0.key) } }
+    }
+
+    func removeAll() {
+        entries.removeAll()
+        widths.removeAll()
+    }
 }
