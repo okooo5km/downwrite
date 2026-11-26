@@ -45,19 +45,23 @@ enum DefinitionListSyntax {
     /// - Every line of the paragraph that reads as a definition line is one (so an emphasis or link spanning the break means "plain").
     /// - The first line is a term (it is not itself such a marker), and there is at least one definition.
     static func match(_ paragraph: Paragraph, in src: SourceText) -> DefinitionListMatch? {
-        if let quote = paragraph.parent as? BlockQuote, paragraph.indexInParent == 0, CalloutSyntax.match(quote, in: src) != nil { return nil }
-        guard let range = paragraph.range, range.lowerBound.line >= 1, paragraph.childCount > 1 else { return nil }
+        guard let range = paragraph.range, range.lowerBound.line >= 1 else { return nil }
         let firstLine = range.lowerBound.line - 1
         guard firstLine < src.lineCount else { return nil }
-        let start = src.offset(line: range.lowerBound.line, column: range.lowerBound.column)
-        // The first line's own indentation past its quote prefixes: where the list item's or the quote's content starts.
-        let base = start - afterQuotePrefixes(line: firstLine, in: src)
-        if marker(atLine: firstLine, from: start, in: src) != nil { return nil }
-
-        let kids = Array(paragraph.children)
         var lastLine = range.upperBound.line - 1
         if range.upperBound.column == 1, lastLine > firstLine { lastLine -= 1 }
         lastLine = min(max(lastLine, firstLine), src.lineCount - 1)
+        let start = src.offset(line: range.lowerBound.line, column: range.lowerBound.column)
+        // The first line's own indentation past its quote prefixes: where the list item's or the quote's content starts.
+        let base = start - afterQuotePrefixes(line: firstLine, in: src)
+        // A definition needs a marker line after the first: read the source lines before touching the paragraph's children (building
+        // them is most of the cost, and nearly every paragraph has no such line). Every marker found below is one of these lines.
+        guard lastLine > firstLine, ((firstLine + 1)...lastLine).contains(where: { marker(atLine: $0, base: base, in: src) != nil }) else { return nil }
+        if let quote = paragraph.parent as? BlockQuote, paragraph.indexInParent == 0, CalloutSyntax.match(quote, in: src) != nil { return nil }
+        guard paragraph.childCount > 1 else { return nil }
+        if marker(atLine: firstLine, from: start, in: src) != nil { return nil }
+
+        let kids = Array(paragraph.children)
 
         // Segments start at the paragraph and after each direct break.
         var segments: [(children: Range<Int>, line: Int, marker: NSRange?)] = []

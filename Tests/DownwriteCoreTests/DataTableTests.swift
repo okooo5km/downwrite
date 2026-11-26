@@ -356,8 +356,8 @@ final class DataTableTests: XCTestCase {
         return Double(t.tv_sec) + Double(t.tv_nsec) / 1e9
     }
 
-    /// The analysis runs on every keystroke: a document with a 2,000-row CSV costs at most 2× the same document with that fence marked
-    /// `text` (CPU time of this thread, a ratio, so a slow runner does not fail it).
+    /// The analysis runs on every keystroke: a document with a 2,000-row CSV whose card is not cached (a keystroke in the table) costs at
+    /// most 2× the same document with that fence marked `text` (CPU time of this thread, a ratio, so a slow runner does not fail it).
     func testAnalysingALargeCSVCostsLittle() {
         let rows = (0..<DataTable.maxRows).map { "\($0),\"name \($0)\",\($0 * 7),note with \"\"quotes\"\" and, commas\n" }.joined()
         let prose = String(repeating: "Some *ordinary* text with a [link](x) and `code`.\n\n", count: 400)
@@ -366,6 +366,7 @@ final class DataTableTests: XCTestCase {
         func cost(_ s: String) -> Double {
             var best = Double.infinity
             for _ in 0..<3 {
+                DataTableSyntax.clearCardCache()          // (as while typing in the table: its card is not cached)
                 let t0 = cpuSeconds()
                 _ = MarkdownAnalyzer.analyze(s)
                 best = min(best, cpuSeconds() - t0)

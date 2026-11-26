@@ -33,9 +33,15 @@ public enum Emoji {
     /// - The unit before the opening `:` is not an ASCII letter or digit, and an odd run of backslashes before it escapes it.
     /// - The name is one to `EmojiTable.maxNameLength` name units, then a closing `:`, then a unit that is not an ASCII letter or digit.
     /// - A miss resumes at the closing colon (it may open the next one); a hit resumes after it, so `:smile::smile:` is two.
-    static func shortcodes<C: RandomAccessCollection>(in units: C) -> [(range: NSRange, emoji: String)] where C.Element == UInt16, C.Index == Int {
+    static func shortcodes(in array: [UInt16]) -> [(range: NSRange, emoji: String)] {
+        // (A concrete buffer, not a generic collection: the analysis runs this over every paragraph on every keystroke.)
+        array.withUnsafeBufferPointer { shortcodes(inBuffer: $0) }
+    }
+
+    private static func shortcodes(inBuffer units: UnsafeBufferPointer<UInt16>) -> [(range: NSRange, emoji: String)] {
         var out: [(range: NSRange, emoji: String)] = []
-        let start = units.startIndex, end = units.endIndex
+        let start = 0, end = units.count
+        guard units.contains(colon) else { return out }
         var i = start
         while i < end {
             guard units[i] == colon else { i += 1; continue }
@@ -55,7 +61,7 @@ public enum Emoji {
             guard j < end, units[j] == colon else { i = max(i + 1, j); continue }
             guard j > i + 1 else { i = j; continue }
             if j + 1 < end, isASCIIAlphanumeric(units[j + 1]) { i = j; continue }
-            let name = String(decoding: units[(i + 1)..<j], as: UTF16.self)
+            let name = String(decoding: UnsafeBufferPointer(rebasing: units[(i + 1)..<j]), as: UTF16.self)
             if let emoji = table[name] {
                 out.append((NSRange(location: i - start, length: j + 1 - i), emoji))
                 i = j + 1
@@ -66,15 +72,23 @@ public enum Emoji {
         return out
     }
 
-    /// `text` with every recorded shortcode replaced by its emoji (from the end, so the offsets of the others hold).
+    /// `text` with every recorded shortcode replaced by its emoji, in one forward pass (replacing in place from the end moved the rest of
+    /// the text once per shortcode). Spans that overlap one already taken, or run past the end, are left as they are.
     public static func substituting(_ text: String, spans: [EmojiSpan]) -> String {
         guard !spans.isEmpty else { return text }
-        var units = Array(text.utf16)
-        for span in spans.sorted(by: { $0.range.location > $1.range.location }) {
-            guard NSMaxRange(span.range) <= units.count else { continue }
-            units.replaceSubrange(span.range.location..<NSMaxRange(span.range), with: Array(span.emoji.utf16))
+        let units = Array(text.utf16)
+        var out: [UInt16] = []
+        out.reserveCapacity(units.count)
+        var p = 0
+        for span in spans.sorted(by: { $0.range.location < $1.range.location }) {
+            let a = span.range.location, b = NSMaxRange(span.range)
+            guard a >= p, b <= units.count else { continue }
+            out += units[p..<a]
+            out += span.emoji.utf16
+            p = b
         }
-        return String(decoding: units, as: UTF16.self)
+        out += units[p...]
+        return String(decoding: out, as: UTF16.self)
     }
 }
 

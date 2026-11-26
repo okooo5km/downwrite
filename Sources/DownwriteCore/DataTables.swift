@@ -118,6 +118,54 @@ public enum DataTableSyntax {
     }
 
     static func match(_ c: CodeBlock) -> DataTable? { match(info: c.language, code: c.code) }
+
+    /// The editor's card for a code block (`DataTableHTML.card`), or nil when it is no data table. The analysis runs on every keystroke and
+    /// a keystroke changes at most one fence, so the card of every other fence comes from `cards`, keyed by what decides it (TSV or CSV,
+    /// and the code). Bounded: past `maxCachedEntries` entries or `maxCachedBytes` of code and HTML it starts again from empty, so editing
+    /// a table (a new key per keystroke) cannot make it grow without limit.
+    static func card(for c: CodeBlock) -> String? {
+        guard let tsv = isTSV(info: c.language) else { return nil }
+        let key = CardKey(tsv: tsv, code: c.code)
+        cardLock.lock()
+        let hit = cards[key]
+        cardLock.unlock()
+        if let hit { return hit.card }
+        let card = DataTable.parse(key.code, tsv: tsv).map(DataTableHTML.card)
+        let bytes = key.code.utf8.count + (card?.utf8.count ?? 0)
+        cardLock.lock()
+        defer { cardLock.unlock() }
+        if cards.count >= maxCachedEntries || cachedBytes + bytes > maxCachedBytes {
+            cards.removeAll(keepingCapacity: true)
+            cachedBytes = 0
+        }
+        if bytes <= maxCachedBytes {
+            cards[key] = CachedCard(card: card)
+            cachedBytes += bytes
+        }
+        return card
+    }
+
+    static let maxCachedEntries = 1_024
+    static let maxCachedBytes = 16 << 20
+
+    private struct CardKey: Hashable { var tsv: Bool; var code: String }
+    private struct CachedCard { var card: String? }
+    private static let cardLock = NSLock()
+    nonisolated(unsafe) private static var cards: [CardKey: CachedCard] = [:]
+    nonisolated(unsafe) private static var cachedBytes = 0
+
+    /// Empties the card cache (for tests that measure the cost of a fence the cache has not seen, as while typing in it).
+    static func clearCardCache() {
+        cardLock.lock(); defer { cardLock.unlock() }
+        cards.removeAll()
+        cachedBytes = 0
+    }
+
+    /// How many cards are cached and how many bytes of code and HTML they hold (for tests).
+    static var cacheSize: (entries: Int, bytes: Int) {
+        cardLock.lock(); defer { cardLock.unlock() }
+        return (cards.count, cachedBytes)
+    }
 }
 
 /// The table markup (V5), written once for the export and the editor's card: exactly what ``DocumentRenderer`` writes for a GFM table of

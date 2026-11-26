@@ -408,8 +408,15 @@ private struct Builder {
     private func withPlainTitles(_ headings: [HeadingInfo], emoji: [EmojiSpan]) -> [HeadingInfo] {
         guard !headings.isEmpty else { return headings }
         let sorted = markers.sorted { $0.range.location < $1.range.location }
-        var emojiAt: [Int: EmojiSpan] = [:]
-        for e in emoji { emojiAt[e.range.location] = e }
+        /// The shortcode whose range is exactly `m` (`emoji` is sorted by location), by binary search.
+        func emojiAt(_ m: NSRange) -> EmojiSpan? {
+            var lo = 0, hi = emoji.count
+            while lo < hi {
+                let mid = (lo + hi) / 2
+                if emoji[mid].range.location < m.location { lo = mid + 1 } else { hi = mid }
+            }
+            return lo < emoji.count && emoji[lo].range == m ? emoji[lo] : nil
+        }
         return headings.map { h in
             var lo = 0, hi = sorted.count
             while lo < hi {
@@ -425,7 +432,7 @@ private struct Builder {
                 let m = sorted[i].range
                 if sorted[i].flags.contains(.headingMarker) { sawHeadingMarker = true }
                 if m.location > p { visible += src.units[p..<m.location] }
-                if m.location >= p, let e = emojiAt[m.location], e.range == m { visible += Array(e.emoji.utf16) }
+                if m.location >= p, let e = emojiAt(m) { visible += Array(e.emoji.utf16) }
                 p = max(p, min(NSMaxRange(m), end))
                 i += 1
             }
@@ -761,8 +768,8 @@ private struct Builder {
         recordCopyableText(c, range: whole, lines: l0...l1)
         // A CSV/TSV fence gets a card at any depth (V4). Before the fence check below, which reads a fence inside a quote (`> ```csv`) as an
         // indented block because its first non-space character is the `>`: cmark's info string is the one decider, as in the export.
-        if !cellMode, let table = DataTableSyntax.match(c) {
-            dataTables.append(DataTableBlock(range: whole, firstLine: l0, lastLine: l1, card: DataTableHTML.card(table)))
+        if !cellMode, let card = DataTableSyntax.card(for: c) {
+            dataTables.append(DataTableBlock(range: whole, firstLine: l0, lastLine: l1, card: card))
         }
         guard fenceLen >= 3 else {                      // indented code block
             for l in ls { lines[l].kind = .codeBlock }
@@ -1192,8 +1199,10 @@ private struct Builder {
 
         // `:shortcode:` emoji (E1, E2), on the same buffer (code, link destinations and inline HTML are already masked), but never in a
         // bare URL or an autolink (`<https://…>` is a `Link` whose text is the URL). A link written as `<a href>…</a>` is not one: its text counts as text (E1).
+        let hits = Emoji.shortcodes(in: units)
+        guard !hits.isEmpty else { return }
         let autolinks = links[firstLink...].filter { $0.range.length > 0 && Self.isAutolinkSource(src.string($0.range)) }.map(\.range)
-        for hit in Emoji.shortcodes(in: units) {
+        for hit in hits {
             let r = shift(hit.range)
             guard !bareURLs.contains(where: { NSIntersectionRange($0, r).length > 0 }),
                   !autolinks.contains(where: { NSIntersectionRange($0, r).length > 0 }) else { continue }
