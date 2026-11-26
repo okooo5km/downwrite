@@ -68,10 +68,10 @@ Docs: `CLAUDE.md` architecture paragraph for footnotes; `docs/changes/2026-10-10
 
 ## Order of work
 
-- [ ] 1. `Footnotes.swift` candidate scan, masking, `protectCandidates` (moved code, existing tests green).
-- [ ] 2. `definitions(in:…)` and `number(…)` with their unit tests, from hand-built block lists.
-- [ ] 3. Analyzer: masking, block list, walk skip, sub-builders, references, markers; `AnalyzerTests` and `FootnotesTests` green; `scripts/linux-test.sh` (or the per-test Docker loop) green.
-- [ ] 4. Export: `HeadingAnchor.reserved`, definition removal, renderer references and notes, `PrintStyle`; `DocumentHTMLTests` replaced and green.
+- [x] 1. `Footnotes.swift` candidate scan, masking, `protectCandidates` (moved code, existing tests green).
+- [x] 2. `definitions(in:…)` and `number(…)` with their unit tests, from hand-built block lists.
+- [x] 3. Analyzer: masking, block list, walk skip, sub-builders, references, markers; `AnalyzerTests` and `FootnotesTests` green; `scripts/linux-test.sh` (or the per-test Docker loop) green.
+- [x] 4. Export: `HeadingAnchor.reserved`, definition removal, renderer references and notes, `PrintStyle`; `DocumentHTMLTests` replaced and green.
 - [ ] 5. App styling and drawing (`FootnoteMark`, layout manager), `FootnoteEditorTests` attribute and drawing cases.
 - [ ] 6. App interaction: ⌘-click, menu, accessibility, popover; remaining app tests.
 - [ ] 7. Docs (`CLAUDE.md`, export spec pointer); `swift test` and `scripts/ci-local.sh --no-e2e` green; review.
@@ -97,4 +97,14 @@ Docs: `CLAUDE.md` architecture paragraph for footnotes; `docs/changes/2026-10-10
 
 ## Deviations
 
-None yet.
+Recorded while building steps 1 to 4 (Core). Each was checked by experiment or by the oracle test.
+
+- **References are found in cmark's text nodes and handed to the export, not matched again.** cmark merges a paragraph's adjacent text into one `Text` node, escapes included (`D\[^1]` is one node `D[^1]`), so the plan's "cmark splits `[`, `^1`, `]`" was wrong and matching a flattened run could not agree with the editor on escapes, entities or smart punctuation. The analyzer reads each `Text` node's source (from the masked text) with `Footnotes.referenceTokens` (an escaped `[` is not a reference), in `inline()` rather than `extensions()`, so code spans, raw HTML, autolinks, link text and image alt text are excluded by the tree. The export does not recognise references at all: `Footnotes.exportText` replaces the analyzer's references, by position, with a sentinel `[` U+E003 `N-k` U+E004 `]` (brackets kept, so cmark reads the text around it as before) that `DocumentRenderer.textRun` turns into the R13 markup. The document's own U+E003/U+E004 become U+FFFD before parsing, and the renderer's sentinel range is widened to U+E004, so a document cannot forge a reference.
+- **The walk skips definitions by parsing again with their lines blank.** After the masked parse decides the definitions, their lines are blanked (spaces, same length) and the text is parsed a second time (only when a definition exists); the walk reads that tree. This also cuts a paragraph a definition interrupts (`para\n[^1]: x`), exactly as the export's blank lines do, which skipping whole top-level blocks could not. Because cmark runs an indented code block or a list item over blank lines (and can take whitespace-only lines into a code block), `lineSpan` ends any node that starts before a definition at the line before it, and a code block's copy text drops the lines cmark took in.
+- **`parsedSrc` is the masked text whenever something was masked or blanked.** cmark's columns count UTF-8 bytes and the mask (U+E00F, three bytes) replaces a one-byte `[`.
+- **Candidates are found after a container prefix too** (`>`, list markers, at most three spaces before each; `isPlain` when the prefix is spaces only). Only plain candidates can be definitions, but every candidate is masked (analyzer) or protected (export): otherwise `- [^1]: l` is a link reference definition to cmark, the item is empty and every `[^1]` becomes a link, against the spec's `- [^1]: l` row. Fence tracking follows the same prefix (a fence in a quote or list item also ends where its container does), and a backtick fence's info string may not hold a backtick.
+- **Body Markdown details.** A lazy `===` line is written `\===` in the note's Markdown (inside the note it is text, as in GFM, never an underline); `BodyLine.shift` maps around the inserted backslash. A paragraph directly under an indented continuation is lazy only when the body so far ends with a paragraph, which takes one parse of that body (only in that case).
+- **Numbering.** A note is used when referenced from outside every definition or from another *used* note (so a chain that starts in an unused definition numbers nothing); references to a note that is not numbered are not references (no styling). Occurrences count in document order among the references that reach the output; a reference inside an unused or duplicate definition has occurrence 0. The editor's numbers and the export's ids therefore come from one table.
+- **Found and fixed while building the oracle:** `heading()` marked `ls.upperBound` as a setext underline, but cmark's range runs over the line after it, so `Title\n===\nmore` dimmed `more` as an underline. It now uses `headingLines` (as the folds already did). `FootnotesTests.testTheLineAfterASetextUnderlineIsNotTheUnderline`.
+- **Cost.** The 200-note document costs about 4.5× the same document with its definitions blank (two parses of the text plus one per note body against one parse); the test asserts below 6.5× and that 400 notes cost below 3× 200 notes (linear; measured 2.2).
+- **Known limitations (editor and export agree; GFM differs).** A candidate line that cmark reads as a lazy continuation of a list item or a quote (`- a\n[^1]: x`) is not a definition. Text indented one to three spaces after a definition that follows a list can join the list in the blanked parse (`- a\n\n[^1]: x\n\n  more`).

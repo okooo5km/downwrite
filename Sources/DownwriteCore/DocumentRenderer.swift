@@ -15,20 +15,70 @@ final class DocumentRenderer {
     /// The exact text the tree was parsed from, which `CalloutSyntax` reads where cmark's tree cannot say (the marker's characters).
     private let source: SourceText
     private var nextHeading = 0
+    /// Whether a top-level quote may be a callout: not in a footnote's body, where the editor does not show one either.
+    private let allowsCallouts: Bool
+    /// The number of the first diagram slot this renderer writes (a note's renderer continues the body's numbering).
+    private let firstDiagram: Int
 
     static let boundary = "\u{E002}"
     static func slot(_ number: Int) -> String { "\u{E000}D\(number)\u{E001}" }
 
-    init(headingIDs: [String?], source: SourceText) {
+    init(headingIDs: [String?], source: SourceText, allowsCallouts: Bool = true, firstDiagram: Int = 1) {
         self.headingIDs = headingIDs
         self.source = source
+        self.allowsCallouts = allowsCallouts
+        self.firstDiagram = firstDiagram
     }
 
     func render(_ document: Document) { blocks(of: document) }
 
+    // MARK: Footnotes
+
+    /// The notes section (footnotes spec R14), after everything else: one `<li id="fn-N">` per numbered note in number order, its body
+    /// rendered from its Markdown like the rest of the document (no heading ids, no callouts), and one back-link per reference at the
+    /// end of its last paragraph, or in a paragraph of its own when it does not end with one.
+    func renderNotes(_ table: FootnoteTable) {
+        guard !table.notes.isEmpty else { return }
+        html += "<section class=\"footnotes\" data-footnotes>\n<ol>\n"
+        endBlock()
+        for note in table.notes {
+            let n = note.number
+            html += "<li id=\"fn-\(n)\">\n"
+            endBlock()
+            let parsed = TableTails.parse(Footnotes.exportMarkdown(of: note, table: table), options: [.disableSmartOpts])
+            let inner = DocumentRenderer(headingIDs: [], source: SourceText(parsed.text), allowsCallouts: false,
+                                         firstDiagram: firstDiagram + diagrams.count)
+            let backlinks = (1...max(1, note.references.count)).map { i in
+                i == 1
+                    ? "<a href=\"#fnref-\(n)\" class=\"footnote-backref\" aria-label=\"Back to reference \(n)\">↩</a>"
+                    : "<a href=\"#fnref-\(n)-\(i)\" class=\"footnote-backref\" aria-label=\"Back to reference \(n)-\(i)\">↩<sup>\(i)</sup></a>"
+            }.joined(separator: " ")
+            inner.note(parsed.document, backlinks: backlinks)
+            html += inner.html
+            diagrams += inner.diagrams
+            html += "</li>\n"
+            endBlock()
+        }
+        html += "</ol>\n</section>\n"
+        endBlock()
+    }
+
+    private func note(_ document: Document, backlinks: String) {
+        let kids = Array(document.children)
+        if let last = kids.last as? Paragraph {
+            blocks(Array(kids.dropLast()))
+            html += "<p>" + inlines(of: last) + " " + backlinks + "</p>\n"
+        } else {
+            blocks(kids)
+            html += "<p>" + backlinks + "</p>\n"
+        }
+        endBlock()
+    }
+
     // MARK: Escaping
 
-    private static func isSentinel(_ c: Unicode.Scalar) -> Bool { c.value >= 0xE000 && c.value <= 0xE002 }
+    /// U+E000 to U+E002 are the slot and block markers, U+E003 and U+E004 enclose a footnote reference (`Footnotes.exportText`).
+    private static func isSentinel(_ c: Unicode.Scalar) -> Bool { c.value >= 0xE000 && c.value <= 0xE004 }
 
     private static func escape(_ s: String, quotes: Bool) -> String {
         var needs = false
@@ -117,7 +167,7 @@ final class DocumentRenderer {
             html += "<p>" + inlines(of: p) + "</p>\n"
             endBlock()
         case let q as BlockQuote:
-            if let match = CalloutSyntax.match(q, in: source) {
+            if allowsCallouts, let match = CalloutSyntax.match(q, in: source) {
                 callout(q, match)
             } else {
                 html += "<blockquote>\n"
@@ -183,7 +233,7 @@ final class DocumentRenderer {
         let language = (c.language ?? "").split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "{" }).first.map(String.init) ?? ""
         if language.lowercased() == "mermaid" {
             diagrams.append(c.code.hasSuffix("\n") ? String(c.code.dropLast()) : c.code)
-            html += Self.slot(diagrams.count) + "\n"
+            html += Self.slot(firstDiagram + diagrams.count - 1) + "\n"
         } else {
             html += "<pre><code>" + Self.escapeText(c.code) + "</code></pre>\n"
         }
@@ -418,8 +468,26 @@ final class DocumentRenderer {
         return out
     }
 
-    /// Text, escaped, with each bare URL in it made a link (`https://…`, `www.…`).
+    private static let referenceSentinel = try! NSRegularExpression(pattern: "\\[\u{E003}([0-9]+)-([0-9]+)\u{E004}\\]")
+
+    /// Text, escaped, with each bare URL in it made a link (`https://…`, `www.…`) and each footnote reference sentinel the reference's
+    /// markup (footnotes spec R13).
     private static func textRun(_ s: String, linkify: Bool) -> String {
+        guard s.unicodeScalars.contains(Footnotes.sentinelOpen) else { return linkified(s, linkify: linkify) }
+        let ns = NSString(string: s)
+        var out = ""
+        var at = 0
+        for m in referenceSentinel.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
+            out += linkified(ns.substring(with: NSRange(location: at, length: m.range.location - at)), linkify: linkify)
+            let n = ns.substring(with: m.range(at: 1)), k = ns.substring(with: m.range(at: 2))
+            let id = k == "1" ? "fnref-\(n)" : "fnref-\(n)-\(k)"
+            out += "<sup class=\"footnote-ref\"><a href=\"#fn-\(n)\" id=\"\(id)\">\(n)</a></sup>"
+            at = NSMaxRange(m.range)
+        }
+        return out + linkified(ns.substring(from: at), linkify: linkify)
+    }
+
+    private static func linkified(_ s: String, linkify: Bool) -> String {
         guard linkify, s.contains("http") || s.contains("www.") else { return escapeText(s) }
         let ns = NSString(string: s)
         var out = ""
