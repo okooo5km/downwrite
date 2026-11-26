@@ -145,8 +145,9 @@ enum MathExport {
 
     // MARK: The page's markup
 
-    private static let pathData = try! NSRegularExpression(pattern: "^[MLQCZ0-9 .\\-]*$")
-    private static let colour = try! NSRegularExpression(pattern: "^#[0-9a-fA-F]{6}$")
+    // `\z`, not `$`: `$` also matches before a final line break, which would let "M0 0 Z\n" or "#a0b1c2\n" through (review C5).
+    private static let pathData = try! NSRegularExpression(pattern: "\\A[MLQCZ0-9 .\\-]*\\z")
+    private static let colour = try! NSRegularExpression(pattern: "\\A#[0-9a-fA-F]{6}\\z")
 
     private static func matches(_ re: NSRegularExpression, _ s: String) -> Bool {
         re.firstMatch(in: s, range: NSRange(location: 0, length: s.utf16.count)) != nil

@@ -121,6 +121,11 @@ final class MathSyntaxTests: XCTestCase {
             XCTAssertTrue(f.range.location <= f.sourceRange.location && NSMaxRange(f.sourceRange) <= NSMaxRange(f.range),
                           "source outside the formula \(context)", file: file, line: line)
             XCTAssertFalse(f.source.isEmpty, context, file: file, line: line)
+            if f.kind != .block(fenced: true) {          // an opening delimiter is never part of a longer run of dollars (`$$$x$$`)
+                let after = f.range.location + (f.kind == .inline ? 1 : 2)
+                XCTAssertFalse(after < length && text.utf16[text.utf16.index(text.utf16.startIndex, offsetBy: after)] == 36,
+                               "the opener of \(slice(text, f.range).debugDescription) is followed by a dollar \(context)", file: file, line: line)
+            }
             XCTAssertLessThanOrEqual(f.firstLine, f.lastLine, context, file: file, line: line)
             if f.kind != .block(fenced: true), !f.source.contains("|") {
                 XCTAssertEqual(slice(text, f.sourceRange), f.source, "source is not the text as typed \(context)", file: file, line: line)
@@ -130,6 +135,23 @@ final class MathSyntaxTests: XCTestCase {
                         file: file, line: line)
             }
         }
+        // The tree handed back was parsed with exactly the formulas handed back masked (and nothing else), converged or not.
+        let wanted = parsed.formulas.filter { $0.kind != .block(fenced: true) }
+        XCTAssertEqual(parsed.tails.text, TableTails.parse(MathSyntax.masked(SourceText(text), wanted)).text,
+                       "the tree was not parsed with exactly its formulas masked \(context)", file: file, line: line)
+    }
+
+    /// Every string the analysis holds (titles, destinations, sources, alt texts…), found by reflection.
+    static func strings(in value: Any) -> [String] {
+        if let s = value as? String { return [s] }
+        return Mirror(reflecting: value).children.flatMap { strings(in: $0.value) }
+    }
+
+    /// No masked unit leaks out of the analysis: U+E005 is only ever in what cmark parsed, never in what the editor shows or exports.
+    private func assertNoInertUnitLeaks(_ text: String, _ context: String, file: StaticString = #filePath, line: UInt = #line) {
+        let analysis = MarkdownAnalyzer.analyze(text)
+        let leaked = Self.strings(in: analysis).filter { $0.utf16.contains(MathSyntax.inert) }
+        XCTAssertEqual(leaked, [], "U+E005 in the analysis \(context)", file: file, line: line)
     }
 
     // MARK: Corpus
@@ -142,7 +164,13 @@ final class MathSyntaxTests: XCTestCase {
             let parsed = MathSyntax.parse(row.source)
             XCTAssertEqual(parsed.formulas.map(Formula.init), row.formulas, "row \(row.id)\n\(row.source.debugDescription)")
             assertWellFormed(parsed, row.source, "row \(row.id)")
-            XCTAssertLessThanOrEqual(parsed.passes, MathSyntax.maxPasses)
+            assertNoInertUnitLeaks(row.source, "row \(row.id)")
+            if Self.oscillating.contains(row.id) {
+                XCTAssertFalse(parsed.converged, "row \(row.id) was expected to oscillate")
+            } else {
+                XCTAssertTrue(parsed.converged, "row \(row.id)")
+                XCTAssertLessThanOrEqual(parsed.passes, 3, "row \(row.id): one row alone needs at most three parses")
+            }
             if row.isCode {
                 let code = nodes(in: parsed.tails.document).contains { $0 is CodeBlock || $0 is InlineCode }
                 XCTAssertTrue(code, "row \(row.id) is not code")
@@ -157,6 +185,7 @@ final class MathSyntaxTests: XCTestCase {
         let parsed = MathSyntax.parse(text)
         XCTAssertEqual(parsed.formulas.map(Formula.init), try Self.rows().flatMap(\.formulas))
         assertWellFormed(parsed, text, "whole fixture")
+        assertNoInertUnitLeaks(text, "whole fixture")
     }
 
     // MARK: R6
@@ -275,8 +304,98 @@ final class MathSyntaxTests: XCTestCase {
         XCTAssertEqual(MathSyntax.parse("$$\n```\n$$\nafter $y$\n").passes, 3)
         // In the whole fixture that chains once more: `block-then-indented`, hidden in the first parse, shows its `    $x$` line as
         // a paragraph line in the second and as indented code in the third, and the fourth confirms it.
-        XCTAssertEqual(MathSyntax.parse(try Self.fixture()).passes, 4)
-        for row in try Self.rows() { XCTAssertLessThanOrEqual(MathSyntax.parse(row.source).passes, MathSyntax.maxPasses, row.id) }
+        // Without the rows that never settle (which make the whole fixture stop at the cap), it converges below the cap.
+        let settled = try Self.fixture(without: Self.oscillating)
+        let whole = MathSyntax.parse(settled)
+        XCTAssertTrue(whole.converged)
+        XCTAssertEqual(whole.passes, 4)
+        XCTAssertLessThan(whole.passes, MathSyntax.maxPasses, "the fixture must not need the cap to settle")
+        XCTAssertFalse(MathSyntax.parse(try Self.fixture()).converged, "the oscillating rows keep the whole fixture from settling")
+    }
+
+    // MARK: A parse that never settles (review C1)
+
+    /// Rows whose masked and unmasked parses disagree for good: the formula's own mask turns its line into a link reference
+    /// definition (or its text into a link destination), and unmasking it undoes that.
+    static let oscillating: Set<String> = ["oscillating-reference-definition", "oscillating-link-destination"]
+
+    /// The fixture with some rows (heading and Markdown) left out.
+    static func fixture(without ids: Set<String>) throws -> String {
+        var out: [String] = []
+        var skipping = false
+        for line in try fixture().components(separatedBy: "\n") {
+            if line.hasPrefix("## ") {
+                let id = line.dropFirst(3).split(separator: " ").first.map(String.init) ?? ""
+                skipping = ids.contains(id)
+            }
+            if !skipping { out.append(line) }
+        }
+        return out.joined(separator: "\n")
+    }
+
+    func testAParseThatNeverSettlesEndsOnATreeParsedWithExactlyItsFormulas() {
+        for text in ["[a]: $x y$\n\nSee [a].\n", "[t](é$x($)\n", "Before $y$.\n\n[a]: $x y$\n\nSee [a] and $z$.\n"] {
+            let parsed = MathSyntax.parse(text)
+            XCTAssertFalse(parsed.converged, text.debugDescription)
+            XCTAssertFalse(parsed.formulas.contains { $0.source.contains("x") }, "the oscillating formula is dropped \(text.debugDescription)")
+            assertWellFormed(parsed, text, text.debugDescription)
+            assertNoInertUnitLeaks(text, text.debugDescription)
+            let links = nodes(in: parsed.tails.document).compactMap { $0 as? Link }
+            XCTAssertEqual(links.count, 0, "with the formula unmasked neither input is a link \(text.debugDescription)")
+            XCTAssertTrue(MarkdownAnalyzer.analyze(text).links.isEmpty, text.debugDescription)
+        }
+        // The formulas that do settle are kept.
+        XCTAssertEqual(formulas("Before $y$.\n\n[a]: $x y$\n\nSee [a] and $z$.\n"), [Formula(.inline, "y"), Formula(.inline, "z")])
+    }
+
+    // MARK: Reference links (review C2)
+
+    /// The label of a shortcut or collapsed reference link is its text: a formula there would mask the label and the link would
+    /// no longer match its definition, so such a link holds no formula. A full reference matches by its own label, so its text may.
+    func testAReferenceLinkWhoseLabelHoldsAFormulaStaysALink() {
+        let cases: [(String, String, [Formula])] = [
+            ("[$p$]\n\n[$p$]: https://u/p\n", "https://u/p", []),
+            ("[$q$][]\n\n[$q$]: https://u/q\n", "https://u/q", []),
+            ("[$s$][r]\n\n[r]: https://u/s\n", "https://u/s", [Formula(.inline, "s")]),
+            ("[a $t$ b][]\n\n[a $t$ b]: https://u/t\n", "https://u/t", []),
+        ]
+        for (text, destination, expected) in cases {
+            let parsed = MathSyntax.parse(text)
+            XCTAssertEqual(parsed.formulas.map(Formula.init), expected, text.debugDescription)
+            XCTAssertEqual(nodes(in: parsed.tails.document).compactMap { ($0 as? Link)?.destination }, [destination], text.debugDescription)
+            XCTAssertEqual(MarkdownAnalyzer.analyze(text).links.map(\.destination), [destination], text.debugDescription)
+            assertWellFormed(parsed, text, text.debugDescription)
+        }
+    }
+
+    // MARK: Three dollars and a setext underline (review C6)
+
+    func testThreeDollarsDoNotOpenAFormulaAndABlockOverAnUnderlineIsNoHeading() {
+        XCTAssertEqual(formulas("$$$x$$\n"), [Formula(.inlineDisplay, "x")])
+        XCTAssertEqual(formulas("a $$$x$$ b\n"), [Formula(.inlineDisplay, "x")])
+        XCTAssertEqual(MathSyntax.parse("$$$x$$\n").formulas.first?.range, NSRange(location: 1, length: 5))
+        // `$$x$$` over `===` was a setext heading; now it is a display block and the underline a paragraph of its own.
+        let text = "$$x$$\n===\n"
+        XCTAssertEqual(formulas(text), [Formula(.block(fenced: false), "x")])
+        let analysis = MarkdownAnalyzer.analyze(text)
+        XCTAssertTrue(analysis.headings.isEmpty)
+        XCTAssertEqual(MathSyntax.parse(text).tails.document.children.map { String(describing: type(of: $0)) }, ["Heading", "Paragraph"])
+    }
+
+    // MARK: Cost of `$$` candidates (review C3)
+
+    /// Many `$$` openers that never close in one paragraph: each candidate's search for its closing line is O(1) after its own line,
+    /// so doubling the lines at most about doubles the work (the old forward search per candidate made it quadratic: about 4×).
+    func testManyUnclosedBlockOpenersCostLinearTime() {
+        func doc(_ n: Int) -> String { String(repeating: "$$ a\n", count: n) }
+        let small = doc(3_000), large = doc(6_000)
+        XCTAssertTrue(MathSyntax.parse(small).formulas.isEmpty)
+        func cost(_ text: String) -> Double { (0..<3).map { _ in cpuSeconds { MathSyntax.parse(text) }.seconds }.min()! }
+        let base = cost(small), doubled = cost(large)
+        let ratio = doubled / max(base, 0.0005)
+        let timing = String(format: "unclosed $$ openers 3000=%.3fs 6000=%.3fs ratio=%.2f", base, doubled, ratio)
+        print("TIMING: \(timing)")
+        XCTAssertLessThanOrEqual(ratio, 2.5, timing)
     }
 
     // MARK: A reference recogniser over random documents
@@ -353,7 +472,7 @@ final class MathSyntaxTests: XCTestCase {
         /// before a blank line, content not blank. Returns the last line and the source.
         static func block(at i: Int, _ lines: [[UInt16]]) -> (Int, String)? {
             let line = lines[i]
-            guard line.count >= 2, line[0] == 36, line[1] == 36 else { return nil }
+            guard line.count >= 2, line[0] == 36, line[1] == 36, line.count == 2 || line[2] != 36 else { return nil }
             var end = line.count
             while end > 2, line[end - 1] == 32 { end -= 1 }
             let selfClosed = end >= 4 && line[end - 1] == 36 && line[end - 2] == 36 && line[end - 3] != 92
@@ -427,7 +546,9 @@ final class MathSyntaxTests: XCTestCase {
             while p < u.count {
                 guard u[p] == 36, !code[p], scalar(u, p - 1) != "\\" else { p += 1; continue }
                 var found: (end: Int, formula: Formula)?
-                if p + 1 < u.count, u[p + 1] == 36 {
+                if p + 2 < u.count, u[p + 1] == 36, u[p + 2] == 36 {
+                    // `$$$` opens nothing (no source starts with a dollar)
+                } else if p + 1 < u.count, u[p + 1] == 36 {
                     var q = p + 2
                     while q + 1 < u.count, !breaks(u[q]) {
                         if u[q] == 36, u[q + 1] == 36, u[q - 1] != 92 { break }
@@ -492,8 +613,10 @@ final class MathSyntaxTests: XCTestCase {
             let expected = Reference.formulas(text)
             if !expected.isEmpty { withMath += 1 }
             XCTAssertEqual(parsed.formulas.map(Formula.init), expected, "document \(n)\n\(text.debugDescription)")
-            XCTAssertLessThanOrEqual(parsed.passes, MathSyntax.maxPasses)
+            XCTAssertTrue(parsed.converged, "document \(n)")
+            XCTAssertLessThanOrEqual(parsed.passes, 3, "document \(n)")
             assertWellFormed(parsed, text, "document \(n)")
+            assertNoInertUnitLeaks(text, "document \(n)")
         }
         XCTAssertGreaterThan(withMath, 200, "the pool should make most documents hold math")
     }
@@ -519,6 +642,45 @@ final class MathSyntaxTests: XCTestCase {
         XCTAssertNil(MathLimits.check(String(repeating: "\\{", count: 100)), "escaped braces are delimiters")
         XCTAssertNil(MathLimits.check(String(repeating: "{x}", count: 1_000)))
         XCTAssertNil(MathLimits.check("\\leftarrow \\rightarrow \\beginning"), "only the whole command word counts")
+    }
+
+    /// Review C4: nesting with no braces is nesting too, and a closer with nothing open buys no headroom.
+    func testLimitsCountBracelessNestingAndClampAtZero() {
+        let chains: [(String, (Int) -> String)] = [
+            ("sqrt", { String(repeating: "\\sqrt ", count: $0) + "x" }),
+            ("frac", { String(repeating: "\\frac x ", count: $0) + "y" }),
+            ("frac numerator", { String(repeating: "\\frac", count: $0) + " x" }),
+            ("hat", { String(repeating: "\\hat ", count: $0) + "x" }),
+            ("overline", { String(repeating: "\\overline", count: $0) + "{x}" }),
+            ("mathbb", { String(repeating: "\\mathbb ", count: $0) + "R" }),
+            ("color", { String(repeating: "\\color{#800000}", count: $0) + "x" }),
+            ("operatorname*", { String(repeating: "\\operatorname*", count: $0) + "x" }),
+            ("sqrt degree", { String(repeating: "\\sqrt[", count: $0) + "3" + String(repeating: "]{x}", count: $0) }),
+            ("script tower", { String(repeating: "x^{", count: $0) + "x" + String(repeating: "}", count: $0) }),
+            ("over", { String(repeating: "a \\over ", count: $0) + "b" }),
+            ("mixed", { String(repeating: "\\left(\\sqrt{", count: $0 / 2) + "x" + String(repeating: "}\\right)", count: $0 / 2) }),
+        ]
+        for (name, make) in chains {
+            XCTAssertNil(MathLimits.check(make(MathLimits.maxDepth)), name)
+            XCTAssertEqual(MathLimits.check(make(MathLimits.maxDepth + 2)), .tooDeep, name)
+            XCTAssertEqual(MathLimits.check(make(200)), .tooDeep, name)
+        }
+        // Siblings and chains that do not nest stay accepted, however long.
+        for flat in [String(repeating: "x^x", count: 800), String(repeating: "x_x^y", count: 600), String(repeating: "^", count: 2_000),
+                     String(repeating: "\\frac{a}{b}+", count: 300), String(repeating: "\\sqrt x \\hat y ", count: 200),
+                     String(repeating: "\\alpha", count: 600), String(repeating: "\\left(x\\right)", count: 200),
+                     String(repeating: "\\sqrt[3]{x}", count: 300), String(repeating: "\\big( x \\big)", count: 200)] {
+            XCTAssertNil(MathLimits.check(flat), String(flat.prefix(30)))
+        }
+        // A closer with nothing open closes nothing: it cannot pay for deeper nesting after it.
+        let nest = { (n: Int) in String(repeating: "{", count: n) + "x" + String(repeating: "}", count: n) }
+        XCTAssertEqual(MathLimits.check(String(repeating: "}", count: 100) + nest(MathLimits.maxDepth + 1)), .tooDeep)
+        XCTAssertEqual(MathLimits.check(String(repeating: "\\right)", count: 100) + String(repeating: "\\left(", count: 33)), .tooDeep)
+        XCTAssertEqual(MathLimits.check(String(repeating: "\\end{x}", count: 100) + String(repeating: "\\begin{x}", count: 33)), .tooDeep)
+        XCTAssertEqual(MathLimits.check(String(repeating: "]", count: 100) + String(repeating: "\\sqrt[", count: 33)), .tooDeep)
+        XCTAssertEqual(MathLimits.argumentCounts["frac"], 2)
+        XCTAssertEqual(MathLimits.argumentCounts["sqrt"], 1)
+        XCTAssertNil(MathLimits.argumentCounts["alpha"])
     }
 
     // MARK: The analyzer (step 3)

@@ -385,3 +385,40 @@ $$
 x
 $$
 and $y$
+
+## oscillating-reference-definition text
+
+[osc]: $x y$
+
+See [osc].
+
+## oscillating-link-destination text
+
+[t](é$x($)
+
+## reference-shortcut-label text
+
+[$p$]
+
+[$p$]: https://example.com/p
+
+## reference-collapsed-label text
+
+[$q$][]
+
+[$q$]: https://example.com/q
+
+## reference-full-text inline "s"
+
+[$s$][full-ref]
+
+[full-ref]: https://example.com/s
+
+## triple-dollar-opener inline-display "x"
+
+$$$x$$
+
+## block-over-setext-underline block "x"
+
+$$x$$
+===

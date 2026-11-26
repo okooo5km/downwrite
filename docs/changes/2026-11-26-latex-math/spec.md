@@ -76,7 +76,7 @@ Dependency and packaging
 
 Does not change
 
-- **R30** — The file on disk, the document's edited state, every construct that is not math, and prices and other dollar text (R1) behave as before. The two tests that pin today's math behaviour (`AnalyzerTests.testHighlightFootnoteMath`, `DocumentHTMLTests.testMathIsShownAsTyped`) are rewritten on purpose; no other existing test changes its expectation.
+- **R30** — The file on disk, the document's edited state, every construct that is not math, and prices and other dollar text (R1) behave as before. The two tests that pin today's math behaviour (`AnalyzerTests.testHighlightFootnoteMath`, `DocumentHTMLTests.testMathIsShownAsTyped`) are rewritten on purpose; no other existing test changes its expectation. One construct that is not math changes on purpose: `$$x$$` on a line directly above a `===` (or `---`) underline was a setext heading and is now a display block followed by a paragraph holding the underline (a rule for `---`), so a block is never also a heading (added at review, 2026-11-26).
 
 ## Out of scope
 

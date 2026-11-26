@@ -31,6 +31,36 @@ final class MathExportTests: XCTestCase {
         XCTAssertEqual(count("\u{E000}M", in: p.body), p.math.count, "no other formula slot \(context)", file: file, line: line)
     }
 
+    /// The structure around the formulas agrees too: the export has a link wherever the editor has one, with the same destination,
+    /// and a heading wherever the editor has one (review C1: a parse that never settled left the editor a masked tree with a link the
+    /// export, parsing the unmasked text, did not have).
+    private func assertSameStructure(_ text: String, _ context: String, file: StaticString = #filePath, line: UInt = #line) {
+        let analysis = MarkdownAnalyzer.analyze(text)
+        let body = prepared(text).body
+        let hrefs = body.components(separatedBy: "<a href=\"").dropFirst().map { String($0.prefix(while: { $0 != "\"" })) }
+        XCTAssertEqual(hrefs, analysis.links.map { DocumentRenderer.escapeAttribute($0.destination) }, "links \(context)", file: file, line: line)
+        let headings = (1...6).reduce(0) { $0 + count("<h\($1)", in: body) }
+        XCTAssertEqual(headings, analysis.headings.count, "headings \(context)\n\(body)", file: file, line: line)
+    }
+
+    func testTheEditorAndTheExportAgreeOnTheStructureAroundFormulas() throws {
+        let literals = [
+            "[a]: $x y$\n\nSee [a].\n", "[t](é$x($)\n", "Before $y$.\n\n[a]: $x y$\n\nSee [a] and $z$.\n",
+            "[$p$]\n\n[$p$]: https://u/p\n", "[$q$][]\n\n[$q$]: https://u/q\n", "[$s$][r]\n\n[r]: https://u/s\n",
+            "$$x$$\n===\n", "$$$x$$\n",
+        ]
+        for text in literals { assertSameStructure(text, text.debugDescription) }
+        for row in try MathSyntaxTests.rows() { assertSameStructure(row.source + "\n", "row \(row.id)") }
+        for (n, text) in MathSyntaxTests.randomDocuments(300).enumerated() { assertSameStructure(text, "document \(n)") }
+        // The two that never settle are plain text in both: no formula, no link.
+        for text in literals.prefix(2) {
+            XCTAssertTrue(prepared(text).math.isEmpty, text.debugDescription)
+            XCTAssertFalse(prepared(text).body.contains("<a "), text.debugDescription)
+        }
+        XCTAssertEqual(prepared("[$p$]\n\n[$p$]: https://u/p\n").math.count, 0)
+        XCTAssertTrue(prepared("[$s$][r]\n\n[r]: https://u/s\n").body.contains("<a href=\"https://u/s\">\u{E000}M1\u{E001}"))
+    }
+
     func testEveryCorpusRowExportsTheFormulasTheFileSaysWithTheAnalyzersSources() throws {
         let rows = try MathSyntaxTests.rows()
         XCTAssertGreaterThan(rows.count, 70)
@@ -179,10 +209,10 @@ final class MathExportTests: XCTestCase {
     func testOnlyCheckedPathDataAndPlainColoursReachThePage() {
         XCTAssertTrue(MathExport.isSafe(.init(d: "M0 0 L-1.5 2.25 Q1 2 3 4 C1 2 3 4 5 6 Z")))
         XCTAssertTrue(MathExport.isSafe(.init(d: "M0 0 Z", fill: "#a0B1c2")))
-        for bad in ["M0 0\"/><script>alert(1)</script>", "M0 0 A1 1 0 0 1 2 2", "m0 0", "M0,0", "M0 0\nL1 1", "M1e5 0", ""] {
+        for bad in ["M0 0\"/><script>alert(1)</script>", "M0 0 A1 1 0 0 1 2 2", "m0 0", "M0,0", "M0 0\nL1 1", "M1e5 0", "", "M0 0 Z\n", "M0 0 Z\r\n"] {
             XCTAssertFalse(MathExport.isSafe(.init(d: bad)), bad)
         }
-        for bad in ["red", "#fff", "#ff00001", "url(#x)", "#ff0000\" onload=\"x", "currentColor"] {
+        for bad in ["red", "#fff", "#ff00001", "url(#x)", "#ff0000\" onload=\"x", "currentColor", "#a0b1c2\n"] {
             XCTAssertFalse(MathExport.isSafe(.init(d: "M0 0 Z", fill: bad)), bad)
         }
         let drawing = MathDrawing(width: 1, ascent: 1, descent: 0, paths: [

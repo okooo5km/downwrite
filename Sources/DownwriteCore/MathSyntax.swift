@@ -38,11 +38,13 @@ enum MathSyntax {
     /// needs its own `SourceText`), neither whitespace nor punctuation, special to nothing in cmark, outside the export's U+E000–E004.
     static let inert: UInt16 = 0xE005
 
-    /// The most parses of one text. A document without math takes one, a typical one with math two.
-    static let maxPasses = 4
+    /// The most parses of one text before what is found must settle by shrinking. A document without math takes one, a typical one
+    /// with math two; the whole corpus, where a block's content opens a fence that hides a chain of rows, four.
+    static let maxPasses = 6
 
     struct Parsed {
-        /// The final parse: its `text` is the input with every formula masked (and table tails split, as `TableTails` does).
+        /// The final parse: its `text` is the input with exactly `formulas` masked (fences excepted, which are never masked) and
+        /// table tails split, as `TableTails` does.
         let tails: TableTails.Parsed
         /// The formulas, in document order; their ranges never overlap.
         let formulas: [MathInfo]
@@ -53,6 +55,11 @@ enum MathSyntax {
         /// Whether the parsed text differs from the input in its units (masked formulas or inserted lines), so that positions in the
         /// tree must be read against `SourceText(tails.text)`, not against the input.
         let isMasked: Bool
+        /// Whether what was found settled: the last parse, made with the formulas masked, found exactly those formulas again. When it
+        /// did not within `maxPasses`, the formulas are the ones that held in every parse from the cap on, and the tree is a parse made
+        /// with exactly those masked (review C1: a formula whose mask turns its own line into a link reference definition, or its text
+        /// into a link destination, comes and goes on every pass).
+        let converged: Bool
     }
 
     /// Finds the formulas of `text`, which already has its front matter blanked (the analyzer's `maskFrontMatter`).
@@ -63,25 +70,58 @@ enum MathSyntax {
         var finder = Finder(src: src, tails: tails, hasDollar: hasDollar)
         var found = finder.find()
         var maskedWith: [MathInfo] = []
-        var previous: [MathInfo] = []
         var passes = 1
-        while true {
-            let wanted = found.formulas.filter { $0.kind != MathInfo.Kind.block(fenced: true) }
-            if wanted == maskedWith { break }                        // the parse already reflects what it holds
-            if passes >= maxPasses {
-                let kept = found.formulas.filter { previous.contains($0) }
-                found = Finder.Result(formulas: kept, protected: found.protected)
-                break
-            }
-            tails = TableTails.parse(masked(src, wanted), options: options)
-            maskedWith = wanted
-            previous = found.formulas
+        var converged = true
+        func maskable(_ formulas: [MathInfo]) -> [MathInfo] { formulas.filter { $0.kind != MathInfo.Kind.block(fenced: true) } }
+        func reparse(_ formulas: [MathInfo]) {
+            tails = TableTails.parse(masked(src, formulas), options: options)
+            maskedWith = formulas
             passes += 1
             finder = Finder(src: src, tails: tails, hasDollar: hasDollar)
             found = finder.find()
         }
+        while true {
+            let wanted = maskable(found.formulas)
+            if wanted == maskedWith { break }                        // the parse already reflects what it holds
+            if passes >= maxPasses {
+                // Past the cap, keep what was both masked and found, and parse with exactly that until nothing more drops out. The set
+                // only shrinks, so this ends (at worst with nothing masked, which is the first parse again).
+                converged = false
+                var kept = intersection(maskedWith, wanted)
+                while kept != maskedWith {
+                    reparse(kept)
+                    kept = intersection(kept, maskable(found.formulas))
+                }
+                found.formulas = found.formulas.filter { $0.kind == MathInfo.Kind.block(fenced: true) || contains(kept, $0) }
+                break
+            }
+            reparse(wanted)
+        }
         return Parsed(tails: tails, formulas: found.formulas, passes: passes, protected: found.protected,
-                      isMasked: !maskedWith.isEmpty || !tails.inserted.isEmpty)
+                      isMasked: !maskedWith.isEmpty || !tails.inserted.isEmpty, converged: converged)
+    }
+
+    /// The formulas in both lists, which are in document order and never overlap, so one merge finds them.
+    static func intersection(_ a: [MathInfo], _ b: [MathInfo]) -> [MathInfo] {
+        var out: [MathInfo] = []
+        var i = 0, j = 0
+        while i < a.count, j < b.count {
+            let x = a[i].range.location, y = b[j].range.location
+            if x < y { i += 1 } else if y < x { j += 1 } else {
+                if a[i] == b[j] { out.append(a[i]) }
+                i += 1; j += 1
+            }
+        }
+        return out
+    }
+
+    private static func contains(_ sorted: [MathInfo], _ f: MathInfo) -> Bool {
+        var lo = 0, hi = sorted.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if sorted[mid].range.location < f.range.location { lo = mid + 1 } else { hi = mid }
+        }
+        return lo < sorted.count && sorted[lo] == f
     }
 
     /// `src` with each formula's content made inert. Inline delimiters stay `$`, so emphasis flanks exactly as before; a block's
@@ -235,9 +275,10 @@ private struct Finder {
             guard let r = range(of: child) else { continue }
             for l in lineSpan(r) { topLevel[l] = true }
         }
+        let ahead = LinesAhead(src)
         var l = 0
         while l < src.lineCount {
-            guard topLevel[l], let block = candidate(at: l) else { l += 1; continue }
+            guard topLevel[l], let block = candidate(at: l, ahead: ahead) else { l += 1; continue }
             blocks.append(block)
             for k in block.firstLine...block.lastLine { blockLines[k] = true }
             for p in block.range.location..<NSMaxRange(block.range) { mask[p] = true }
@@ -245,18 +286,50 @@ private struct Finder {
         }
     }
 
-    /// A `$$` block starting on line `l`, read from the text alone: the line starts (after at most three spaces) with `$$` and has no
-    /// other unescaped `$$` except at its end; it closes on itself (`$$ x $$`) or on the first later line whose content ends with an
-    /// unescaped `$$`, with no blank line before it; the content between is not blank.
-    private func candidate(at l: Int) -> MathInfo? {
+    /// For each line, the next later line that could close a `$$` block (its content, trailing spaces and tabs dropped, ends with a
+    /// `$$` not preceded by a backslash) and the next later blank line, from one backward pass, so a candidate finds its closing line
+    /// in O(1) after reading its own line (review C3: a paragraph of `$$ a` lines that never close was quadratic).
+    struct LinesAhead {
+        /// `Int.max` when there is none.
+        var nextClose: [Int]
+        var nextBlank: [Int]
+        /// The end of each line's content without its trailing spaces and tabs.
+        var trimmedEnd: [Int]
+
+        init(_ src: SourceText) {
+            let n = src.lineCount, u = src.units
+            nextClose = [Int](repeating: Int.max, count: n)
+            nextBlank = [Int](repeating: Int.max, count: n)
+            trimmedEnd = [Int](repeating: 0, count: n)
+            var close = Int.max, blank = Int.max
+            for k in stride(from: n - 1, through: 0, by: -1) {
+                nextClose[k] = close
+                nextBlank[k] = blank
+                let ks = src.lineStarts[k]
+                var ke = src.lineContentEnds[k]
+                while ke > ks, src.isSpaceOrTab(ke - 1) { ke -= 1 }
+                trimmedEnd[k] = ke
+                if ke == ks {
+                    blank = k
+                } else if ke - ks >= 2, u[ke - 1] == 36, u[ke - 2] == 36, ke - 3 < ks || u[ke - 3] != 92 {
+                    close = k
+                }
+            }
+        }
+    }
+
+    /// A `$$` block starting on line `l`, read from the text alone: the line starts (after at most three spaces) with `$$` not
+    /// followed by a third `$`, and has no other unescaped `$$` except at its end; it closes on itself (`$$ x $$`) or on the first
+    /// later line whose content ends with an unescaped `$$`, with no blank line before it; the content between is not blank.
+    private func candidate(at l: Int, ahead: LinesAhead) -> MathInfo? {
         let u = src.units
         let start = src.lineStarts[l], end = src.lineContentEnds[l]
         var p = start
         while p < end, u[p] == 32, p - start < 3 { p += 1 }
         guard p + 1 < end, u[p] == 36, u[p + 1] == 36 else { return nil }
         let open = p + 2
-        var e = end
-        while e > open, src.isSpaceOrTab(e - 1) { e -= 1 }
+        guard open == end || u[open] != 36 else { return nil }        // `$$$` opens nothing (review C6)
+        let e = ahead.trimmedEnd[l]
         let closesHere = e - open >= 2 && u[e - 1] == 36 && u[e - 2] == 36 && u[e - 3] != 92
         let limit = closesHere ? e - 2 : e
         var q = open
@@ -268,19 +341,11 @@ private struct Finder {
             guard !isBlank(open, e - 2) else { return nil }
             return block(lines: l...l, open: open, close: e - 2)
         }
-        var k = l + 1
-        while k < src.lineCount {
-            let ks = src.lineStarts[k]
-            var ke = src.lineContentEnds[k]
-            while ke > ks, src.isSpaceOrTab(ke - 1) { ke -= 1 }
-            if ke == ks { return nil }                                  // a blank line: never closed
-            if ke - ks >= 2, u[ke - 1] == 36, u[ke - 2] == 36, ke - 3 < ks || u[ke - 3] != 92 {
-                guard !isBlank(open, ke - 2) else { return nil }
-                return block(lines: l...k, open: open, close: ke - 2)
-            }
-            k += 1
-        }
-        return nil
+        let k = ahead.nextClose[l]
+        guard k != Int.max, k < ahead.nextBlank[l] else { return nil }   // never closed before a blank line
+        let ke = ahead.trimmedEnd[k]
+        guard !isBlank(open, ke - 2) else { return nil }
+        return block(lines: l...k, open: open, close: ke - 2)
     }
 
     private func block(lines: ClosedRange<Int>, open: Int, close: Int) -> MathInfo {
@@ -362,7 +427,16 @@ private struct Finder {
             case let link as Link:
                 guard let r = range(of: link) else { collectProtected(link); continue }
                 if r.length > 0, src.units[r.location] == 60 { protect(r); continue }      // `<…>` autolink
-                protect(tail(of: link, r))
+                let t = tail(of: link, r)
+                // A shortcut (`[text]`) or collapsed (`[text][]`) reference link matches its definition by its text: a formula masked
+                // there would no longer match it, and the link would be gone (review C2), so its text holds no formula. An inline link
+                // (`](…)`) and a full reference (`][label]`, matched by its own label) protect only their tail.
+                let u = src.units, a = t.location, b = NSMaxRange(t)
+                if t.length >= 1, u[a] == 93, t.length == 1 || (b - a == 3 && u[a + 1] == 91 && u[a + 2] == 93) {
+                    protect(r)
+                    continue
+                }
+                protect(t)
                 collectProtected(link)
             default:
                 collectProtected(child)
@@ -451,6 +525,7 @@ private struct Finder {
         let before = scalar(before: p)
         if before == "\\" { return nil }
         if p + 1 < end, u[p + 1] == 36 {
+            if p + 2 < end, u[p + 2] == 36 { return nil }              // `$$$` opens nothing (review C6)
             guard let q = firstCloser(from: p + 2, end: end, cache: &closers.double, double: true), !isBlank(p + 2, q) else { return nil }
             return inline(.inlineDisplay, range: NSRange(location: p, length: q + 2 - p), content: trimmed(p + 2, q))
         }
@@ -498,44 +573,180 @@ private struct Finder {
 // MARK: - Limits (D8)
 
 /// The bounded work of typesetting: a formula over these limits is never handed to the typesetter (deeply nested LaTeX makes it
-/// slow without bound: `\sqrt{` nested 1,000 deep took 9 s in the probe, 32 deep under 10 ms).
+/// slow without bound: `\sqrt{` nested 1,000 deep took 9 s in the probe, 32 deep under 10 ms; and every level is a recursion in the
+/// typesetter's parser, so brace-less nesting such as `\sqrt\sqrt…x` 48 deep overflowed a 512 KB thread stack, review C4).
 public enum MathLimits {
     /// The longest source, in UTF-16 units.
     public static let maxLength = 4096
-    /// The deepest nesting of `{`, `\left` and `\begin`, counted together.
+    /// The deepest nesting, counted the way the typesetter recurses: a `{…}` group, `\left…\right`, `\begin…\end`, a `[…]` optional
+    /// argument, an argument-taking command (`\sqrt`, `\frac`, an accent, a font style…) until its arguments are read, a script
+    /// (`^`, `_`) until its argument is read, and an infix fraction (`\over`) until its group ends. A command's argument written as a
+    /// group is the command's level, not one more, so `\sqrt{` nested 32 deep is 32 levels.
     public static let maxDepth = 32
+
+    /// The commands the vendored typesetter reads arguments for with a recursive parse, and how many (`MTMathListBuilder`: accents,
+    /// font styles, extensible arrows and the commands it names; `\color`'s first argument is its colour). `MathRendererTests` checks
+    /// this table against the vendored copy's own lists.
+    public static let argumentCounts: [String: Int] = {
+        var counts: [String: Int] = [:]
+        for name in ["frac", "cfrac", "dfrac", "tfrac", "binom", "tbinom", "dbinom", "braket", "overset", "underset", "stackrel",
+                     "color", "textcolor", "colorbox"] { counts[name] = 2 }
+        for name in ["sqrt", "bra", "ket", "operatorname", "overline", "underline", "underbrace", "overbrace", "boxed", "substack",
+                     "pmod"] { counts[name] = 1 }
+        for name in accents + fontStyles + arrows { counts[name] = 1 }
+        return counts
+    }()
+
+    /// The vendored typesetter's accents, font styles and extensible arrows (each takes one argument).
+    public static let accents = ["grave", "acute", "hat", "tilde", "bar", "breve", "dot", "ddot", "check", "mathring", "vec",
+                                 "widehat", "widetilde", "overleftarrow", "overrightarrow", "overleftrightarrow"]
+    public static let fontStyles = ["mathnormal", "mathrm", "textrm", "rm", "mathbf", "bf", "textbf", "mathcal", "mathscr", "cal",
+                                    "mathtt", "texttt", "mathit", "textit", "mit", "mathsf", "textsf", "mathfrak", "frak", "mathbb",
+                                    "mathbfit", "bm", "boldsymbol", "text"]
+    public static let arrows = ["xrightarrow", "xleftarrow", "xleftrightarrow", "xRightarrow", "xLeftarrow", "xLeftrightarrow",
+                                "xmapsto"]
+    /// Infix fractions: the rest of the enclosing group is parsed one level deeper.
+    public static let infixFractions: Set<String> = ["over", "atop", "choose", "brack", "brace"]
+    /// Commands that may be followed by a `[…]` optional argument.
+    static let optionalArgument: Set<String> = ["sqrt", "cfrac", "xrightarrow", "xleftarrow", "xleftrightarrow", "xRightarrow",
+                                                 "xLeftarrow", "xLeftrightarrow", "xmapsto"]
 
     public enum Violation: Equatable, Sendable {
         case tooLong
         case tooDeep
     }
 
-    /// Why `source` must not be typeset, or nil when it may be. `\{` and `\}` are delimiters, not groups; `\right` and `\end` close
-    /// what `\left` and `\begin` opened.
+    private enum Frame {
+        /// `{`, `\left`, `\begin`, `[` (an optional argument), an infix fraction's rest of group.
+        case group, left, environment, bracket, infix
+        /// A command or script still reading `remaining` arguments; `braced` while the current one is a `{…}` group.
+        case arguments(remaining: Int, braced: Bool)
+    }
+
+    /// Why `source` must not be typeset, or nil when it may be. `\{` and `\}` are delimiters, not groups. A closer with nothing open
+    /// (a leading `}`, `\right` or `\end`) closes nothing, so it buys no headroom.
     public static func check(_ source: String) -> Violation? {
         let u = Array(source.utf16)
         if u.count > maxLength { return .tooLong }
-        var depth = 0
+        var frames: [Frame] = []
+        /// Open `[…]` optional arguments: each belongs to the command below it and is that command's level, not one more.
+        var brackets = 0
         var i = 0
+        func isLetter(_ c: UInt16) -> Bool { (c >= 65 && c <= 90) || (c >= 97 && c <= 122) }
         func word(at j: Int) -> String {
             var k = j
-            while k < u.count, (u[k] >= 65 && u[k] <= 90) || (u[k] >= 97 && u[k] <= 122) { k += 1 }
+            while k < u.count, isLetter(u[k]) { k += 1 }
             return String(decoding: u[j..<k], as: UTF16.self)
         }
-        while i < u.count {
-            switch u[i] {
-            case 92:                                                     // backslash
-                guard i + 1 < u.count else { i += 1; continue }
+        func skipSpaces() { while i < u.count, u[i] == 32 || u[i] == 9 || u[i] == 10 || u[i] == 13 { i += 1 } }
+        /// A command's name in braces (`\begin{x}`, `\end{x}`), read without nesting.
+        func skipName() {
+            skipSpaces()
+            guard i < u.count, u[i] == 123 else { return }
+            while i < u.count, u[i] != 125 { i += 1 }
+            if i < u.count { i += 1 }
+        }
+        /// The delimiter after `\right` (one character, or one command).
+        func skipDelimiter() {
+            skipSpaces()
+            guard i < u.count else { return }
+            if u[i] == 92 {
                 let name = word(at: i + 1)
-                if name.isEmpty { i += 2; continue }                     // `\{`, `\}`, `\\`, `\,` …
-                if name == "left" || name == "begin" { depth += 1 }
-                if name == "right" || name == "end" { depth -= 1 }
-                i += 1 + name.utf16.count
-            case 123: depth += 1; i += 1
-            case 125: depth -= 1; i += 1
-            default: i += 1
+                i += name.isEmpty ? min(2, u.count - i) : 1 + name.utf16.count
+            } else {
+                i += 1
             }
-            if depth > maxDepth { return .tooDeep }
+        }
+        /// One argument (an atom, or a group that was an argument) is complete: the frames it finishes are popped in turn.
+        func complete() {
+            while case .arguments(let remaining, false)? = frames.last {
+                if remaining > 1 {
+                    frames[frames.count - 1] = .arguments(remaining: remaining - 1, braced: false)
+                    return
+                }
+                frames.removeLast()
+            }
+        }
+        /// Pops to the innermost frame `matches` accepts; false (and nothing popped) when there is none.
+        func popTo(_ matches: (Frame) -> Bool) -> Frame? {
+            guard let k = frames.lastIndex(where: matches) else { return nil }
+            let frame = frames[k]
+            for f in frames[k...] { if case .bracket = f { brackets -= 1 } }
+            frames.removeSubrange(k...)
+            return frame
+        }
+        func open(_ frame: Frame) { frames.append(frame) }
+        while i < u.count {
+            let c = u[i]
+            switch c {
+            case 92:                                                     // backslash
+                guard i + 1 < u.count else { i += 1; complete(); continue }
+                let name = word(at: i + 1)
+                if name.isEmpty { i += 2; complete(); continue }         // `\{`, `\}`, `\\`, `\,` …
+                i += 1 + name.utf16.count
+                if name == "left" {
+                    skipDelimiter()
+                    open(.left)
+                } else if name == "right" {
+                    let closed = popTo { if case .left = $0 { return true } else { return false } }
+                    skipDelimiter()
+                    if closed != nil { complete() }
+                } else if name == "begin" {
+                    skipName()
+                    open(.environment)
+                } else if name == "end" {
+                    let closed = popTo { if case .environment = $0 { return true } else { return false } }
+                    skipName()
+                    if closed != nil { complete() }
+                } else if infixFractions.contains(name) {
+                    open(.infix)
+                } else if let n = argumentCounts[name] {
+                    if name == "operatorname", i < u.count, u[i] == 42 { i += 1 }    // `\operatorname*`
+                    open(.arguments(remaining: n, braced: false))
+                    if optionalArgument.contains(name) {
+                        skipSpaces()
+                        if i < u.count, u[i] == 91 { i += 1; open(.bracket); brackets += 1 }
+                    }
+                } else {
+                    complete()                                           // a symbol, or a command the typesetter will reject
+                }
+            case 123:                                                    // `{`
+                i += 1
+                if case .arguments(let remaining, false)? = frames.last {
+                    frames[frames.count - 1] = .arguments(remaining: remaining, braced: true)
+                } else {
+                    open(.group)
+                }
+            case 125:                                                    // `}`
+                i += 1
+                let closed = popTo {
+                    switch $0 {
+                    case .group, .arguments(_, true): return true
+                    default: return false
+                    }
+                }
+                switch closed {
+                case .arguments(let remaining, true)?:
+                    if remaining > 1 { open(.arguments(remaining: remaining - 1, braced: false)) } else { complete() }
+                case .group?: complete()
+                default: break                                           // nothing open: closes nothing
+                }
+            case 93:                                                     // `]`
+                i += 1
+                if popTo({ if case .bracket = $0 { return true } else { return false } }) == nil { complete() }
+            case 94, 95:                                                 // `^`, `_`
+                i += 1
+                // A script ends an argument still waiting for its first character (the typesetter reads `\sqrt^2` as an empty
+                // radicand with a superscript, and `^^` as two scripts), then waits for its own.
+                if case .arguments(_, false)? = frames.last { complete() }
+                open(.arguments(remaining: 1, braced: false))
+            case 32, 9, 10, 13:
+                i += 1
+            default:
+                i += 1
+                complete()
+            }
+            if frames.count - brackets > maxDepth { return .tooDeep }
         }
         return nil
     }
