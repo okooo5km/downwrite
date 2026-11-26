@@ -1194,18 +1194,21 @@ private struct Builder {
             addSpan(r, .link)
             links.append(LinkSpan(range: r, textRange: r, destination: InlineExtensions.destination(forBareURL: text)))
         }
-        for m in InlineExtensions.mathBlock.matches(in: s, range: whole) { addSpan(shift(m.range), .math) }
-        for m in InlineExtensions.mathInline.matches(in: s, range: whole) { addSpan(shift(m.range), .math) }
+        var math: [NSRange] = []
+        for m in InlineExtensions.mathBlock.matches(in: s, range: whole) { math.append(shift(m.range)); addSpan(shift(m.range), .math) }
+        for m in InlineExtensions.mathInline.matches(in: s, range: whole) { math.append(shift(m.range)); addSpan(shift(m.range), .math) }
 
         // `:shortcode:` emoji (E1, E2), on the same buffer (code, link destinations and inline HTML are already masked), but never in a
-        // bare URL or an autolink (`<https://…>` is a `Link` whose text is the URL). A link written as `<a href>…</a>` is not one: its text counts as text (E1).
+        // bare URL, an autolink (`<https://…>` is a `Link` whose text is the URL) or math (`$a :x: b$`, `$$…$$`: TeX, not prose). A link
+        // written as `<a href>…</a>` is not one: its text counts as text (E1).
         let hits = Emoji.shortcodes(in: units)
         guard !hits.isEmpty else { return }
         let autolinks = links[firstLink...].filter { $0.range.length > 0 && Self.isAutolinkSource(src.string($0.range)) }.map(\.range)
         for hit in hits {
             let r = shift(hit.range)
             guard !bareURLs.contains(where: { NSIntersectionRange($0, r).length > 0 }),
-                  !autolinks.contains(where: { NSIntersectionRange($0, r).length > 0 }) else { continue }
+                  !autolinks.contains(where: { NSIntersectionRange($0, r).length > 0 }),
+                  !math.contains(where: { NSIntersectionRange($0, r).length > 0 }) else { continue }
             emoji.append(EmojiSpan(range: r, emoji: hit.emoji))
             addMarker(r, reveal: r)
         }

@@ -205,3 +205,17 @@ see https://example.com :tada:
 ## html-anchor-text emoji 🎉
 
 x <a href="https://example.com/u">:tada:</a> y
+
+## math-inline literal
+
+$a :tada: b$
+
+## math-block literal
+
+$$
+x :tada: y
+$$
+
+## math-then-text emoji 🎉
+
+$x$ and :tada:
