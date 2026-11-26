@@ -216,7 +216,7 @@ final class SourceViewTests: XCTestCase {
         XCTAssertTrue(ok, "precondition: the formatted editor shows the card")
         XCTAssertTrue(h.isHidden(at: h.index(of: "a,b")), "precondition: its source is collapsed")
         h.coordinator.setSourceMode(true)
-        XCTAssertFalse(h.textView.subviews.contains { $0 is DiagramView }, "no card in the source view")
+        XCTAssertFalse(h.textView.subviews.contains { $0 is DiagramView || $0 is DataTableCardView }, "no card in the source view")
         XCTAssertTrue(h.coordinator.overlay.reservedHeights.isEmpty, "and no room reserved for one")
         for needle in ["```csv", "a,b", "1,2"] { XCTAssertFalse(h.isHidden(at: h.index(of: needle)), "\(needle) shows as text") }
         XCTAssertEqual(h.paragraph(at: h.index(of: "1,2")).paragraphSpacing, h.paragraph(at: h.index(of: "intro")).paragraphSpacing)
@@ -224,5 +224,7 @@ final class SourceViewTests: XCTestCase {
         let back = await waitUntil { (h.coordinator.overlay.reservedHeights[2] ?? 0) > 14 }
         XCTAssertTrue(back, "the card returns in the formatted view")
         XCTAssertTrue(h.isHidden(at: h.index(of: "a,b")))
+        h.coordinator.overlay.reposition(analysis: h.coordinator.analysis)
+        XCTAssertEqual(h.coordinator.overlay.tableCardViews.count, 1, "and its view")
     }
 }

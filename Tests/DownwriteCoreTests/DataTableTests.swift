@@ -60,6 +60,9 @@ final class DataTableTests: XCTestCase {
         return (count("<tr>", in: html), count("<th>", in: html))
     }
 
+    /// Rows (the header included) and columns of the editor's table, counted as `size` counts the export's.
+    private func editorSize(_ t: DataTableBlock) -> (rows: Int, columns: Int) { (t.table.rows.count, t.table.columnCount) }
+
     private func parse(_ s: String, tsv: Bool = false) -> [[String]]? { DataTable.parse(s, tsv: tsv)?.rows }
 
     // MARK: The corpus
@@ -71,7 +74,7 @@ final class DataTableTests: XCTestCase {
             let a = MarkdownAnalyzer.analyze(row.source)
             if let e = row.expected {
                 XCTAssertEqual(a.dataTables.count, 1, "\(row.id): one data table")
-                guard let card = a.dataTables.first?.card, let got = size(card) else { XCTFail("\(row.id): no table in the card"); continue }
+                guard let got = a.dataTables.first.map(editorSize) else { XCTFail("\(row.id): no table"); continue }
                 XCTAssertEqual(got.rows, e.rows, "\(row.id): rows")
                 XCTAssertEqual(got.columns, e.columns, "\(row.id): columns")
             } else {
@@ -84,7 +87,7 @@ final class DataTableTests: XCTestCase {
         for row in try Self.rows() {
             let a = MarkdownAnalyzer.analyze(row.source)
             let body = exported(row.source)
-            let editor = a.dataTables.first.flatMap { size($0.card) }
+            let editor = a.dataTables.first.map(editorSize)
             let export = size(body)
             XCTAssertEqual(editor?.rows, export?.rows, "\(row.id): rows\n\(body)")
             XCTAssertEqual(editor?.columns, export?.columns, "\(row.id): columns\n\(body)")
@@ -110,15 +113,11 @@ final class DataTableTests: XCTestCase {
         XCTAssertEqual((text as NSString).substring(with: t.range), "```csv\na,b\n1,\"x,y\"\n```")
         let blocks = a.previewBlocks
         XCTAssertEqual(blocks.count, 1)
-        XCTAssertEqual(blocks.first?.kind, .html(source: t.card))
+        XCTAssertEqual(blocks.first?.kind, .dataTable(t.table))
         XCTAssertEqual(blocks.first?.reveal, t.range)
         XCTAssertEqual(blocks.first?.firstLine, 2)
         XCTAssertEqual(blocks.first?.lastLine, 5)
-        XCTAssertTrue(t.card.contains("<th>a</th><th>b</th>"))
-        XCTAssertTrue(t.card.contains("<td>1</td><td>x,y</td>"))
-        XCTAssertTrue(t.card.hasPrefix("<style>"), "the card's own style comes first")
-        XCTAssertTrue(t.card.contains("width:100%"))
-        XCTAssertTrue(t.card.contains("overflow-wrap:anywhere"))
+        XCTAssertEqual(t.table.rows, [["a", "b"], ["1", "x,y"]])
         // The code block keeps everything else a code block has: its copy control and its look.
         XCTAssertEqual(a.codeBlocks.first?.text, "a,b\n1,\"x,y\"")
         XCTAssertEqual(a.lines[3].kind, .codeBlock)
@@ -259,7 +258,7 @@ final class DataTableTests: XCTestCase {
                         || t.rows.contains(where: { $0.count != t.columnCount }) {
                         failures.append("#\(n) tsv=\(tsv): \(s.debugDescription)")
                     }
-                    _ = DataTableHTML.card(t)
+                    _ = DataTableCard.shown(t)
                 }
             }
             done.fulfill()
@@ -332,8 +331,9 @@ final class DataTableTests: XCTestCase {
         XCTAssertFalse(html.contains("<script"), html)
         XCTAssertTrue(html.contains("<th>&lt;script&gt;alert(1)&lt;/script&gt;</th><th>a<br>b</th>"), html)
         XCTAssertTrue(html.contains("<td>**x**</td><td>`y`</td>"), html)
-        let card = MarkdownAnalyzer.analyze("```csv\n<b>x</b>,\u{E000}\n```\n").dataTables.first?.card ?? ""
-        XCTAssertTrue(card.contains("<th>&lt;b&gt;x&lt;/b&gt;</th><th>&#xE000;</th>"), card)
+        // The editor's card draws the cells as text (no HTML is ever made of them), so it keeps them exactly as they are.
+        let cells = MarkdownAnalyzer.analyze("```csv\n<b>x</b>,\u{E000}\n```\n").dataTables.first?.table.rows
+        XCTAssertEqual(cells, [["<b>x</b>", "\u{E000}"]])
     }
 
     func testASanitiserCannotBeTrickedByACell() {

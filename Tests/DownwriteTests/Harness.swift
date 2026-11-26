@@ -75,6 +75,8 @@ extension EditorHarness {
         lines.append("grids " + (grids.isEmpty ? "none" : grids.enumerated().map { "\($0.offset) \(r($0.element.frame))" }.joined(separator: ", ")))
         let cards = coordinator.overlay.diagramViews
         lines.append("cards " + (cards.isEmpty ? "none" : cards.enumerated().map { "\($0.offset) \(r($0.element.frame))" }.joined(separator: ", ")))
+        let tables = coordinator.overlay.tableCardViews
+        lines.append("table cards " + (tables.isEmpty ? "none" : tables.enumerated().map { "\($0.offset) \(r($0.element.frame))" }.joined(separator: ", ")))
         return lines.joined(separator: "\n")
     }
 }

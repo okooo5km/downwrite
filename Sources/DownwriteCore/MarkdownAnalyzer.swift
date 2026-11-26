@@ -768,8 +768,8 @@ private struct Builder {
         recordCopyableText(c, range: whole, lines: l0...l1)
         // A CSV/TSV fence gets a card at any depth (V4). Before the fence check below, which reads a fence inside a quote (`> ```csv`) as an
         // indented block because its first non-space character is the `>`: cmark's info string is the one decider, as in the export.
-        if !cellMode, let card = DataTableSyntax.card(for: c) {
-            dataTables.append(DataTableBlock(range: whole, firstLine: l0, lastLine: l1, card: card))
+        if !cellMode, let table = DataTableSyntax.table(for: c) {
+            dataTables.append(DataTableBlock(range: whole, firstLine: l0, lastLine: l1, table: table))
         }
         guard fenceLen >= 3 else {                      // indented code block
             for l in ls { lines[l].kind = .codeBlock }

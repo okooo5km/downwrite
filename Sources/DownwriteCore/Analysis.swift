@@ -156,8 +156,8 @@ public struct DataTableBlock: Equatable, Sendable {
     public var range: NSRange
     public var firstLine: Int
     public var lastLine: Int
-    /// The card's HTML (`DataTableHTML.card`), computed once per analysis because `previewBlocks` is evaluated per line.
-    public var card: String
+    /// The cells (shown by the editor's native card; the export renders the same table with `DataTableHTML.table`).
+    public var table: DataTable
 }
 
 /// Anything shown as a rendered card under (or instead of) its source: Mermaid diagrams, standalone images and HTML blocks.
@@ -166,6 +166,8 @@ public struct PreviewBlock: Equatable, Sendable {
         case mermaid(source: String)
         case image(source: String, alt: String)
         case html(source: String)
+        /// A CSV/TSV fence (V4): drawn natively by the app, not by WebKit.
+        case dataTable(DataTable)
     }
     public var kind: Kind
     public var firstLine: Int
@@ -330,7 +332,7 @@ public struct MarkdownAnalysis: Sendable {
         out += htmlBlocks.map {
             PreviewBlock(kind: .html(source: $0.source), firstLine: $0.firstLine, lastLine: $0.lastLine, reveal: $0.range)
         }
-        out += dataTables.map { PreviewBlock(kind: .html(source: $0.card), firstLine: $0.firstLine, lastLine: $0.lastLine, reveal: $0.range) }
+        out += dataTables.map { PreviewBlock(kind: .dataTable($0.table), firstLine: $0.firstLine, lastLine: $0.lastLine, reveal: $0.range) }
         return out.sorted { $0.firstLine < $1.firstLine }
     }
 

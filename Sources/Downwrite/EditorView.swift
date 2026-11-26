@@ -65,7 +65,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     private func refreshPreviewBase() {
         guard let overlay, styler != nil, textView != nil else { return }
         overlay.baseURL = fileURL?.deletingLastPathComponent()
-        overlay.sync(blocks: sourceMode ? [] : analysis.previewBlocks, dark: isDark, style: htmlStyle)
+        overlay.sync(blocks: sourceMode ? [] : analysis.previewBlocks, dark: isDark, style: htmlStyle, tableStyle: tableCardStyle)
     }
     private(set) weak var textView: EditorTextView?
     private weak var scroll: NSScrollView?
@@ -332,6 +332,11 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
                       lineHeight: Double(typography.lineHeight) * 1.2, palette: styler.palette)
     }
 
+    /// How CSV/TSV cards set their text: the editor's body font at the HTML cards' line height.
+    private var tableCardStyle: DataTableCardStyle {
+        DataTableCardStyle(font: typography.font(), lineHeight: typography.lineHeight * 1.2)
+    }
+
     /// The palette for the appearance the editor is showing in, from the light/dark themes chosen in Settings.
     private func currentPalette(for appearance: NSAppearance) -> Palette {
         AppearanceResolver.palette(for: appearance, lightTheme: settings?.lightTheme ?? ThemeCatalog.defaultLightID,
@@ -378,7 +383,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         tableOverlay.setHiddenLines(preview.folded)
         tocOverlay.setHiddenLines(preview.folded)
         overlay.baseURL = fileURL?.deletingLastPathComponent()
-        overlay.sync(blocks: sourceMode ? [] : analysis.previewBlocks, dark: isDark, style: htmlStyle)
+        overlay.sync(blocks: sourceMode ? [] : analysis.previewBlocks, dark: isDark, style: htmlStyle, tableStyle: tableCardStyle)
         tableOverlay.sync()                       // (no grids in the source view: `gridBlocks` is empty then)
         tocOverlay.sync(blocks: sourceMode ? [] : analysis.tocBlocks, rows: tableOfContents.rows)
         preview.heights = sourceMode ? [:] : combinedHeights()

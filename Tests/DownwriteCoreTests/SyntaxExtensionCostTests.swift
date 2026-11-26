@@ -87,11 +87,15 @@ final class SyntaxExtensionCostTests: XCTestCase {
         XCTAssertLessThanOrEqual(size.entries, DataTableSyntax.maxCachedEntries)
         XCTAssertLessThanOrEqual(size.bytes, DataTableSyntax.maxCachedBytes)
         XCTAssertGreaterThan(size.entries, 0)
-        // A card from the cache is the card itself.
+        // A table from the cache is the table itself, with the same fingerprint (which is how the editor keeps an unchanged card).
         let fence = "```csv\na,b\n1,\"x, y\"\n```\n"
-        let first = MarkdownAnalyzer.analyze(fence).dataTables.first?.card
-        XCTAssertEqual(first, MarkdownAnalyzer.analyze(fence).dataTables.first?.card)
-        XCTAssertEqual(first, DataTable.parse("a,b\n1,\"x, y\"\n", tsv: false).map(DataTableHTML.card))
+        let first = MarkdownAnalyzer.analyze(fence).dataTables.first?.table
+        let again = MarkdownAnalyzer.analyze(fence).dataTables.first?.table
+        XCTAssertEqual(first, again)
+        XCTAssertEqual(first?.fingerprint, again?.fingerprint)
+        XCTAssertEqual(first, DataTable.parse("a,b\n1,\"x, y\"\n", tsv: false))
+        XCTAssertEqual(first?.fingerprint, DataTable.parse("a,b\n1,\"x, y\"\n", tsv: false)?.fingerprint)
+        XCTAssertNotEqual(first?.fingerprint, DataTable.parse("a,b\n1,\"x, z\"\n", tsv: false)?.fingerprint)
         DataTableSyntax.clearCardCache()
     }
 }

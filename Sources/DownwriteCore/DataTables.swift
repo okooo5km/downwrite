@@ -5,6 +5,9 @@ import Markdown
 /// (ragged rows are padded with empty cells). Cells are plain text, never Markdown.
 public struct DataTable: Equatable, Sendable {
     public var rows: [[String]]
+    /// A hash of what the table was parsed from (or of its cells), so the editor can find the card of an unchanged table among many
+    /// without comparing their cells; equal tables from the same source have the same one. Not stable across launches.
+    public var fingerprint: Int
 
     public var columnCount: Int { rows.first?.count ?? 0 }
 
@@ -15,7 +18,20 @@ public struct DataTable: Equatable, Sendable {
     /// A block whose code is longer than this in UTF-8 is not a data table (V3). Checked before anything is parsed.
     public static let maxBytes = 262_144
 
-    public init(rows: [[String]]) { self.rows = rows }
+    public init(rows: [[String]]) {
+        self.rows = rows
+        var h = Hasher()
+        h.combine(rows)
+        fingerprint = h.finalize()
+    }
+
+    /// Equal cells are equal tables, whatever they were parsed from.
+    public static func == (a: DataTable, b: DataTable) -> Bool { a.rows == b.rows }
+
+    init(rows: [[String]], fingerprint: Int) {
+        self.rows = rows
+        self.fingerprint = fingerprint
+    }
 
     /// The table `code` holds, or nil when it is blank or over a limit. One forward pass over the scalars with no backtracking, so no input
     /// can make it fail or hang. CSV follows RFC 4180: a field that starts with `"` is quoted, `""` inside it is a quote, CR, LF and CRLF
@@ -95,7 +111,10 @@ public struct DataTable: Equatable, Sendable {
         for r in rows.indices where rows[r].count < widest {
             rows[r] += [String](repeating: "", count: widest - rows[r].count)
         }
-        return DataTable(rows: rows)
+        var h = Hasher()
+        h.combine(tsv)
+        h.combine(code)
+        return DataTable(rows: rows, fingerprint: h.finalize())
     }
 }
 
@@ -119,19 +138,21 @@ public enum DataTableSyntax {
 
     static func match(_ c: CodeBlock) -> DataTable? { match(info: c.language, code: c.code) }
 
-    /// The editor's card for a code block (`DataTableHTML.card`), or nil when it is no data table. The analysis runs on every keystroke and
-    /// a keystroke changes at most one fence, so the card of every other fence comes from `cards`, keyed by what decides it (TSV or CSV,
-    /// and the code). Bounded: past `maxCachedEntries` entries or `maxCachedBytes` of code and HTML it starts again from empty, so editing
-    /// a table (a new key per keystroke) cannot make it grow without limit.
-    static func card(for c: CodeBlock) -> String? {
+    /// The table of a code block, or nil when it is no data table. The analysis runs on every keystroke and a keystroke changes at most one
+    /// fence, so the table of every other fence comes from `cards`, keyed by what decides it (TSV or CSV, and the code); the editor's card
+    /// of an unchanged fence is then the same value, which it recognises by ``DataTable/fingerprint`` without comparing cells. Bounded: past
+    /// `maxCachedEntries` entries or `maxCachedBytes` of code it starts again from empty, so editing a table (a new key per keystroke) cannot
+    /// make it grow without limit.
+    static func table(for c: CodeBlock) -> DataTable? {
         guard let tsv = isTSV(info: c.language) else { return nil }
         let key = CardKey(tsv: tsv, code: c.code)
         cardLock.lock()
         let hit = cards[key]
         cardLock.unlock()
-        if let hit { return hit.card }
-        let card = DataTable.parse(key.code, tsv: tsv).map(DataTableHTML.card)
-        let bytes = key.code.utf8.count + (card?.utf8.count ?? 0)
+        if let hit { return hit.table }
+        let table = DataTable.parse(key.code, tsv: tsv)
+        // (A parsed table holds about as much as its code again.)
+        let bytes = 2 * key.code.utf8.count
         cardLock.lock()
         defer { cardLock.unlock() }
         if cards.count >= maxCachedEntries || cachedBytes + bytes > maxCachedBytes {
@@ -139,36 +160,36 @@ public enum DataTableSyntax {
             cachedBytes = 0
         }
         if bytes <= maxCachedBytes {
-            cards[key] = CachedCard(card: card)
+            cards[key] = CachedCard(table: table)
             cachedBytes += bytes
         }
-        return card
+        return table
     }
 
     static let maxCachedEntries = 1_024
     static let maxCachedBytes = 16 << 20
 
     private struct CardKey: Hashable { var tsv: Bool; var code: String }
-    private struct CachedCard { var card: String? }
+    private struct CachedCard { var table: DataTable? }
     private static let cardLock = NSLock()
     nonisolated(unsafe) private static var cards: [CardKey: CachedCard] = [:]
     nonisolated(unsafe) private static var cachedBytes = 0
 
-    /// Empties the card cache (for tests that measure the cost of a fence the cache has not seen, as while typing in it).
+    /// Empties the table cache (for tests that measure the cost of a fence the cache has not seen, as while typing in it).
     static func clearCardCache() {
         cardLock.lock(); defer { cardLock.unlock() }
         cards.removeAll()
         cachedBytes = 0
     }
 
-    /// How many cards are cached and how many bytes of code and HTML they hold (for tests).
+    /// How many tables are cached and how many bytes they are counted as (for tests).
     static var cacheSize: (entries: Int, bytes: Int) {
         cardLock.lock(); defer { cardLock.unlock() }
         return (cards.count, cachedBytes)
     }
 }
 
-/// The table markup (V5), written once for the export and the editor's card: exactly what ``DocumentRenderer`` writes for a GFM table of
+/// The table markup (V5), written for the export: exactly what ``DocumentRenderer`` writes for a GFM table of
 /// the same cells (`<div class="dw-table">`, the `--w` weights, `<thead>`, a `<tbody>` when there are rows), with every cell escaped as text
 /// and a line break inside a quoted cell written as `<br>`.
 public enum DataTableHTML {
@@ -199,33 +220,7 @@ public enum DataTableHTML {
         return html
     }
 
-    /// More columns than this and the card lays the table out in equal columns (V4, see ``card(_:)``).
-    public static let equalColumnsAbove = 8
-
-    /// The editor's card (V4): the table, as wide as the column, under a style that makes it fit the column. Up to
-    /// ``equalColumnsAbove`` columns the browser sizes them and cells wrap anywhere. A wider table gets equal columns, breaks its text at
-    /// any character and shrinks its font and padding with the number of columns (`100vw / n`), so that one glyph always fits a column:
-    /// 64 columns of long words cannot fit a column of text at the body size by wrapping alone.
-    public static func card(_ t: DataTable) -> String {
-        let n = max(t.columnCount, 1)
-        var style = "<style>.dw-table table{width:100%;max-width:100%;margin:0}"
-            + ".dw-table th,.dw-table td{overflow-wrap:anywhere;word-break:break-word;vertical-align:top;text-align:left}"
-            + ".dw-table th{font-weight:600}"
-        if n > equalColumnsAbove {
-            style += ".dw-table{font-size:min(1em,calc(70vw / \(n)))}.dw-table table{table-layout:fixed}"
-                + ".dw-table th,.dw-table td{word-break:break-all;padding:.2em min(.7em,calc(10vw / \(n)))}"
-        }
-        return style + "</style>" + table(t)
-    }
-
-    /// True for the source of a data-table card (what `card` writes), as against any other HTML block.
-    public static func isCard(_ source: String) -> Bool { source.hasPrefix("<style>.dw-table") }
-
-    /// How tall a card may reserve (points). The row limit (`DataTable.maxRows`, 2,000) and the byte limit (`maxBytes`, 256 KB) bound a table,
-    /// and a row of wrapped text in a narrow column can take 100 pt, so 400,000 covers every table the limits allow (V3: never truncated).
-    public static let maxCardHeight: Double = 400_000
-
-    private static func lines(of cell: String) -> [String] {
+    static func lines(of cell: String) -> [String] {
         guard cell.contains(where: { $0 == "\n" || $0 == "\r" || $0 == "\r\n" }) else { return [cell] }
         return cell.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").components(separatedBy: "\n")
     }

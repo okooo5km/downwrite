@@ -671,7 +671,7 @@ final class AnalyzerTests: XCTestCase {
                 XCTAssertLessThanOrEqual(NSMaxRange(t.range), s.utf16.count, s)
                 XCTAssertTrue(a.lines.indices.contains(t.firstLine) && a.lines.indices.contains(t.lastLine) && t.firstLine <= t.lastLine, s)
                 XCTAssertEqual(t.range.location, a.lines[t.firstLine].range.location, s)
-                XCTAssertTrue(t.card.contains("<table"), s)
+                XCTAssertFalse(t.table.rows.isEmpty, s)
                 previousTableEnd = NSMaxRange(t.range)
             }
             var previousCalloutEnd = -1
