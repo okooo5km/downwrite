@@ -184,6 +184,24 @@ final class DocumentAssembleTests: XCTestCase {
         XCTAssertFalse(body.contains("<span"))
     }
 
+    /// With syntax highlighting in the export, a Mermaid fence is still a diagram slot: no `language-` class and no `tok-` span in
+    /// or around the drawing, the note or the plain source, while a Swift fence in the same document is highlighted.
+    func testHighlightingLeavesMermaidFencesAsDiagramSlots() {
+        let source = "flowchart LR\n  A[\"let x = 1\"] -->|\"// no\"| B\n  %% if 1 then"
+        let md = "```swift\nlet x = 1\n```\n\n```mermaid\n\(source)\n```\n\n```mermaid\n\(source)\n```\n\n```mermaid\nflowchat \"x\" 1\n```\n"
+        let p = DocumentHTML.prepare(md, options: .init(documentName: "doc.md"))
+        XCTAssertEqual(p.diagrams, [source, source, "flowchat \"x\" 1"])
+        let body = main(DocumentHTML.assemble(p, images: [:], diagrams: [.svg("<svg viewBox=\"0 0 1 1\"><g/></svg>"), .unsupported(kind: "flowchart"),
+                                                                     .failed(reason: "Unknown diagram type")]).html)
+        let swift = body.range(of: "</code></pre>\n")!.upperBound
+        XCTAssertTrue(body[..<swift].contains("<code class=\"language-swift\"><span class=\"tok-keyword\">let</span>"), "precondition: highlighting is on")
+        let diagrams = String(body[swift...])
+        XCTAssertEqual(diagrams, "<div class=\"dw-diagram\"><svg viewBox=\"0 0 1 1\"><g/></svg></div>\n"
+            + "<p class=\"dw-note\">Downwrite cannot draw flowchart diagrams yet.</p>\n<pre><code>flowchart LR\n  A[\"let x = 1\"] --&gt;|\"// no\"| B\n  %% if 1 then</code></pre>\n"
+            + "<p class=\"dw-note\">Diagram could not be rendered: Unknown diagram type</p>\n<pre><code>flowchat \"x\" 1</code></pre>\n")
+        XCTAssertFalse(diagrams.contains("tok-")); XCTAssertFalse(diagrams.contains("language-"))
+    }
+
     // MARK: Embedded diagram fonts (plan D8)
 
     private let fakeFonts = [

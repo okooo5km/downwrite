@@ -155,6 +155,35 @@ final class HighlightEditorTests: XCTestCase {
         XCTAssertEqual(h.textView.frame.height, p.textView.frame.height)
     }
 
+    // MARK: Mermaid sources (mermaid-native, reconciled with main)
+
+    /// A Mermaid source keeps the look it had before highlighting: the lexer is never asked for a `mermaid` block, its lines get
+    /// no tokens, and with the caret inside the source (shown) or outside it (collapsed under its card) every character's colour
+    /// and font equal a lexer-less editor's. The Swift block beside it is coloured, so the comparison is not vacuous.
+    func testAMermaidSourceIsNeverHighlighted() throws {
+        let text = "```swift\nlet x = 1\n```\n\n```mermaid\nflowchart LR\n  A[\"let x = 1\"] -->|\"// no\"| B\n  %% if 1 then\n```\n\nEnd\n"
+        var words: [String] = []
+        let h = EditorHarness(text: "", dark: false)
+        h.coordinator.styler.highlighting.cache.lexer = { code, word in words.append(word); return Highlighter.tokens(code, infoWord: word) }
+        h.pinColumnWidth()
+        h.coordinator.update(text: text, settings: Self.settings)
+        let p = plain(text)
+        XCTAssertEqual(Set(words), ["swift"], "only the Swift block is lexed")
+        XCTAssertEqual(kind(at: h.index(of: "let x"), in: h), .keyword, "precondition: highlighting is on")
+        let start = h.index(of: "```mermaid"), end = h.index(of: "\n\nEnd")
+        XCTAssertGreaterThan(end, start)
+        for (caret, label) in [(h.index(of: "flowchart"), "caret in the source"), (h.storage.length, "caret outside, collapsed")] {
+            h.placeCaret(at: caret); p.placeCaret(at: caret)
+            for i in start..<end {
+                let line = h.coordinator.analysis.lineIndex(at: i)
+                XCTAssertTrue(highlighting(h).highlights[line: line].isEmpty, "\(label): tokens on line \(line)")
+                let a = h.attrs(at: i), b = p.attrs(at: i)
+                XCTAssertEqual(a[.foregroundColor] as? NSColor, b[.foregroundColor] as? NSColor, "\(label): colour at \(i)")
+                XCTAssertEqual(a[.font] as? NSFont, b[.font] as? NSFont, "\(label): font at \(i)")
+            }
+        }
+    }
+
     // MARK: R13: the source view, folds, the copy control
 
     func testTheSourceViewIsOnePlainRun() throws {
