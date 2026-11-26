@@ -2,7 +2,8 @@
 type: spec
 id: 2026-11-26-supsub-ids-toc
 intent: ./intent.md
-status: proposed
+status: approved
+approved: 2026-11-26
 ---
 
 # Spec: superscript/subscript shorthand, heading ids and an inline [TOC]
