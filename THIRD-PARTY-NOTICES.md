@@ -11,6 +11,7 @@ repository and in `Downwrite.app/Contents/Resources/Legal/` inside the app.
 | [Catppuccin](https://github.com/catppuccin/palette) (palette, Latte and Mocha) | Colour values for the *Catppuccin Latte* and *Catppuccin Mocha* editor themes (hex values only; no code) | MIT | © 2021 Catppuccin | `ThirdParty/catppuccin-LICENSE.txt` |
 | [Radix Colors](https://github.com/radix-ui/colors) (slate, indigo, yellow scales) | Colour values for the *Radix* editor themes (hex values only; no code) | MIT | © 2021–2022 Modulz | `ThirdParty/radix-colors-LICENSE.txt` |
 | [Mermaid](https://github.com/mermaid-js/mermaid) 11.17.2 | Diagram rendering (`mermaid.min.js`, bundled and run offline in a WebKit view) | MIT | © 2014 – 2022 Knut Sveidqvist | `ThirdParty/mermaid-LICENSE.txt` |
+| [gemoji](https://github.com/github/gemoji) v4.1.0 (`db/emoji.json`) | The `:shortcode:` emoji names and characters (data only, generated into `EmojiTable.swift` by `scripts/generate-emoji.py`; no code) | MIT | © 2019 GitHub, Inc. | `ThirdParty/gemoji-LICENSE.txt` |
 
 ## Libraries inside the Mermaid bundle
 
