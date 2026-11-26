@@ -146,7 +146,8 @@ final class HeadingAttributeTests: XCTestCase {
 
     func testReservedClassNamesFollowTheStylesheet() {
         let names = PrintStyle.reservedClassNames
-        for n in ["keep", "box", "done", "t", "task", "dw-table", "dw-diagram", "dw-missing", "dw-note", "callout-note", "callout-title", "toc"] {
+        for n in ["keep", "box", "done", "t", "task", "dw-table", "dw-diagram", "dw-missing", "dw-note", "callout-note", "callout-title", "toc",
+                  "footnote-ref", "footnotes", "footnote-backref"] {
             XCTAssertTrue(names.contains(n), n)
         }
         // Every class selector of the stylesheet is in the set, whatever it is called.
@@ -200,5 +201,50 @@ final class HeadingAttributeTests: XCTestCase {
     func testTheSanitiserLeavesTheHeadingAsItIs() {
         let html = body("## Install {#setup .wide}\n")
         XCTAssertEqual(HTMLSanitizer.sanitize(html, allowImageSource: { _ in true }), html)
+    }
+
+    // MARK: Beside footnotes
+
+    func testAHeadingIdAndAFootnoteReferenceInTheSameHeading() {
+        let text = "# Title[^1] {#intro .wide}\n\n[^1]: The note.\n"
+        let a = analysis(text)
+        XCTAssertEqual(a.headings.map(\.id), ["intro"])
+        XCTAssertEqual(a.headings.map(\.classes), [["wide"]])
+        XCTAssertEqual(a.footnotes.notes.count, 1)
+        XCTAssertEqual(a.footnotes.references.count, 1)
+        let html = body(text)
+        XCTAssertTrue(html.contains("<h1 id=\"intro\" class=\"wide\">Title<sup class=\"footnote-ref\"><a href=\"#fn-1\" id=\"fnref-1\">1</a></sup></h1>"), html)
+        XCTAssertTrue(html.contains("<li id=\"fn-1\">"), html)
+        XCTAssertFalse(html.contains("{"), html)
+    }
+
+    func testExplicitIdsNeverTakeAFootnotesId() {
+        // `fn-1` and `fnref-1` are the note's; the headings that ask for them, by `{#id}` or by slug, take the next free suffix.
+        let text = "# One {#fn-1}\n\n# fnref 1\n\n# Two {#fnref-1}\n\nA[^a].\n\n[^a]: Note.\n"
+        let html = body(text)
+        for h in ["<h1 id=\"fn-1-1\">One</h1>", "<h1 id=\"fnref-1-2\">fnref 1</h1>", "<h1 id=\"fnref-1-1\">Two</h1>"] {
+            XCTAssertTrue(html.contains(h), html)
+        }
+        XCTAssertTrue(html.contains("<li id=\"fn-1\">"), html)
+        XCTAssertTrue(html.contains("id=\"fnref-1\">1</a></sup>"), html)
+        // Without reserved ids this is the editor's reading, unchanged (footnotes spec R15).
+        XCTAssertEqual(HeadingAnchor.anchors(for: analysis(text).headings), ["fn-1", "fnref-1-1", "fnref-1"])
+        XCTAssertEqual(HeadingAnchor.anchors(for: analysis(text).headings, reserved: ["fn-1", "fnref-1"]), ["fn-1-1", "fnref-1-2", "fnref-1-1"])
+    }
+
+    func testAContentsListBesideFootnotes() {
+        let text = "[TOC]\n\n# A[^1]\n\n## B {#b}\n\nText[^1].\n\n[^1]: Note with x^2^.\n"
+        let html = body(text)
+        XCTAssertTrue(html.contains("<nav class=\"toc\">"), html)
+        XCTAssertTrue(html.contains("href=\"#b\""), html)
+        XCTAssertTrue(html.contains("<li id=\"fn-1\">\n<p>Note with x<sup>2</sup>."), html)
+        XCTAssertTrue(html.contains("id=\"fnref-1-2\""), html)
+    }
+
+    func testATOCLineInAFootnoteIsNotAPlaceholder() {
+        let text = "# A\n\nText[^1].\n\n[^1]: Note.\n\n    [TOC]\n"
+        XCTAssertEqual(analysis(text).tocBlocks.count, 0)
+        let html = body(text)
+        XCTAssertFalse(html.contains("<nav class=\"toc\">"), html)
     }
 }

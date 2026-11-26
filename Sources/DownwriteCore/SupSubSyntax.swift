@@ -77,11 +77,15 @@ enum SupSubSyntax {
     ///   `][ref]`, `]`) are taken out of the text first, and an autolink (`<…>`) or a bare URL is taken out whole, so a run never
     ///   spans a link boundary (it lies wholly inside one link's text or wholly outside every link) and never touches a destination;
     /// - a `^` directly after `[` (a footnote, `[^1]`) neither opens nor closes one, and neither does an escaped `\^`;
+    ///   a resolved footnote reference in the export's text, `[` U+E003 `N-k` U+E004 `]` (`Footnotes.exportText`), stands where the
+    ///   editor's `[^label]` is and stops a run as that `^` does, so `a^b[^1]c^` has none on both sides;
     /// - the opening `^` is not directly after another `^`;
     /// - it does not overlap math (`$…$`, `$$…$$`).
     static func superscripts(in container: Markup, source: SourceText) -> [SupSubRun] {
         superscripts(in: container, positions: InlinePositions(source))
     }
+
+    private static let sentinel = UInt16(Footnotes.sentinelOpen.value)
 
     /// The superscript runs of `container` (see `superscripts(in:source:)`), its nodes placed through `positions`. A container whose
     /// source has no `^` costs one scan of its text and nothing else.
@@ -159,6 +163,12 @@ enum SupSubSyntax {
             return slashes % 2 == 1
         }
 
+        /// The opening of an export reference sentinel (`[` U+E003), which takes the place of a reference's literal `^`.
+        func isReferenceSentinel(_ i: Int) -> Bool {
+            let p = base + i
+            return units[i] == sentinel && p > 0 && source.units[p - 1] == 91
+        }
+
         // Which source carets are carets of the tree's text, and which caret of that text each is (see `SupSubRun.openCaret`).
         let caretAt = textCarets(of: container, positions: positions, scope: scope, from: base, to: NSMaxRange(cr))
 
@@ -167,7 +177,7 @@ enum SupSubSyntax {
         while i < units.count {
             guard units[i] == 94, !isLiteral(i), base + i == 0 || source.units[base + i - 1] != 94 else { i += 1; continue }
             var j = i + 1
-            while j < units.count, units[j] != 94, units[j] != 1, !isWhitespace(units[j]) { j += 1 }
+            while j < units.count, units[j] != 94, units[j] != 1, !isWhitespace(units[j]), !isReferenceSentinel(j) { j += 1 }
             guard j > i + 1, j < units.count, units[j] == 94, !isLiteral(j) else { i += 1; continue }
             let r = NSRange(location: i, length: j + 1 - i)
             // Both delimiters must be characters of the tree's text: cmark-gfm drops source in places (`[^1][a^2^](u)` keeps no `[a^2^]`),

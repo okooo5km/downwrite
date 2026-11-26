@@ -216,6 +216,22 @@ Body[^note].
 
 [^note]: E=mc^2^ holds
 
+Body[^note].
+
+## sup-footnote-definition-single-token sup:"2"
+
+[^note]: E=mc^2^
+
+Body[^note].
+
+## sup-footnote-definition-beside-unused sup:"2"
+
+Body[^note].
+
+[^note]: E=mc^2^
+
+[^spare]: never used
+
 ## sup-footnote-definition-list sup:"2"
 
 - [^note]: The formula E=mc^2^ holds.
@@ -522,3 +538,46 @@ He wrote -- "x^2^" -- and more
 ## sup-smart-ellipsis sup:"2"
 
 so... "x^2^" holds
+
+## sup-around-footnote-reference none
+
+^a[^1]b^ and a^b[^2]c^
+
+[^1]: one
+
+[^2]: two
+
+## sup-footnote-only-reference none
+
+[^1]
+
+[^1]: one
+
+## sup-then-two-footnotes sup:"2"
+
+E=mc^2^[^1][^2]
+
+[^1]: One.
+
+[^2]: Two.
+
+## sup-after-footnote-reference sup:"x"
+
+a[^1]^x^ b
+
+[^1]: one
+
+## sup-in-footnote-continuation sup:"2" sup:"3"
+
+Body[^long].
+
+[^long]: First x^2^.
+
+    Second y^3^.
+
+## sup-heading-id-and-footnote sup:"2"
+
+# E=mc^2^[^1] {#energy}
+
+[^1]: one
+

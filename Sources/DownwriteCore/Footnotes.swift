@@ -771,6 +771,9 @@ public enum Footnotes {
             while r < replacements.count, replacements[r].0.location < p { r += 1 }
             while p < e {
                 if r < replacements.count, replacements[r].0.location == p {
+                    // Directly after a `^` (a superscript's closer, `x^2^[^1]`) the sentinel's `[` is escaped: to cmark-gfm `^[` opens
+                    // inline attributes, and with a second bracket pair after it (`^[^1][^2]`) it drops that pair from the tree.
+                    if out.last == 94 { out.append(92) }
                     out += Array(replacements[r].1.utf16)
                     p = NSMaxRange(replacements[r].0)
                     r += 1

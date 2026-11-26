@@ -148,14 +148,34 @@ final class SupSubTests: XCTestCase {
         XCTAssertEqual(runs.map { source.string($0.open) + source.string($0.close) }, ["~~", "^^"])
     }
 
-    /// Known exception (P3, the footnotes branch settles it): cmark reads a single-token `[^note]: E=mc^2^` as a link reference definition,
-    /// so the editor has no paragraph there and draws no superscript, while the export's footnote protection
-    /// (`DocumentHTML.protectFootnoteDefinitions`) turns the line into a paragraph, which the same recogniser then reads. The two trees
-    /// differ, not the rule. A definition written as prose is a paragraph to both and agrees (corpus `sup-footnote-definition-prose`).
-    func testSingleTokenFootnoteDefinitionIsTheKnownException() {
-        let source = "[^note]: E=mc^2^\n\nBody[^note]."
-        XCTAssertEqual(Self.editorReading(source), [])
-        XCTAssertEqual(Self.exportReading(source), [Run(kind: "sup", text: "2")])
+    // MARK: Beside footnotes
+
+    private static func exportBody(_ source: String) -> String {
+        DocumentHTML.prepare(source, options: .init(target: .screen, documentName: "doc.md")).body
+    }
+
+    /// With real footnotes the export no longer drops the second of two adjacent references after a superscript (cmark-gfm's reading of
+    /// `^2^[^1][^2]` as text): both are notes, numbered and linked both ways, in the editor and the export.
+    func testTwoReferencesAfterASuperscriptAreBothNotes() {
+        let source = "E=mc^2^[^1][^2] and a^2^+b^2^=c^2^\n\n[^1]: One.\n\n[^2]: Two x^3^.\n"
+        let analysis = MarkdownAnalyzer.analyze(source)
+        XCTAssertEqual(analysis.footnotes.notes.map(\.number), [1, 2])
+        XCTAssertEqual(analysis.footnotes.references.count, 2)
+        let html = Self.exportBody(source)
+        XCTAssertTrue(html.contains("E=mc<sup>2</sup><sup class=\"footnote-ref\"><a href=\"#fn-1\" id=\"fnref-1\">1</a></sup><sup class=\"footnote-ref\"><a href=\"#fn-2\" id=\"fnref-2\">2</a></sup> and a<sup>2</sup>+b<sup>2</sup>=c<sup>2</sup>"), html)
+        XCTAssertTrue(html.contains("<li id=\"fn-1\">\n<p>One. <a href=\"#fnref-1\" class=\"footnote-backref\""), html)
+        XCTAssertTrue(html.contains("<li id=\"fn-2\">\n<p>Two x<sup>3</sup>. <a href=\"#fnref-2\" class=\"footnote-backref\""), html)
+        XCTAssertFalse(html.contains("[^"), html)
+    }
+
+    func testRepeatedReferencesKeepTheirBackLinksBesideSuperscripts() {
+        let source = "x^2^[^n] and y^3^[^n] and [^n]^4^\n\n[^n]: Note.\n"
+        let html = Self.exportBody(source)
+        XCTAssertTrue(html.contains("x<sup>2</sup><sup class=\"footnote-ref\"><a href=\"#fn-1\" id=\"fnref-1\">1</a></sup>"), html)
+        XCTAssertTrue(html.contains("y<sup>3</sup><sup class=\"footnote-ref\"><a href=\"#fn-1\" id=\"fnref-1-2\">1</a></sup>"), html)
+        XCTAssertTrue(html.contains("<sup class=\"footnote-ref\"><a href=\"#fn-1\" id=\"fnref-1-3\">1</a></sup><sup>4</sup>"), html)
+        XCTAssertTrue(html.contains("aria-label=\"Back to reference 1-3\""), html)
+        XCTAssertEqual(Self.editorReading(source), [Run(kind: "sup", text: "2"), Run(kind: "sup", text: "3"), Run(kind: "sup", text: "4")])
     }
 
     // MARK: Editor and export agree on random documents
