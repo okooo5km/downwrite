@@ -20,18 +20,9 @@ enum InterElementSpaceType : Int {
     case nsThick
 }
 
-var interElementSpaceArray = [[InterElementSpaceType]]()
-private let interElementLock = NSLock()
-
-func getInterElementSpaces() -> [[InterElementSpaceType]] {
-    if interElementSpaceArray.isEmpty {
-        
-        interElementLock.lock()
-        defer { interElementLock.unlock() }
-        guard interElementSpaceArray.isEmpty else { return interElementSpaceArray }
-        
-        interElementSpaceArray =
-        //   ordinary   operator   binary     relation  open       close     punct     fraction
+// DOWNWRITE PATCH P6: a constant, initialised once and thread-safely as every global `let` is. It was a `var` filled on first use
+// under a lock but read outside it (double-checked locking), a data race when several threads typeset at once.
+let interElementSpaceArray: [[InterElementSpaceType]] =
         [  [.none,     .thin,     .nsMedium, .nsThick, .none,     .none,    .none,    .nsThin],    // ordinary
            [.thin,     .thin,     .invalid,  .nsThick, .none,     .none,    .none,    .nsThin],    // operator
            [.nsMedium, .nsMedium, .invalid,  .invalid, .nsMedium, .invalid, .invalid, .nsMedium],  // binary
@@ -41,8 +32,9 @@ func getInterElementSpaces() -> [[InterElementSpaceType]] {
            [.nsThin,   .nsThin,   .invalid,  .nsThin,  .nsThin,   .nsThin,  .nsThin,  .nsThin],    // punct
            [.nsThin,   .thin,     .nsMedium, .nsThick, .nsThin,   .none,    .nsThin,  .nsThin],    // fraction
            [.nsMedium, .nsThin,   .nsMedium, .nsThick, .none,     .none,    .none,    .nsThin]]    // radical
-    }
-    return interElementSpaceArray
+
+func getInterElementSpaces() -> [[InterElementSpaceType]] {
+    interElementSpaceArray
 }
 
 
