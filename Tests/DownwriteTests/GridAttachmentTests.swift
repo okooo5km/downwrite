@@ -107,4 +107,34 @@ final class GridAttachmentTests: XCTestCase {
         XCTAssertLessThan(overlay.attachedGrids.count, 12, "with VoiceOver off the far grids leave again")
         XCTAssertNil(overlay.grids[0].superview)
     }
+
+    /// An `NSTextView` whose superview is not a clip view observes the frame changes of every view in the app (AppKit's
+    /// `_setWatchingSuperviewClipView:` registers for `NSViewFrameDidChangeNotification` with no object), and a cell's superview is its
+    /// grid. A grid built out of the window and never placed near the screen kept every one of its cells on that list, so each frame
+    /// change anywhere (hundreds per step of a window resize or move) called about 1,100 cells on `bench.md`: 90–250 µs a notification,
+    /// 82 fps instead of 119 in a live resize. Measured as the CPU time of posting frame changes for an unrelated view, against the same
+    /// posts before the document existed (same run, same thread).
+    func testTableCellsDoNotWatchEveryViewsFrame() {
+        let dummy = NSView(frame: .zero)
+        func postCost() -> Double {
+            cpuSeconds { for _ in 0..<4000 { NotificationCenter.default.post(name: NSView.frameDidChangeNotification, object: dummy) } }.seconds
+        }
+        _ = postCost()
+        let before = postCost()
+        let h = harness()
+        let overlay = h.coordinator.tableOverlay!
+        XCTAssertEqual(overlay.grids.count, 40)
+        // Grids that came into the window and left it again, and a live resize step, as well as the ones never near the screen.
+        scroll(h, toY: overlay.grids[20].frame.minY)
+        scroll(h, toY: 0)
+        h.textView.viewWillStartLiveResize()
+        h.window.setContentSize(NSSize(width: 900, height: 700))
+        h.textView.viewDidEndLiveResize()
+        settle(h)
+        let after = postCost()
+        let ratio = after / max(before, 1e-6)
+        print(String(format: "TIMING: frame-change post %.2f µs with 240 cells, %.2f µs before, ratio %.2f (limit 4)",
+                     after / 4000 * 1e6, before / 4000 * 1e6, ratio))
+        XCTAssertLessThan(ratio, 4, "table cells are called on every view's frame change")
+    }
 }

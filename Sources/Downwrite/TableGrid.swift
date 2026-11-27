@@ -178,6 +178,19 @@ final class TableCellView: NSTextView, NSTextViewDelegate {
         return max(lm.usedRect(for: tc).height, minLine) + 2 * GridMetrics.padY
     }
 
+    // MARK: Superview
+
+    /// An `NSTextView` whose superview is not a clip view observes the frame changes of *every* view in the app: AppKit's private
+    /// `-[NSTextView _setSuperview:]` registers it for `NSViewFrameDidChangeNotification` with no object (to notice being put into a
+    /// scroll view later), after `viewDidMoveToSuperview` has run, so a subclass cannot undo it there. A cell's superview is always its
+    /// grid, so every cell of every grid was on that list, and each frame change anywhere (hundreds per step of a window resize or
+    /// move) called about 1,100 cells on `bench.md`: 90–250 µs a notification, 82 fps instead of 119 in a live resize. A cell is never
+    /// in a clip view: the grid calls this right after adding it. (Only the cell as observer: its container's own observation of the
+    /// cell's frame stays.)
+    func stopWatchingEveryViewsFrame() {
+        NotificationCenter.default.removeObserver(self, name: NSView.frameDidChangeNotification, object: nil)
+    }
+
     // MARK: Focus
 
     override func becomeFirstResponder() -> Bool {
@@ -410,6 +423,7 @@ final class TableGridView: NSView {
                 let cell = TableCellView.make()
                 cell.grid = self
                 addSubview(cell)
+                cell.stopWatchingEveryViewsFrame()     // (AppKit's watch of every view's frame for a text view outside a clip view)
                 cells[r].append(cell)
             }
         }

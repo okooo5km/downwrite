@@ -275,3 +275,16 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   Guard: `EditorLifetimeTests.testAnEditorShownInAWindowAgainAfterItsWindowClosedComesBack`. The close test is now synchronous
   and spins the run loop in a pool of its own each turn: in an async test what the run loop autoreleases while the test waits
   is drained only after the test, and `leaks --traceTree` showed the "leaked" cell storages held by autorelease pool pages only.
+- Live resize and window move regressed in stage 5 (e62b02b; final measurement: `bench.md` corner drag at the top 4–10 dropped
+  frames at 581c2b5, 271–385 at HEAD; title-bar move 5 → 48–58), with no more of our CPU in the main-thread samples. Cause: AppKit's
+  `-[NSTextView _setSuperview:]` registers a text view whose superview is not a clip view for `NSViewFrameDidChangeNotification`
+  from *every* view (`_anyViewFrameChangedWithNotification:`, no object), after `viewDidMoveToSuperview` has run. Stage 5 stopped
+  putting a new grid into the text view before its cells were added (empirically, cells added to a grid that was in the editor
+  were not registered: 23 dropped frames with only that put back), so every cell of every grid (about 1,100 on `bench.md`) was
+  called on each frame change anywhere: 90–250 µs per notification in the app, hundreds of notifications per resize step. Not the
+  card attachment, the opening wait, `expectedColumnWidth` or the cell-configure change: each was put back behind a switch in one
+  experiment build and none changed the count (227–237 dropped). Fix: `TableGridView.apply` calls
+  `TableCellView.stopWatchingEveryViewsFrame()` (removes the cell as observer of that notification) right after adding a cell; a
+  cell is never in a clip view. Guard: `GridAttachmentTests.testTableCellsDoNotWatchEveryViewsFrame` (thread CPU of 4,000
+  frame-change posts for an unrelated view after opening 40 tables, scrolling and a live-resize step, against the same posts before
+  the document existed; limit 4×; ratio 126–131 without the call).
