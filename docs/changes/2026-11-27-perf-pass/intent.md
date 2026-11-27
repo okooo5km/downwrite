@@ -3,7 +3,8 @@ type: intent
 id: 2026-11-27-perf-pass
 title: Performance pass — resize and drag at the display's refresh rate, faster keys, lighter memory
 track: fix
-status: draft
+status: accepted
+accepted: 2026-11-27
 raised: 2026-11-27
 backlog: "not filed (no Todoist access from this session)"
 ---
@@ -39,4 +40,4 @@ In priority order, each measured the same way before and after:
 
 ## Decision
 
-Pending the maintainer's approval of `plan.md`.
+Accepted by the maintainer on 2026-11-27 together with `plan.md`.

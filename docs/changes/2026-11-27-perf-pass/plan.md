@@ -2,7 +2,8 @@
 type: plan
 id: 2026-11-27-perf-pass
 intent: ./intent.md
-status: draft            # draft | approved | in-progress | done
+status: in-progress      # draft | approved | in-progress | done
+approved: 2026-11-27
 branch: claude/perf-pass-939d5f
 ---
 
