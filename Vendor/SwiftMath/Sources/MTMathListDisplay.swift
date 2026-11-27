@@ -11,21 +11,17 @@ import QuartzCore
 import CoreText
 import SwiftUI
 
-func isIos6Supported() -> Bool {
-    if !MTDisplay.initialized {
+// DOWNWRITE PATCH P6: decided once, thread-safely (a global `let`); it wrote two static flags on first use, a data race when
+// several threads typeset at once.
+private let ios6Supported: Bool = {
 #if os(iOS) || os(visionOS)
-        let reqSysVer = "6.0"
-        let currSysVer = UIDevice.current.systemVersion
-        if currSysVer.compare(reqSysVer, options: .numeric) != .orderedAscending {
-            MTDisplay.supported = true
-        }
+    UIDevice.current.systemVersion.compare("6.0", options: .numeric) != .orderedAscending
 #else
-        MTDisplay.supported = true
+    true
 #endif
-        MTDisplay.initialized = true
-    }
-    return MTDisplay.supported
-}
+}()
+
+func isIos6Supported() -> Bool { ios6Supported }
 
 // The Downshift protocol allows an MTDisplay to be shifted down by a given amount.
 protocol DownShift {

@@ -1,6 +1,6 @@
 # Downwrite's changes to SwiftMath
 
-`Sources/` is upstream's `Sources/SwiftMath/MathRender` at the commit in `UPSTREAM`, flattened one level, with the five
+`Sources/` is upstream's `Sources/SwiftMath/MathRender` at the commit in `UPSTREAM`, flattened one level, with the six
 patches below and nothing else. Every changed line in the source carries a `DOWNWRITE PATCH Pn` comment or is listed here.
 Upstream copyright headers are kept as they were. Check with:
 
@@ -10,8 +10,9 @@ diff -ru /tmp/sm/Sources/SwiftMath/MathRender Vendor/SwiftMath/Sources
 ```
 
 The output is exactly: the three files P4 removes, the one file P3 adds, and the hunks of P1 and P2 in `MTFont.swift`,
-`MTFontManager.swift`, `MTMathListDisplay.swift` and `MTTypesetter.swift`, and the one hunk of P5 in
-`MTMathListBuilder.swift`.
+`MTFontManager.swift`, `MTMathListDisplay.swift` and `MTTypesetter.swift`, the one hunk of P5 in
+`MTMathListBuilder.swift`, and the hunks of P6 in `MTFontManager.swift`, `MTTypesetter.swift`, `MTMathAtomFactory.swift`
+and `MTMathListDisplay.swift`.
 
 ## P1 · Font lookup
 
@@ -65,9 +66,34 @@ reached `assert(stop == nil, "This should have been handled before")`, a trap in
 `setError(.characterNotFound, message: "Expected character not found: <stop>")` and `return nil`.
 `MathRendererTests.testAClosingBraceInsideAnOptionalArgumentIsAnErrorNotATrap` guards it.
 
+## P6 · Typesetting on several threads at once
+
+Found 2026-11-27: the app crashed on opening a document with many formulas (`EXC_BAD_ACCESS` in `_swift_release_dealloc` under
+`MTFontManager.font(withName:size:)`, from `MathCache.prewarm`'s `concurrentPerform`; `MathRenderer.exportOutcomes` typesets the
+same way). Upstream says the typesetter is thread-safe, but its shared state was not:
+
+- `MTFontManager.swift`: the font map was `@RWLocked var nameToFontMap`. Reading a property wrapped in a struct copies the
+  wrapper, and with it the dictionary, before the wrapper's getter takes its lock, and `font(withName:size:)` was
+  check-then-load-then-store, so threads starting from an empty map copied the dictionary while another replaced it and
+  released fonts they did not own. Now a plain dictionary behind one `NSLock` held for the whole lookup (check, load, store
+  and the copy to another size); `nameToFontMap` stays as a locked accessor (tests empty it). `RWLock.swift` is left as
+  upstream has it, now unused.
+- `MTTypesetter.swift`: `interElementSpaceArray`, filled on first use under a lock but checked and read outside it, is a
+  global `let` (Swift initialises it once, thread-safely); `getInterElementSpaces()` returns it.
+- `MTMathAtomFactory.swift`: `delimValueToName`, `accentValueToName` and `textToLatexSymbolName` had the same double-checked
+  locking; each getter now holds its lock throughout (the inner lock taken only to store is gone; `add(latexSymbol:value:)`
+  reads the table before it takes the lock, so nothing nests).
+- `MTMathListDisplay.swift`: `isIos6Supported()` wrote two static flags on first use; it returns a global `let`.
+
+Read-only shared state is left alone: the static `let` tables, `supportedLatexSymbols` (written only by
+`add(latexSymbol:value:)`, which Downwrite never calls), `MTFont.fontFile` and `MTLayoutConventions.current` (both set once
+in `MathRenderer.configure()` before anything is typeset). `MathConcurrencyTests` guards it: typesetting, `MathCache.prewarm`
+with more than one thread and `exportOutcomes`, each over many rounds that start from an empty font map. Before the patch each
+of its three tests crashed the test process (signal 11); Thread Sanitizer reported the map and `interElementSpaceArray`.
+
 ## Re-vendoring
 
-Clone upstream at the new commit, copy `Sources/SwiftMath/MathRender` to `Sources/`, reapply P1 to P5 (search for
+Clone upstream at the new commit, copy `Sources/SwiftMath/MathRender` to `Sources/`, reapply P1 to P6 (search for
 `DOWNWRITE PATCH`), update `UPSTREAM`, compare the font files with `cmp`, and run
 `swift test --filter "MathRendererTests|LicenseTests"`. If an error message in `MTMathListBuilder.swift` changes, check
 `MathFailure`'s detail parsing (`MathRendererTests.testSwiftMathErrorsBecomeDownwritesNotes`).
