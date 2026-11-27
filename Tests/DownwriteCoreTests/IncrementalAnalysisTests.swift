@@ -119,6 +119,8 @@ final class IncrementalAnalysisTests: XCTestCase {
         let sr = p.foundReferences.sorted { $0.range.location < $1.range.location }, fr = q.foundReferences.sorted { $0.range.location < $1.range.location }
         if sr != fr { return "foundReferences" }
         if s.referenceDefinitionMarks != max(0, f.referenceDefinitionMarks) && s.referenceDefinitionMarks != 0 { return "referenceDefinitionMarks" }
+        if s.referenceDefinitions != f.referenceDefinitions { return "referenceDefinitions \(s.referenceDefinitions.debugDescription) vs \(f.referenceDefinitions.debugDescription)" }
+        if s.definitionMarkLines != f.definitionMarkLines { return "definitionMarkLines \(s.definitionMarkLines) vs \(f.definitionMarkLines)" }
         return nil
     }
 
@@ -128,7 +130,7 @@ final class IncrementalAnalysisTests: XCTestCase {
         var r = Rng(state: seed)
         var current = text as NSString
         var state = IncrementalAnalysis.analyzeFully(text)
-        let initialPermanent = state.referenceDefinitionMarks > 0 || !state.parts.converged
+        let initialPermanent = (state.referenceDefinitionMarks > 0 && state.referenceDefinitions == nil) || !state.parts.converged
         var fast = 0
         var reasons: [String: Int] = [:]
         var log: [String] = []
@@ -156,7 +158,7 @@ final class IncrementalAnalysisTests: XCTestCase {
             current = next
             // Keep it bounded, and start again from the corpus when an edit made the whole document one that is always analysed in
             // full (a `]:` typed somewhere, formulas that never settle), unless the corpus itself is one.
-            let permanent = state.referenceDefinitionMarks > 0 || !state.parts.converged
+            let permanent = (state.referenceDefinitionMarks > 0 && state.referenceDefinitions == nil) || !state.parts.converged
             if current.length > 60_000 || (permanent && !(initialPermanent)) {
                 current = text as NSString; state = IncrementalAnalysis.analyzeFully(text)
             }
@@ -418,7 +420,7 @@ final class IncrementalAnalysisTests: XCTestCase {
         // Link reference definitions anywhere change every link.
         XCTAssertFalse(check("Intro [x].\n\nSecond ‸para.\n\nThird.\n\nFourth.\n", insert: "\n\n[x]: /url\n", "a link definition typed").isIncremental)
         XCTAssertFalse(check("Intro [x].\n\nSecond ‸para.\n\n[x]: /url\n\nFourth.\n", insert: "y", "a document with a link definition").isIncremental)
-        XCTAssertFalse(check("[x]: /url\n\nA.\n\nB.\n\nC.\n\nD.\n\nText with [x] ‸here.\n\nE.\n\nF.\n", insert: "y", "a reference far from its definition").isIncremental)
+        XCTAssertTrue(check("[x]: /url\n\nA.\n\nB.\n\nC.\n\nD.\n\nText with [x] ‸here.\n\nE.\n\nF.\n", insert: "y", "a reference far from its definition").isIncremental)
         _ = check("[x]: /url\n\nA.\n\nB.\n\nC.\n\nD.\n\nText with [x‸ here.\n\nE.\n\nF.\n", insert: "]", "a reference typed far from its definition")
         // Footnotes: references numbered by first use, definitions, used and unused.
         _ = check("A[^b] and B‸.\n\nPara.\n\nMore.\n\n[^a]: first\n\n[^b]: second\n", insert: "[^a]", "a reference that renumbers")
@@ -470,6 +472,37 @@ final class IncrementalAnalysisTests: XCTestCase {
         }
         XCTAssertTrue(check(cases[2].0, insert: "x", "typing far above").isIncremental)
         XCTAssertTrue(check(cases[6].0, insert: "x", "in a quote").isIncremental)
+    }
+
+    /// Link reference definitions anywhere (item 4b): a window is parsed with the document's definitions appended, so every link in it
+    /// resolves as in the document. The first is the big fuzz's case with the document check off (2026-11-28), shrunk: a `]` typed
+    /// far from the definition makes `[ref]` a link.
+    func testLinkReferenceDefinitionsOutsideTheWindow() {
+        let far = "[ref]: /url\n\nA.\n\nB.\n\nC.\n\nD.\n\n"
+        let cases: [(String, String, Int, String)] = [
+            ("[ref]:l\n\nm\n\nT‸[ref]", "]", 0, "fuzz, shrunk: a `]` in front of a use"),
+            (far + "T‸ [ref] and [text][ref] and [ref][] and ![img][ref].\n\nE.\n\nF.\n\nG.\n\nH.\n", "x", 0, "a use far below its definition"),
+            ("A.\n\nB.\n\nUse [ref]‸ here.\n\nC.\n\nD.\n\nE.\n\nF.\n\n[ref]: /below \"t\"\n", "x", 0, "a use far above its definition"),
+            (far + "[Ref]: /second\n\nX.\n\nY.\n\nZ.\n\nW.\n\nUse [REF] ‸here.\n\nE.\n\nF.\n", "x", 0, "a shadowed duplicate, other case"),
+            ("[a  b]: /ab\n\nA.\n\nB.\n\nC.\n\nD.\n\nUse [A b] and [a\nB]‸.\n\nE.\n\nF.\n", "x", 0, "labels that match after normalising"),
+            (far + "Use [ref‸ here.\n\nE.\n\nF.\n\nG.\n", "]", 0, "a use made"),
+            (far + "Use [ref]‸ here.\n\nE.\n\nF.\n\nG.\n", "", 0, "nothing changed"),
+            (far + "Use [ref‸] here.\n\nE.\n\nF.\n\nG.\n", "", 1, "a use unmade"),
+            (far + "Use [undefined]‸ here.\n\nE.\n\nF.\n\nG.\n", "x", 0, "an undefined label"),
+            ("> [q]: /quoted\n\n- [l]: /listed\n\nA.\n\nB.\n\nC.\n\nD.\n\nUse [q] and [l]‸.\n\nE.\n\nF.\n", "x", 0, "definitions in a quote and a list item"),
+            (far + "Use [ref]‸ here.\n\nE.\n\nF.\n\nG.\n", "\n\n[ref]: /new\n", 0, "a definition typed in the window"),
+            ("A.\n\nB.\n\nC.\n\n[x]: /u‸\n\nD.\n\nE.\n\nF.\n\n[x]\n", "v", 0, "an edit in a definition"),
+            (far + "Para\n[not]: /a-definition\n\nUse [not] ‸x.\n\nE.\n\nF.\n\nG.\n", "y", 0, "a paragraph continuation is no definition"),
+            ("[d]: <a b> 'T'\n[e]: /x&amp;y\\(z\\)\n[f]: <>\n\nA.\n\nB.\n\nC.\n\nD.\n\nUse [d], [e] and [f]‸.\n\nE.\n\nF.\n", "x", 0, "destinations written back exactly"),
+            ("[^n]: a note\n\n[r]: /r\n\nA.\n\nB.\n\nC.\n\nD.\n\nUse [r] and[^n]‸.\n\nE.\n\nF.\n", "x", 0, "a footnote and a reference"),
+        ]
+        var fast = 0
+        for (doc, insert, delete, label) in cases where check(doc, insert: insert, delete: delete, label).isIncremental { fast += 1 }
+        XCTAssertTrue(check(cases[1].0, insert: "x", "a use far below").isIncremental)
+        XCTAssertTrue(check(cases[3].0, insert: "x", "shadowed").isIncremental)
+        XCTAssertFalse(check(cases[10].0, insert: cases[10].1, "a definition typed").isIncremental)
+        XCTAssertFalse(check(cases[11].0, insert: "v", "an edit in a definition").isIncremental)
+        XCTAssertGreaterThanOrEqual(fast, 10, "most of these take the window")
     }
 
     /// Every stored property of the analysis is built by the stitcher (a new one fails here until it is handled).

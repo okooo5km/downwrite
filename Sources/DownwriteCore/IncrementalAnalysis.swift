@@ -51,6 +51,11 @@ public struct AnalysisState: Sendable {
     var cuts: [Int]
     /// The number of `]:` in the text that are not a footnote candidate's (a possible link reference definition anywhere).
     var referenceDefinitionMarks: Int
+    /// With such marks: the document's link reference definitions in canonical form (`ReferenceDefinitions.block`), which a window is
+    /// parsed with; nil when they could not be written exactly (then every edit is analysed in full).
+    var referenceDefinitions: String? = nil
+    /// The lines holding a `]:` that is not a footnote candidate's, ascending: a window over one of them may hold a definition.
+    var definitionMarkLines: [Int] = []
 }
 
 public enum IncrementalAnalysis {
@@ -63,9 +68,27 @@ public enum IncrementalAnalysis {
 
     /// The full analysis of `text`, with what the next edit needs.
     public static func analyzeFully(_ text: String) -> AnalysisState {
-        let parts = MarkdownAnalyzer.analyzeParts(text)
+        var parts = MarkdownAnalyzer.analyzeParts(text)
         let units = Array(text.utf16)
-        return AnalysisState(parts: parts, cuts: cuts(of: parts), referenceDefinitionMarks: referenceDefinitionMarks(units, candidates: parts.candidates))
+        let marks = referenceDefinitionMarks(units, candidates: parts.candidates)
+        var state = AnalysisState(parts: parts, cuts: cuts(of: parts), referenceDefinitionMarks: marks)
+        if marks > 0 {
+            state.referenceDefinitions = ReferenceDefinitions.block(walkedText: parts.walkedText)
+            var lines: [Int] = []
+            var previous: UInt16 = 0
+            let candidateEnds = Set(parts.candidates.map(\.tokenEnd))     // (a footnote's `]:` is the footnote checks' business)
+            for (i, u) in units.enumerated() {
+                if previous == 93, u == 58, !candidateEnds.contains(i + 1) {
+                    let l = parts.analysis.lineIndex(at: i)
+                    if lines.last != l { lines.append(l) }
+                }
+                previous = u
+            }
+            state.definitionMarkLines = lines
+        }
+        parts.walkedText = ""                                              // (read once, here)
+        state.parts = parts
+        return state
     }
 
     /// The analysis of `text`, which is `previous`'s text with `edit` applied (`edit.range` in the old text, `edit.replacement` the new
@@ -138,7 +161,13 @@ public enum IncrementalAnalysis {
         let delta = edit.replacement.utf16.count - edit.range.length
         guard start >= 0, oldEnd <= old.length, newLength == old.length + delta, !old.lines.isEmpty else { return fail("edit does not match") }
         if !p.converged, !disabledChecks.contains("mathConvergence") { return fail("formulas did not settle") }
-        if previous.referenceDefinitionMarks != 0, !disabledChecks.contains("refDocument") { return fail("link reference definitions") }
+        // Link reference definitions (item 4b): a window is parsed with the document's definitions appended (see below); it needs them
+        // written exactly, and neither the old window nor the new one may hold a definition (the old: `definitionMarkLines`; the new:
+        // its `]:`, below).
+        let definitionsBlock = previous.referenceDefinitionMarks != 0 && !disabledChecks.contains("refAppend") ? previous.referenceDefinitions ?? "" : ""
+        if previous.referenceDefinitionMarks != 0, previous.referenceDefinitions == nil, !disabledChecks.contains("refDocument") {
+            return fail("link reference definitions")
+        }
         let cuts = previous.cuts
         let firstOld = old.lineIndex(at: start), lastOld = old.lineIndex(at: oldEnd)
         // Front matter runs from the first line to the first closer anywhere below it: while the first line opens front matter that
@@ -179,6 +208,9 @@ public enum IncrementalAnalysis {
 
         // Footnotes: no definition or candidate may touch the window (the sentinel line included).
         let lastWindowLine = hasSentinel ? bG : old.lines.count - 1
+        if previous.referenceDefinitionMarks != 0, !disabledChecks.contains("refDocument") {
+            if previous.definitionMarkLines.contains(where: { $0 >= aG && $0 <= lastWindowLine }) { return fail("`]:` in the old window") }
+        }
         if !disabledChecks.contains("footnoteWindow") {
             if p.definitions.contains(where: { $0.lastLine >= aG && $0.firstLine <= lastWindowLine }) { return fail("footnote definition in the window") }
             if p.candidates.contains(where: { $0.line >= aG && $0.line <= lastWindowLine }) { return fail("footnote candidate in the window") }
@@ -189,17 +221,33 @@ public enum IncrementalAnalysis {
         let to = utf16.index(from, offsetBy: sentinelEnd - wStart)
         let windowUnits = Array(utf16[from..<to])
         if !disabledChecks.contains("refWindow"), referenceDefinitionMarks(windowUnits, candidates: []) > 0 { return fail("`]:` in the window") }
-        let windowText = String(decoding: windowUnits, as: UTF16.self)
+        // The window's own lines (the sentinel's included), then a blank line and the document's definitions, which every link of
+        // the window resolves against as in the document; they must all be read as definitions (no block starts after the window).
+        let baseLines = windowUnits.reduce(1) { $0 + ($1 == 10 ? 1 : 0) }
+        var windowText = String(decoding: windowUnits, as: UTF16.self)
+        // (A window that runs to the end may end with its line break: then one more makes the blank line.)
+        let appendedAt = windowUnits.count + (windowUnits.last == 10 ? 1 : 2)
+        if !definitionsBlock.isEmpty { windowText += (windowUnits.last == 10 ? "\n" : "\n\n") + definitionsBlock }
         let w = MarkdownAnalyzer.analyzeParts(windowText, window: true)
         let wa = w.analysis
         guard w.converged else { return fail("window formulas did not settle") }
+        if !definitionsBlock.isEmpty {
+            // Every appended line plain and outside every block (a fence or an HTML block the sentinel opens would swallow them, and its
+            // record, on the sentinel, is dropped without a word), no record over them, no block starting among them.
+            let first = windowUnits.last == 10 ? baseLines - 1 : baseLines
+            let plain = wa.lines[first...].allSatisfy { $0.kind == .body && $0.quoteDepth == 0 && $0.listDepth == 0 && $0.definition == .none }
+            if !plain || w.blockStarts[first...].contains(true) || wa.spans.contains(where: { NSMaxRange($0.range) > appendedAt })
+                || wa.markers.contains(where: { NSMaxRange($0.range) > appendedAt }) {
+                return fail("the definitions did not read as definitions after the window")
+            }
+        }
         guard w.candidates.isEmpty, w.definitions.isEmpty else { return fail("footnote candidate in the window") }
         // Front matter runs from the first line to its closer wherever that is: an opener the window cannot see closed may be closed below it.
         if aG == 0, let first = windowUnits.first, first == 45 || first == 43, wa.lines.first?.kind != .frontMatter {
             return fail("front matter may open")
         }
         let windowLength = newWEnd - wStart                                // without the sentinel
-        let winLines = wa.lines.count - (hasSentinel ? 1 : 0)
+        let winLines = baseLines - (hasSentinel ? 1 : 0)
         guard winLines >= 1 else { return fail("window") }
         let lineDelta = winLines - (bG - aG)
 
@@ -253,7 +301,12 @@ public enum IncrementalAnalysis {
             markers += try stitcher.stitch(old.markers[p.markerEnds[1]..<p.markerEnds[2]], [])
             newMarkerEnds.append(markers.count)
 
-            let lines = try stitcher.stitch(old.lines[...], wa.lines[0..<winLines])
+            var windowLinesSlice = Array(wa.lines[0..<winLines])
+            if !hasSentinel, !definitionsBlock.isEmpty, let last = windowLinesSlice.last, NSMaxRange(last.range) > windowLength {
+                // (The window's last line is the document's last: the line break the definitions needed is not the document's.)
+                windowLinesSlice[windowLinesSlice.count - 1].range.length = windowLength - last.range.location
+            }
+            let lines = try stitcher.stitch(old.lines[...], windowLinesSlice[...])
             guard lines.count == old.lines.count + lineDelta else {
                 return fail(debugReasons ? "lines \(lines.count) vs \(old.lines.count)+\(lineDelta) aG \(aG) a \(a) b \(b) bG \(bG) win \(winLines) sentinel \(hasSentinel) wl \(windowLength) wStart \(wStart) oldWEnd \(oldWEnd) oldLen \(old.length)" : "lines")
             }
@@ -365,7 +418,10 @@ public enum IncrementalAnalysis {
                 }
             }
             for c in cuts where c > bG { newCuts.append(c + lineDelta) }
-            return .success(AnalysisState(parts: parts, cuts: newCuts, referenceDefinitionMarks: 0))
+            var state = AnalysisState(parts: parts, cuts: newCuts, referenceDefinitionMarks: previous.referenceDefinitionMarks)
+            state.referenceDefinitions = previous.referenceDefinitions
+            state.definitionMarkLines = previous.definitionMarkLines.filter { $0 < aG } + previous.definitionMarkLines.filter { $0 > bG }.map { $0 + lineDelta }
+            return .success(state)
         } catch let f as Fallback {
             return .failure(f)
         } catch {

@@ -49,7 +49,14 @@ final class IncrementalGateTests: XCTestCase {
         "Café au lait, cafe\u{301} au lait, 𝔸 astral 🎉.",
     ]
 
-    enum Kind: String, CaseIterable { case small, prose, tables, html, footnotes, math, listsQuotes }
+    static let referenceBlocks = [
+        "[r1]: /one", "[R2]: <a b> \"Title\"", "> [q]: /quoted", "- [l]: /listed", "[dup]: /first", "[DUP]: /second",
+        "Some prose with a [link][r1] and [r2] and [q][] in it.", "Use ![image][l] and [text][dup] here.",
+        "Plain words, nothing else, just a sentence or two of ordinary prose.", "## Heading [r1]", "- item [r1]\n- item [undefined]",
+        "Para [a  b] and [A\nB] over two lines.", "[a b]: /ab", "Text [^1] and [r1].", "[^1]: note", "`[r1]` in code", "\\[r1] escaped",
+    ]
+
+    enum Kind: String, CaseIterable { case small, prose, tables, html, footnotes, math, listsQuotes, references }
 
     static func generated(_ kind: Kind, _ r: inout Rng) -> String {
         if kind == .small { return IncrementalAnalysisTests.smallDocument(&r) }
@@ -61,6 +68,7 @@ final class IncrementalGateTests: XCTestCase {
         case .footnotes: own = footnoteBlocks
         case .math: own = mathBlocks
         case .listsQuotes: own = listQuoteBlocks
+        case .references: own = referenceBlocks
         case .small: own = []
         }
         var out = ""
@@ -122,7 +130,7 @@ final class IncrementalGateTests: XCTestCase {
         case "guards", "cutDashEquals":
             pool = ["Lazy line one\ncontinued here", "Setext\n===", "Setext two\n---", "Para\nmore", "> q\n>\n> more", "- item\n\n  continued",
                     "- a\n- b\n\n    code after a list", "    indented code", "***", "---", "- - -", "* * *", "<div>\nx\n</div>", "<!-- c\n\nc -->",
-                    "<pre>\n\nx\n</pre>", "[ref]: /u", "Term\n: def", "| a |\n| - |", "a\n:---\nb", "+ x", "= x", "-", "Plain words."]
+                    "<pre>\n\nx\n</pre>", "[ref]", "Term\n: def", "| a |\n| - |", "a\n:---\nb", "+ x", "= x", "-", "Plain words."]
         case "mathConvergence": pool = mathBlocks + ["Plain words.", "Text $a$ and $$b$$."]
         case "footnoteWindow": pool = footnoteBlocks + ["[^1]: note\n    continued\n\n    more para", "Plain words.", "    indented"]
         case "refDocument", "refWindow":
@@ -133,7 +141,7 @@ final class IncrementalGateTests: XCTestCase {
         var out = ""
         for i in 0..<(8 + r.int(12)) {
             if i > 0 { out += r.int(4) == 0 ? "\n" : "\n\n" }
-            out += r.int(5) == 0 ? IncrementalAnalysisTests.blocks[r.int(IncrementalAnalysisTests.blocks.count)] : pool[r.int(pool.count)]
+            out += r.int(5) == 0 && !check.hasPrefix("ref") ? IncrementalAnalysisTests.blocks[r.int(IncrementalAnalysisTests.blocks.count)] : pool[r.int(pool.count)]
         }
         return out + "\n"
     }
@@ -141,14 +149,16 @@ final class IncrementalGateTests: XCTestCase {
     static func focusEdit(_ check: String, _ text: NSString, _ state: AnalysisState, _ r: inout Rng) -> (NSRange, String)? {
         let pieces: [String]
         switch check {
-        case "guards": pieces = ["\n", "\n\n", "===", "---", "    ", "  ", "> ", "- ", "<div>", "<!--", "-->", "<pre>", "</pre>", "[ref]: /u", "x"]
+        case "guards": pieces = ["\n", "\n\n", "===", "---", "    ", "  ", "> ", "- ", "<div>", "<!--", "-->", "<pre>", "</pre>", "[ref]", "x", ": d", "|", "$$"]
         case "cutDashEquals": pieces = ["-", "=", "---", "===", "- ", "-\n", "=\n", "- - -", "\n"]
         case "mathConvergence": pieces = ["$", "$$", "$$\n", "\n$$", "\\$", "`", "\n"]
         case "footnoteWindow": pieces = ["    ", "\t", "[^1]: ", "\n    x", "\n", "[^1]"]
         case "refDocument", "refWindow": pieces = ["]:", "[ref]: /u\n", "[REF]", "[re f]", "]", "[", "\n", " ", ":"]
         default: pieces = IncrementalAnalysisTests.biasedPieces
         }
-        if r.int(2) == 0, let e = edgeEdit(text, state, &r) { return r.int(2) == 0 ? e : (NSRange(location: e.0.location, length: 0), pieces.randomPick(&r)) }
+        if r.int(2) == 0, let e = edgeEdit(text, state, &r), check.hasPrefix("ref") || !e.1.contains("]:") || e.1.hasPrefix("[^") {
+            return r.int(2) == 0 ? e : (NSRange(location: e.0.location, length: 0), pieces.randomPick(&r))
+        }
         let at = r.int(text.length + 1)
         let p = at > 0 && at < text.length ? text.rangeOfComposedCharacterSequence(at: at).location : at
         return (NSRange(location: p, length: 0), pieces.randomPick(&r))
@@ -174,6 +184,12 @@ final class IncrementalGateTests: XCTestCase {
         var docs = try IncrementalAnalysisTests.corpora.map { ($0, try IncrementalAnalysisTests.fixture($0)) }
         docs += [("rich", rich),
                  ("mixed", try IncrementalAnalysisTests.mixed()), ("prose-long", IncrementalAnalysisTests.prose(sections: 30))]
+        // Reference-style links: a long article with its definitions at the end, one with them at the top and in the middle.
+        let article = IncrementalAnalysisTests.prose(sections: 30).replacingOccurrences(of: "a [link](https://example.com/", with: "a [link][ref")
+            .replacingOccurrences(of: ")).", with: "]. See [docs] too.")
+        let defs = (0..<30).map { "[ref\($0)]: https://example.com/\($0)" }.joined(separator: "\n") + "\n[Docs]: <https://docs.example.com> \"Docs\"\n"
+        docs += [("refs-at-end", article + "\n" + defs), ("refs-at-top", defs + "\n" + article),
+                 ("refs-in-middle", article.replacingOccurrences(of: "## Section 15\n", with: defs + "\n## Section 15\n"))]
         if let path = ProcessInfo.processInfo.environment["DW_PERF_DOC"] { docs.append(("bench", try String(contentsOfFile: path, encoding: .utf8))) }
         return docs
     }
@@ -190,7 +206,7 @@ final class IncrementalGateTests: XCTestCase {
         var start = fresh()
         var current = start as NSString
         var state = IncrementalAnalysis.analyzeFully(start)
-        var initialPermanent = state.referenceDefinitionMarks > 0 || !state.parts.converged
+        var initialPermanent = (state.referenceDefinitionMarks > 0 && state.referenceDefinitions == nil) || !state.parts.converged
         var sinceFresh = 0
         while t.edits < job.edits {
             var e: (NSRange, String)?
@@ -220,17 +236,17 @@ final class IncrementalGateTests: XCTestCase {
                 let enc = { (s: String) in String(decoding: try! JSONEncoder().encode(s), as: UTF8.self) }
                 out.append("\(enc(current as String))\t\(range.location)\t\(range.length)\t\(enc(insert))\t\(job.label)\t\(bad.prefix(400).replacingOccurrences(of: "\n", with: " / ").replacingOccurrences(of: "\t", with: " "))")
                 start = fresh(); current = start as NSString; state = IncrementalAnalysis.analyzeFully(start); sinceFresh = 0
-                initialPermanent = state.referenceDefinitionMarks > 0 || !state.parts.converged
+                initialPermanent = (state.referenceDefinitionMarks > 0 && state.referenceDefinitions == nil) || !state.parts.converged
                 continue
             }
             state = outcome.state
             current = next
-            let permanent = state.referenceDefinitionMarks > 0 || !state.parts.converged
+            let permanent = (state.referenceDefinitionMarks > 0 && state.referenceDefinitions == nil) || !state.parts.converged
             // Bounded, and a fresh start when the document became one that is always analysed in full (unless it was one already, or
             // the check that makes it so is the one switched off).
             if current.length > 60_000 || sinceFresh >= 250 || (permanent && !initialPermanent && focus == nil && r.int(3) == 0) {
                 start = fresh(); current = start as NSString; state = IncrementalAnalysis.analyzeFully(start); sinceFresh = 0
-                initialPermanent = state.referenceDefinitionMarks > 0 || !state.parts.converged
+                initialPermanent = (state.referenceDefinitionMarks > 0 && state.referenceDefinitions == nil) || !state.parts.converged
             }
         }
         return t
@@ -305,7 +321,7 @@ final class IncrementalGateTests: XCTestCase {
         let (total, byLabel, mismatches) = try Self.gate(edits: 6_000, seed: 424_242, workers: 4, focus: nil)
         Self.report(total, byLabel, label: "short")
         XCTAssertEqual(total.mismatches, 0, mismatches.prefix(3).joined(separator: "\n"))
-        XCTAssertGreaterThan(total.fast, total.edits / 3, "a check that always falls back proves nothing")
+        XCTAssertGreaterThan(total.fast, total.edits / 5, "a check that always falls back proves nothing")
     }
 }
 

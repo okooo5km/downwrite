@@ -329,6 +329,20 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   text, typing the delimiter row that makes one, deleting the blank line above a table, a quote, a list item, a pipeless table, a
   footnote body, a refused lazy header) equal a full analysis through the window with no fall-back
   (`IncrementalAnalysisTests.testTextAboveATableHeaderTakesTheWindow`).
+- Stage 7, K2 item 4b (2026-11-28): a document with link reference definitions used to be analysed in full on every key (the
+  largest refusal of the gate: 110,136 of 500,000). Now the window is parsed with the document's definitions appended after the
+  sentinel, one canonical definition per label (`ReferenceDefinitions`: cmark itself tells which candidate labels are defined and to
+  what, through one probe parse at a full analysis, and the written block is checked against the same probes). A window resolves
+  `[x]`, `[x][y]`, `[x][]` and images as the document does because cmark's resolution depends only on the set of defined labels
+  (case-folded, whitespace collapsed) and the first definition of each, and the analysis records only the destination. Still in
+  full: an old or new window holding a `]:`, appended lines that do not read as definitions (a fence or HTML block opened by the
+  sentinel), labels that cannot be written back exactly. Pinned: `IncrementalAnalysisTests.testLinkReferenceDefinitionsOutsideTheWindow`
+  (the big fuzz's case with the document check off, shrunk to `[ref]:l\n\nm\n\nT[ref]` with `]` typed before the use; uses far above
+  and below; shadowed duplicates in another case; labels matching after normalising; a use made and unmade; definitions in a quote
+  and a list item; a definition typed in the window and an edit inside one, both full; a continuation line that is no definition;
+  destinations with `&amp;`, escapes and `<>` written back exactly; a footnote next to a reference). Mutation: no definitions
+  appended fails it. The fuzz found one more case on the way (an unclosed fence opened by the sentinel swallowed the appended
+  definitions silently), now refused.
 
 ### Behaviour changes
 

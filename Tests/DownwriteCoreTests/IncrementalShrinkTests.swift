@@ -48,7 +48,13 @@ final class IncrementalShrinkTests: XCTestCase {
 
     func testShrink() throws {
         guard let path = ProcessInfo.processInfo.environment["DW_SHRINK"] else { return }
+        // DW_SHRINK_DISABLE=<check>: shrink a case found with that check off (`IncrementalGateTests`, plan item 2b).
+        IncrementalAnalysis.disabledChecks = Set((ProcessInfo.processInfo.environment["DW_SHRINK_DISABLE"] ?? "").split(separator: ",").map(String.init))
+        defer { IncrementalAnalysis.disabledChecks = [] }
+        var rows = 0
         for row in try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n") {
+            rows += 1
+            if rows > Int(ProcessInfo.processInfo.environment["DW_SHRINK_MAX"] ?? "99")! { break }
             let f = row.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
             let before = try JSONDecoder().decode(String.self, from: Data(f[0].utf8))
             let loc = Int(f[1])!, len = Int(f[2])!
@@ -73,3 +79,15 @@ final class IncrementalShrinkTests: XCTestCase {
     }
 }
 
+
+extension IncrementalShrinkTests {
+    /// DW_DUMP_REFS=<file>: writes the oracle's reference-definitions document's first random edit as a shrinker row (development aid).
+    func testDumpReferenceDocument() throws {
+        guard let path = ProcessInfo.processInfo.environment["DW_DUMP_REFS"] else { return }
+        let refs = "[link]: https://example.com\n[other]: /x \"T\"\n\n" + IncrementalAnalysisTests.prose(sections: 8).replacingOccurrences(of: "a [link](https://example.com/", with: "[link] and [text][other] (")
+        var r = IncrementalAnalysisTests.Rng(state: 13)
+        let (range, insert) = IncrementalAnalysisTests.randomEdit(refs as NSString, &r)
+        let enc = { (s: String) in String(decoding: try! JSONEncoder().encode(s), as: UTF8.self) }
+        try "\(enc(refs))\t\(range.location)\t\(range.length)\t\(enc(insert))\n".write(toFile: path, atomically: true, encoding: .utf8)
+    }
+}
