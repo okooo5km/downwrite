@@ -343,6 +343,16 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   destinations with `&amp;`, escapes and `<>` written back exactly; a footnote next to a reference). Mutation: no definitions
   appended fails it. The fuzz found one more case on the way (an unclosed fence opened by the sentinel swallowed the appended
   definitions silently), now refused.
+- Stage 7, K2 item 3 (2026-11-28): the safety net under the incremental analysis (`EditorReconcile.swift`, design in its file
+  comment and CLAUDE.md): one full analysis off the main thread once typing pauses after an incremental one, compared off the main
+  thread; equal costs the main thread one closure, different is adopted through `reanalyze`, counted and logged. Shared state the
+  analyzer touches, checked for a background run: `DataTableSyntax`'s card cache (an `NSLock`), `Emoji.table` (`static let`),
+  cmark-gfm's extension registration (`CMARK_RUN_ONCE`), `IncrementalAnalysis.disabledChecks`/`debugReasons` (written by tests
+  only); `HighlightCache` and `MathCache` belong to the styler and the math renderer, which the analysis never calls; the export
+  already analyses on a detached task. Tests `ReconcileTests` (a corrupted incremental result put right and counted, an equal result
+  writes nothing and moves nothing, a key typed during the background analysis discards it, a fast typist is never interrupted,
+  switch off: never scheduled); mutations, each seen failing: no generation check, no adoption, adopting when equal, not restarting
+  the wait on each key.
 
 ### Behaviour changes
 

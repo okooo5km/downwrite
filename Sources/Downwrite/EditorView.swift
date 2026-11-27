@@ -188,6 +188,20 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     var lastAnalysisFallback: String?
     var verifyIncrementalAnalysis = false
     var onIncrementalAnalysisMismatch: ((String, TextEdit) -> Void)?
+    /// The safety net (EditorReconcile.swift): a full analysis off the main thread once typing pauses after an incremental one.
+    var reconcileDelay: TimeInterval = 0.3
+    var reconcileAnalyze: @Sendable (String) -> AnalysisState = { IncrementalAnalysis.analyzeFully($0) }
+    var reconcileTimer: DispatchWorkItem?
+    var reconcileGeneration = 0
+    var incrementalSinceFull = false
+    var adoptedAnalysis: AnalysisState?
+    var reconcilesStarted = 0
+    var reconciliations = 0
+    var reconcileMismatches = 0
+    var reconcileDiscarded = 0
+    var onReconcileMismatch: (([String]) -> Void)?
+    /// Tests only: changes an incremental result before the editor uses it (to see the safety net put it right).
+    var corruptIncrementalAnalysis: ((inout MarkdownAnalysis) -> Void)?
     var storageEditObserver: NSObjectProtocol?
     /// True from the start of `reanalyze` to its restyle: the overlays' syncs can report new heights then, keyed by the new lines while
     /// `preview` still holds the old ones, so those restyles wait for the one at the end (which reads the new heights).
