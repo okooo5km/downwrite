@@ -165,3 +165,10 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   and reserved room are still kept for every grid, so `layoutProblems` and `reservedHeights` are unchanged. Evidence before the
   change: an experiment build that took all but two grids out of `bench-tables.md` cut the A-top worst interval from
   133–163 ms to 52–61 ms and the move (C) worst from 129–169 ms to 19–24 ms. Guard: `GridAttachmentTests`.
+- Stage 2 (spike, not kept): after items A–C a live resize in the middle of `bench.md` runs at 8.3 ms median with 2 % of
+  intervals over 1.5× the budget; every slow interval left is in windows narrower than 780 pt, where each step re-wraps the
+  column. In a test window (release, middle, narrow band) turning on non-contiguous layout during the resize cut AppKit's own
+  layout for the screen from 31 to 12 ms a step, but the step stayed at 51 ms: the overlays place cards above the screen with
+  `ensureLayout` from the start of the text, and a restyle during the drag lays out the rest (item A), so the saving needs a
+  lower bound on the placement reach, ranged layout in all four overlays and a new answer to item A's TextKit behaviour under
+  non-contiguous layout, with the first visible line held at both switches. Stopped there; the measured floor is above.
