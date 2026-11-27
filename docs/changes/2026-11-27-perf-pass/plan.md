@@ -182,3 +182,21 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   `bench-tables.md` at 22.0 ms, 95 %, 40 fps; at stage 3 both run at 8.3 ms median, 0 % over, 117–120 fps (worst 17.3 / 12.0 ms),
   like `plain.md` (8.3 ms, worst 13.3 ms). The title-bar move of `plain.md` has the same 11.5 ms cadence as `bench-tables.md`'s
   (median 11.5 / 11.6 ms): it is the drag's own pace, not the tables.
+- Stage 4a (keystroke restyle). `StyleChange.between` (Core) compares every array of the old and new analysis as two groups,
+  the records entirely before the edit (equal) and entirely after it (equal once moved by the edit's change in length and line
+  count; a marker's whole-document reveal, which a table's markers have, is the whole new document), in the order the analyzer
+  wrote them (spans and markers are not in document order); every other record dirties the lines it covers, and the markers kept
+  on both sides whose hidden state differs for the new selection dirty theirs. `foldRegions` are not compared (a heading's region
+  runs to the next heading, so nearly every edit changes one): the editor compares the preview state they feed, with reserved
+  heights, collapsed blocks and folds moved through the edit. Beyond a quarter of the lines (or more than 8) it styles everything.
+  Two things the plan did not foresee: (1) the edit cannot be read from the texts (a smallest replacement of a pasted line in front
+  of the same line is an insertion one line later, while the pasted characters carry the typing attributes where they really
+  went), so the coordinator records the storage's own character edits since the text was last analysed (`EditTracker`, from
+  `didProcessEditingNotification`) and checks literally that the texts agree outside them; (2) an overlay sync inside `reanalyze`
+  reported new heights keyed by the new lines while `preview` still held the old ones and restyled lines with that mixed state
+  (the full restyle that followed hid it), so `reservedHeightsChanged` now waits for the restyle at the end of `reanalyze`, and any
+  attribute edit made during the analysis forces a full restyle. Lines are styled on a copy and written through `StyleDiff`
+  restricted to their ranges (DW-024 unchanged). Guards: `IncrementalRestyleTests` (750 random edits over the fixture corpora and a
+  mixed document, storage equal to a full restyle after the selection, the edit and a caret move each; a CPU ratio against a full
+  restyle), `StyleChangeTests` (Core, including a Mirror check that every stored property of the analysis and of its footnote
+  table is decided on).

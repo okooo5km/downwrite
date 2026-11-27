@@ -210,6 +210,7 @@ final class PerfProbeTests: XCTestCase {
         h.placeCaret(at: offset)
         await pump(3)
         var total = Series(), layout = Series(), pumpS = Series(), display = Series()
+        let inc0 = h.coordinator.incrementalRestyles, full0 = h.coordinator.fullRestyles
         for i in 0..<12 {
             h.window.makeFirstResponder(h.textView)
             let t = timed { h.type("x") }
@@ -221,6 +222,7 @@ final class PerfProbeTests: XCTestCase {
             h.textView.deleteBackward(nil)
             await pump(2)
         }
+        print("PERF: key.\(label).restylePaths incremental=\(h.coordinator.incrementalRestyles - inc0) full=\(h.coordinator.fullRestyles - full0) lastFullReason=\(h.coordinator.lastFullRestyleReason ?? "-")")
         report("key.\(label).insertText(analyze+style+textDidChange)", total)
         report("key.\(label).ensureLayoutAfter", layout)
         report("key.\(label).pumpRunLoop(overlay sync/reposition)", pumpS)

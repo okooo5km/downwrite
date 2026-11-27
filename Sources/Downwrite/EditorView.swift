@@ -160,9 +160,31 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     /// then steps over, instead of the fold being opened.
     var isMovingCaret = false
 
-    private var settings: EditorSettings?
+    private(set) var settings: EditorSettings?
     var preview = PreviewState()
-    private var lastHidden = Set<Int>()
+    /// The markers hidden in the storage as it was last styled (indices into `analysis.markers`).
+    var lastHidden = Set<Int>()
+    /// What the storage was last fully styled with (nil in the source view): an edit is restyled line by line only when it is unchanged.
+    var styledStamp: StyleStamp?
+    /// Test seams (EditorIncrementalStyle.swift): turn the line-by-line restyle of an edit off, count which path edits took, and time
+    /// the restyle step of an edit (the closure runs it).
+    var incrementalRestyleEnabled = true
+    var incrementalRestyles = 0
+    var fullRestyles = 0
+    var restyleTimer: ((() -> Void) -> Void)?
+    /// Why the last edit was restyled in full (nil after a line-by-line restyle); for tests.
+    var lastFullRestyleReason: String?
+    /// The lines the last line-by-line restyle styled; for tests.
+    var lastDirtyLines: IndexSet?
+    /// The characters edited in the storage since `analyzedText` was read (EditorIncrementalStyle.swift).
+    var editedSinceStyle = EditTracker()
+    var storageEditObserver: NSObjectProtocol?
+    /// True from the start of `reanalyze` to its restyle: the overlays' syncs can report new heights then, keyed by the new lines while
+    /// `preview` still holds the old ones, so those restyles wait for the one at the end (which reads the new heights).
+    var isReanalyzing = false
+    private var heightsChangedDuringAnalysis = false
+    /// Attribute-only edits of the storage made while `isReanalyzing` (none is expected): any makes the restyle a full one.
+    var styleWritesDuringAnalysis = 0
     var isStyling = false
     private var repositionScheduled = false
     /// A width change's math restyle is waiting for the next turn of the run loop (`scheduleMathColumnCheck`, EditorMath.swift).
@@ -212,6 +234,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         mathOverlay.onReservedHeightsChanged = { [weak self] in self?.reservedHeightsChanged() }
         tocOverlay = TOCCardOverlay(coordinator: self, textView: tv)
         tv.string = initialText
+        observeStorageEdits()
         applyChrome()
         reanalyze()
         startWatchingFile()
@@ -366,6 +389,10 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         guard let tv = textView else { return }
         let text = tv.string
         let previous = analysis
+        let before = StyledState(analysis: previous, text: analyzedText, preview: preview, hidden: lastHidden)
+        let wasReanalyzing = isReanalyzing
+        isReanalyzing = true
+        styleWritesDuringAnalysis = 0
         closeFootnotePopover()                    // (its reference belongs to the old text)
         analysis = MarkdownAnalyzer.analyze(text)
         carryFolds(from: previous, previousText: analyzedText, to: text)
@@ -394,7 +421,13 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         tocOverlay.sync(blocks: sourceMode ? [] : analysis.tocBlocks, rows: tableOfContents.rows)
         preview.heights = sourceMode ? [:] : combinedHeights()
         preview.collapsed = sourceMode ? [] : collapsedBlocks(selection: tv.selectedRange())
-        restyleAll()
+        isReanalyzing = wasReanalyzing
+        restyle(since: before)                    // (only the lines an edit can change, when that is proven: EditorIncrementalStyle.swift)
+        editedSinceStyle = EditTracker()          // (what was edited since `analyzedText`, which is now this text)
+        if heightsChangedDuringAnalysis, !isReanalyzing {
+            heightsChangedDuringAnalysis = false
+            tv.finishLayoutAfterLiveResizeEdit()
+        }
         syncCodeBlocks()                          // (after the restyle: the copy controls sit on the cards it lays out)
         syncActiveCallout()                       // (silently: an edit, undo or reload is not a move into a callout)
         scheduleFootnoteMenuPublish()
@@ -449,6 +482,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         let sel = tv.selectedRange()
         if sourceMode {
             styler.styleSource(storage: storage)
+            styledStamp = nil
             lastHidden = []
             tv.typingAttributes = styler.sourceAttributes()
             scheduleReposition()
@@ -456,6 +490,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         }
         syncMathColumn()                          // (formulas are scaled to the column: EditorMath.swift)
         styler.styleAll(storage: storage, analysis: analysis, selection: sel, preview: preview)
+        styledStamp = styleStamp
         lastHidden = analysis.hiddenMarkerIndices(selection: sel)
         tv.typingAttributes = styler.baseAttributes()
         scheduleReposition()
@@ -480,6 +515,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     }
 
     private func reservedHeightsChanged() {
+        if isReanalyzing { heightsChangedDuringAnalysis = true; return }      // (the restyle at its end reads the new heights)
         guard !sourceMode, let tv = textView, let storage = tv.textStorage, analysis.length == storage.length else { return }
         let old = preview.heights
         preview.heights = combinedHeights()

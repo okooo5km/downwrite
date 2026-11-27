@@ -235,6 +235,13 @@ final class MathCache {
 
     var count: Int { entries.count }
 
+    /// Whether a full pass would drop entries now (`endPass`): a restyle that styles only some lines runs no pass, so it gives way to
+    /// a full one when the cache has outgrown the document's formulas.
+    func needsTrim(formulas: Int) -> Bool {
+        let limit = 2 * formulas + Self.slack
+        return entries.count > limit || tinted.count > limit || widths.count > limit
+    }
+
     /// Spare room over the document's own formulas before a pass drops anything.
     static let slack = 512
 
