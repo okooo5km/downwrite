@@ -113,10 +113,15 @@ Stage 2 of the plan (non-contiguous layout during a live resize) was tried and n
 
 ## Tests
 
-- `scripts/ci-local.sh --no-e2e` at bfd0bf4: Core 1,193 and Diagrams 104 tests green; app 817 tests, 5 failing, all known
+- `scripts/ci-local.sh --no-e2e` at the stable point (96883f2 plus this file, 2026-11-28 03:2x, load 0.8–2.2): build
+  clean; Core 1,193 tests green; the app target fails 6 tests, so the script reports `FAILED -> tests`. Five are the known
   environment failures on this Mac (`DrawingTests.testCopyControlIsDrawnInEveryBuiltInTheme`; four ImageDrop/ImagePaste
-  flow tests that compare English menu titles on a Chinese system). The two commits after it ran the 17 affected suites:
-  209 tests, 0 failures. **A full run at 96883f2 itself is still owed** (the worktree was in use by stage 7).
+  flow tests that compare English menu titles on a Chinese system). The sixth is
+  `ImageIntakeTests.testWritersRacingForTheSameNameAllGetTheirOwnFile` (two of eight concurrent writers got
+  `assetsIsNotAFolder`): a race in creating the `assets` folder, in code and a test this change does not touch
+  (`ImageIntake.swift`, `ImageInsertion.swift` and the test are identical to `main`); run alone 8 times afterwards it
+  passed 8 times, and it had passed in the run at bfd0bf4. A pre-existing intermittent failure, not a regression of this
+  change, and a real (rare) product race worth its own fix.
 - Real-app self-test, back to back on an untouched desktop: `ec42e1f` 373 pass / 8 fail; `9ad165f` 369 / 9, the one extra
   being finding 7. The 8 shared failures need SwiftUI's focused scene (⌘/, Keep on Top, fold commands) and include a
   source-view typing check that fails identically at the baseline. Two groups (checkbox click ×2, image paste ×8) failed
@@ -139,3 +144,4 @@ title bar; scroll fast through the tables. The same file in the previous release
   no views, no backing stores, no reposition pass. Tables drawn the same way until they are edited.
 - Find what allocates the transient on window open.
 - Guard `offset(_:)` in the self-test against `NSNotFound`.
+- `ImageIntake.prepare`: concurrent writers can race on creating the `assets` folder (`assetsIsNotAFolder`).
