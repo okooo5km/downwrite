@@ -311,6 +311,24 @@ final class IncrementalGateTests: XCTestCase {
         if disabled.isEmpty { XCTAssertEqual(total.mismatches, 0) }
     }
 
+    /// `mathConvergence` is necessary (2026-11-28: 200,000 focused edits with it off, seed 41: 11 mismatches, 3 in the analysis, 8 in
+    /// the carried state) and needs the chain to show it: a fresh analysis of the text before the edit does not reproduce it, the
+    /// state the chain carries does. Pinned by two of those chains (`run` is deterministic from its seed): a mismatch at that edit with
+    /// the check off, none with it on.
+    func testTheMathConvergenceCheckIsPinnedByItsChains() {
+        defer { IncrementalAnalysis.disabledChecks = [] }
+        for (seed, edits, what) in [(UInt64(700), 159, "spans"), (728, 51, "state: converged")] {
+            let job = Job(label: "focus", start: nil, kind: .small, seed: seed, edits: edits)
+            var out: [String] = []
+            IncrementalAnalysis.disabledChecks = ["mathConvergence"]
+            XCTAssertEqual(Self.run(job, focus: "mathConvergence", out: &out).mismatches, 1, "off, seed \(seed): the chain's last edit mismatches")
+            XCTAssertTrue(out.first?.contains("edit=\(edits)\t\(what)") ?? false, "seed \(seed): \(out.first?.prefix(300) ?? "none")")
+            out = []
+            IncrementalAnalysis.disabledChecks = []
+            XCTAssertEqual(Self.run(job, focus: "mathConvergence", out: &out).mismatches, 0, "on, seed \(seed): \(out.first?.prefix(300) ?? "")")
+        }
+    }
+
     /// The gate in miniature, always on (a few seconds): every corpus and every kind of generated document, every kind of edit.
     func testShortGate() throws {
         IncrementalAnalysis.disabledChecks = []

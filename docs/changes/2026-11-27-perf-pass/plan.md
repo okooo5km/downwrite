@@ -389,6 +389,15 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   `StyleDiffTests`, `StylerTests`. `typingAttributes(at:)` reads the line's look from the last ASCII character before the caret:
   after an emoji it took the emoji's fallback font, and the key was written a second time.
 
+- Stage 7, K2 final gate (2026-11-28, on 46ab459: item 4b reverted, the switch still off by default): seeds 15 and 16, 500,000 edits
+  each, 0 mismatches; 58.1 % / 58.1 % of edits in the window, typing 60.7 % / 60.3 %; bench.md 87.1 % / 87.0 % (typing 89.7 % /
+  90.1 %), prose-long typing 93.5 % / 92.9 %. Largest refusals (seed 15): link reference definitions 110,868, a footnote definition
+  in the window 35,611, formulas that did not settle 16,547. Survivor runs with one check off (200,000 focused edits, seed 41):
+  `mathConvergence` 11 mismatches, necessary, pinned by its chains (`testTheMathConvergenceCheckIsPinnedByItsChains`);
+  `footnoteWindow` 0 and `refWindow` 0, but only 0.1 % and 0.2 % of those edits reached the window (the focus documents nearly
+  always hold a definition), so neither is shown unnecessary; `guards` and `cutDashEquals` 0 (defence in depth, noted at the checks).
+  The CPU-ratio guard `testAKeystrokeCostsLittleNextToAFullAnalysis` fails when every analysis falls back (ratio 1.06, limit 0.25).
+
 ### Behaviour changes
 
 - A change that only renormalises the text (2026-11-28, `fix(editor)`). Before: typing or pasting `e` + U+0301 over `é` (or U+00C5
