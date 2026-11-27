@@ -280,7 +280,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         guard let tv = textView else { return }
         if let wanted, wanted != sourceMode { setSourceMode(wanted) }
         var reanalyzeNeeded = false
-        if tv.string != newText {
+        if !Self.sameUnits(tv.string, newText) {
             applyExternalText(newText)
             reanalyzeNeeded = true
         }
@@ -371,7 +371,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         watchedDate = date
         guard let document = NSDocumentController.shared.document(for: url), !document.isDocumentEdited,
               let data = try? Data(contentsOf: url) else { return false }
-        guard TextCoding.decode(data).text != tv.string else { return false }      // our own save, or a touch: nothing to show
+        guard !Self.sameUnits(TextCoding.decode(data).text, tv.string) else { return false }      // our own save, or a touch: nothing to show
         do {
             try document.revert(toContentsOf: url, ofType: document.fileType ?? "")
             return true
@@ -676,10 +676,20 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
 
     // MARK: NSTextViewDelegate
 
+    /// Whether two texts are the same UTF-16 units. Swift's `==` is canonical equivalence (CLAUDE.md gotcha): `é` typed as U+00E9 over
+    /// `e` + U+0301 (or U+212B over U+00C5, the same length) is equal to it, so a change that is only a different normalisation never
+    /// reached the document binding (nothing to save, the document not marked edited) or, the other way, the editor (a file reloaded
+    /// from disk that differs only so was not applied). It also normalised both strings up to the first difference, about a
+    /// millisecond a key in the middle of an 1,800-line document (2026-11-28, perf pass item 4); the lengths decide nearly every key.
+    nonisolated static func sameUnits(_ a: String, _ b: String) -> Bool {
+        let x = a as NSString, y = b as NSString
+        return x.length == y.length && x.isEqual(to: b)
+    }
+
     func textDidChange(_ notification: Notification) {
         guard !isStyling, let tv = textView else { return }
         let s = tv.string
-        if text.wrappedValue != s { text.wrappedValue = s }
+        if !Self.sameUnits(text.wrappedValue, s) { text.wrappedValue = s }
         if tv.hasMarkedText() { return }
         debounce?.cancel()
         debounce = nil

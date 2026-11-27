@@ -117,6 +117,8 @@ CI and screenshots:
 - In an `async` XCTest, what is autoreleased before the first `await`, and what the run loop autoreleases while the test waits, goes into the pool around the whole test, drained only after it: a weak reference then looks leaked (`leaks --traceTree` shows only autorelease pool pages). A lifetime test spins the run loop itself, each turn in its own pool (`EditorLifetimeTests.spin`).
 - Frame and launch measurements of the real app are invalid while the screen is locked (`CGSessionCopyCurrentDictionary`'s `CGSSessionScreenIsLocked`: the display link ticks at about 3 Hz and nothing is really drawn) or while a floating window covers the point the drive uses; check both first. A measuring tool checks the app's exit status and looks for a new `~/Library/Logs/DiagnosticReports/Downwrite-*.ips` after every run: a run that crashed yields no number.
 
+- Comparing document texts: `EditorCoordinator.sameUnits` (UTF-16 units), never `==`/`!=` on `String`, which is canonical equivalence and would drop a change that only renormalises (the binding, `update(text:)`, the external-change check).
+
 ## Licensing
 
 GPL-3.0 (`LICENSE`), © Derrick Wheals. Dependencies must be GPL-3.0-compatible (permissive licences only; no GPL-2.0-only, no proprietary). When adding or upgrading a dependency update `THIRD-PARTY-NOTICES.md` and `ThirdParty/`; `build-app.sh` bundles both into `Contents/Resources/Legal`. `LicenseTests` guards the files. One approved exception: the Latin Modern Math font (GUST Font License, based on the LPPL 1.3c) ships unmodified as a separate data file with its licence texts, approved by the maintainer on 2026-11-26; it is not a precedent for LPPL-licensed code.

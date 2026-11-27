@@ -356,6 +356,10 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
 
 ### Behaviour changes
 
+- A change that only renormalises the text (2026-11-28, `fix(editor)`). Before: typing or pasting `e` + U+0301 over `é` (or U+00C5
+  over U+212B, the same length) never reached the document binding, so the document was not marked edited and the new bytes were
+  not saved; a file changed on disk only so was not reloaded. Swift's `==` is canonical equivalence. Now `EditorCoordinator.sameUnits`
+  (UTF-16 units) decides in `textDidChange`, `update(text:)` and `checkForExternalChange`, with the switch on or off.
 - Text right above a table's header row (2026-11-28, `fix(analyzer)`). Before: in `Title line\n\nSome **bold** intro\nsecond `code`
   line\n| a | b |\n| - | - |\n| 1 | 2 |` the editor styled the word "line" of the title as code (cmark-gfm places the inline nodes of
   the text it splits off above a header from the top of the text, and its first line not at all, so "bold" was plain), and the
