@@ -67,7 +67,13 @@ extension SelfTest {
             let a = coordinator.analysis, ns = tv.string as NSString
             return a.foldRegions.filter(coordinator.foldState.isFolded).map { ns.substring(with: a.lines[$0.headerLines.lowerBound].contentRange) }
         }
-        func offset(_ needle: String) -> Int { (tv.string as NSString).range(of: needle).location }
+        /// Where `needle` is; when the text no longer holds it, a failed check and the start of the text (callers add to the offset,
+        /// and `NSNotFound` plus anything traps).
+        func offset(_ needle: String) -> Int {
+            let at = (tv.string as NSString).range(of: needle).location
+            guard at != NSNotFound else { fail("the text holds \(needle.debugDescription)", "missing, so the checks that use it read the start"); return 0 }
+            return at
+        }
         func lineEnd(_ needle: String) -> Int { coordinator.analysis.lines[coordinator.analysis.lineIndex(at: offset(needle))].contentEnd }
         func isHidden(_ needle: String) -> Bool { coordinator.foldState.foldHiding(offset: offset(needle), in: coordinator.analysis) != nil }
         func viewMenu() -> NSMenu? { NSApp.mainMenu?.items.first { $0.title == "View" }?.submenu }
