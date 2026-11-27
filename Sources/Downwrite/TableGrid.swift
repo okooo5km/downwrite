@@ -704,6 +704,7 @@ final class TableGridView: NSView {
     func focus(_ p: TableCellPosition, selection: NSRange? = nil, atEnd: Bool = false) {
         guard cells.indices.contains(p.row), cells[p.row].indices.contains(p.column) else { return }
         let cell = cells[p.row][p.column]
+        if cell.window == nil { overlay?.attach(self) }        // (a grid far from the screen is out of the view hierarchy)
         guard let window = cell.window else { return }
         window.makeFirstResponder(cell)
         let length = (cell.string as NSString).length

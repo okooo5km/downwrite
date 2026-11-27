@@ -159,3 +159,9 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   `updateInsets` runs after it is the scroll view's document view (before that, sizing it to its text left it 330 pt below the
   clip's origin). Guard: `ColumnWidthTests`; `LiveResizeTests`' first test now steps only through widths that change the column,
   and its CPU-ratio limit is 3.0 (the plain control got cheaper: 4–6 ms against 15–17 ms).
+- Stage 3 (window-move stalls and the grids' share of a resize): grids further than a screen's height from the visible rect are
+  out of the view hierarchy (`TableOverlay.updateAttachment`, on every reposition and on the clip view's bounds change, like the
+  CSV card views); a grid given the keyboard is put back first (`TableGridView.focus`), and one that has it stays. Frames, sizes
+  and reserved room are still kept for every grid, so `layoutProblems` and `reservedHeights` are unchanged. Evidence before the
+  change: an experiment build that took all but two grids out of `bench-tables.md` cut the A-top worst interval from
+  133–163 ms to 52–61 ms and the move (C) worst from 129–169 ms to 19–24 ms. Guard: `GridAttachmentTests`.

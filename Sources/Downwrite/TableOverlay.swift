@@ -19,9 +19,22 @@ final class TableOverlay {
     /// that: nothing is shown in its place.
     private(set) var hiddenLines = FoldedLines()
 
+    private var scrollObserver: NSObjectProtocol?
+
     init(coordinator: EditorCoordinator, textView: EditorTextView) {
         self.coordinator = coordinator
         self.textView = textView
+        // Grids are in the view hierarchy only near what is on screen (`updateAttachment`), so scrolling decides which ones are.
+        if let clip = textView.enclosingScrollView?.contentView {
+            clip.postsBoundsChangedNotifications = true
+            scrollObserver = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.updateAttachment() }
+            }
+        }
+    }
+
+    deinit {
+        if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
     }
 
     var styler: MarkdownStyler { coordinator.styler }
@@ -143,8 +156,35 @@ final class TableOverlay {
                                height: grid.totalHeight)
             if grid.frame != frame { grid.frame = frame }
         }
+        updateAttachment()
         if heightChanged { onReservedHeightsChanged?() }
     }
+
+    // MARK: Attachment
+
+    /// Keeps in the text view only the grids within a screen's height of the visible rect (and one that has the keyboard); the others
+    /// are taken out of the view hierarchy and keep their model, size, frame and room. Every grid is a stack of text views (one per
+    /// cell, about 1,100 views for 25 tables), and AppKit walks every view in the window on each step of a resize or move and posts
+    /// geometry notifications for it: the largest cost of resizing a document with many tables, and the window-move stalls. The
+    /// frames are still kept up to date by `reposition` (from the layout, not from the view), so a grid comes back in place.
+    func updateAttachment() {
+        guard let tv = textView else { return }
+        let visible = tv.visibleRect
+        let near = visible.insetBy(dx: 0, dy: -max(visible.height, 200))
+        for grid in grids {
+            let wanted = grid.hasFocus || grid.frame.intersects(near)
+            if wanted, grid.superview == nil { tv.addSubview(grid) }
+            else if !wanted, grid.superview != nil { grid.removeFromSuperview() }
+        }
+    }
+
+    /// Puts `grid` back into the text view at once (it is about to take the keyboard).
+    func attach(_ grid: TableGridView) {
+        if grid.superview == nil, let tv = textView { tv.addSubview(grid) }
+    }
+
+    /// Grids that are in the view hierarchy now (tests).
+    var attachedGrids: [TableGridView] { grids.filter { $0.superview != nil } }
 
     /// Every way a visible grid disagrees with the text around it (empty means consistent): wrong column width, not
     /// lined up with the text column, wrong reserved height, or overlapping the paragraph below. Used by tests and the
