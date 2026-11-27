@@ -195,7 +195,31 @@ extension EditorCoordinator {
         styler.style(lines: Set(lines), storage: copy, analysis: analysis, selection: sel, preview: preview)
         StyleDiff.apply(copy, to: storage, in: regions)
         lastHidden = analysis.hiddenMarkerIndices(selection: sel)
-        tv.typingAttributes = styler.baseAttributes()
+        tv.typingAttributes = typingAttributes(at: sel)
         scheduleReposition()
     }
+
+    /// The line-level look of the text where `selection` starts, for the next typed character (2026-11-27-perf-pass, stage 4b): typed
+    /// with the body look, a character in a code block, heading, quote or list item had to be restyled, and that second edit of the
+    /// storage, after the text view had laid the line out again, left the layout of everything below it to be redone (about 30 ms on
+    /// an 1,800-line document, wherever the caret was). Only the attributes a whole line shares are taken (font, colour, paragraph,
+    /// block background, quote and callout bars), never a character's own mark or kern, and never a hidden character's look; at
+    /// the start of a line the first character of the line is read, and the body look is the answer when there is nothing visible.
+    func typingAttributes(at selection: NSRange) -> [NSAttributedString.Key: Any] {
+        let base = styler.baseAttributes()
+        guard let storage = textView?.textStorage, storage.length > 0, selection.location <= storage.length else { return base }
+        let text = storage.mutableString
+        func isBreak(_ i: Int) -> Bool { let c = text.character(at: i); return c == 10 || c == 13 }
+        var i = selection.location - 1
+        if i < 0 || isBreak(i) { i = selection.location }            // (the start of a line: its first character)
+        guard i >= 0, i < storage.length, !isBreak(i) else { return base }
+        let attributes = storage.attributes(at: i, effectiveRange: nil)
+        guard let font = attributes[.font] as? NSFont, font.pointSize >= 1,
+              let colour = attributes[.foregroundColor] as? NSColor, colour.alphaComponent > 0 else { return base }
+        var out: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: colour]
+        for key in Self.lineAttributes { if let v = attributes[key] { out[key] = v } }
+        return out
+    }
+
+    static let lineAttributes: [NSAttributedString.Key] = [.paragraphStyle, .dwBlockBackground, .dwQuoteDepth, .dwQuoteBarColor, .dwCalloutBar]
 }

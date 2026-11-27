@@ -200,3 +200,10 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   mixed document, storage equal to a full restyle after the selection, the edit and a caret move each; a CPU ratio against a full
   restyle), `StyleChangeTests` (Core, including a Mirror check that every stored property of the analysis and of its footnote
   table is decided on).
+- Stage 4b (a key in a code block). Not a run rewritten beyond the line: the typed character got the body look (the coordinator set
+  `typingAttributes` to the base attributes after every restyle and caret move), so in a code block, heading, quote, list item or
+  callout the restyle had to rewrite it in a second edit of the storage, after the text view had laid the line out again, and that
+  edit left the layout of everything below it to be redone (`firstUnlaidCharacterIndex` at the edited line; 28–50 ms on `bench.md`).
+  The typing attributes now take the line-level look of the character before the caret (or the line's first character at its start):
+  font, colour, paragraph, block background, quote and callout bars, never a character's mark or kern and never a hidden look. Guard:
+  `IncrementalRestyleTests.testTypingInsideALineKeepsTheLayoutBelowIt` (one edit, the layout below complete, equal to a full restyle).

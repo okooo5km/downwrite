@@ -492,7 +492,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         styler.styleAll(storage: storage, analysis: analysis, selection: sel, preview: preview)
         styledStamp = styleStamp
         lastHidden = analysis.hiddenMarkerIndices(selection: sel)
-        tv.typingAttributes = styler.baseAttributes()
+        tv.typingAttributes = typingAttributes(at: sel)
         scheduleReposition()
     }
 
@@ -667,7 +667,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
             styler.style(lines: dirty, storage: storage, analysis: analysis, selection: sel, preview: preview)
             isStyling = false
         }
-        tv.typingAttributes = styler.baseAttributes()
+        tv.typingAttributes = typingAttributes(at: sel)
         if collapseChanged { scheduleReposition() }
         tableOverlay.highlightSelection()
         tableOverlay.scheduleHandOff()

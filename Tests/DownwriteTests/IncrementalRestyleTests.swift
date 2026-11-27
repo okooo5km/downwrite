@@ -175,4 +175,33 @@ final class IncrementalRestyleTests: XCTestCase {
                      key * 1000, whole * 1000, ratio, h.coordinator.analysis.lines.count))
         XCTAssertLessThan(ratio, 0.25, "a keystroke's restyle costs \(key * 1000) ms against \(whole * 1000) ms for a full restyle")
     }
+
+    /// A character typed in a code block, a heading, a quote, a list item or a callout already has its line's look (the typing attributes
+    /// follow the caret's line), so the keystroke edits the storage once, for the character itself, and the layout of the text below
+    /// it stays complete (stage 4b). Typed with the body look, it was restyled in a second edit and everything below was laid out again.
+    func testTypingInsideALineKeepsTheLayoutBelowIt() throws {
+        let one = try Self.mixed()
+        var text = one
+        while text.components(separatedBy: "\n").count < 600 { text += "\n\n" + one }
+        let h = EditorHarness(text: text)
+        closeWhenDone(h)
+        h.pinColumnWidth()
+        h.window.makeFirstResponder(h.textView)
+        let lm = h.textView.layoutManager!
+        for (label, probe, offset) in [("code", "count = 42", 3), ("heading", "## ", 5), ("callout", "> [!NOTE]\n> body", 13), ("list", "- [ ] task", 8),
+                                       ("inline code", "let s = \"text\"", 5)] {
+            let found = h.index(of: probe)
+            XCTAssertNotEqual(found, NSNotFound, "\(label): \(probe) is in the document")
+            guard found != NSNotFound else { continue }
+            let at = found + offset
+            lm.ensureLayout(for: h.textView.textContainer!)
+            h.placeCaret(at: at)
+            lm.ensureLayout(for: h.textView.textContainer!)
+            let edits = h.recordEdits { h.type("x") }
+            XCTAssertEqual(edits.count, 1, "\(label): one edit, the typed character (\(edits))")
+            XCTAssertTrue(edits.allSatisfy { $0.length <= 1 }, "\(label): nothing restyled around it (\(edits))")
+            XCTAssertEqual(lm.firstUnlaidCharacterIndex(), h.storage.length, "\(label): the layout below the line is still complete")
+            XCTAssertTrue(assertMatchesAFullRestyle(h, label))
+        }
+    }
 }
