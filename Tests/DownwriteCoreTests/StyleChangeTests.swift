@@ -65,6 +65,18 @@ final class StyleChangeTests: XCTestCase {
         XCTAssertTrue(dirty.contains(b.lineIndex(at: (new as NSString).range(of: "[^b]: Second").location)), "its note")
     }
 
+    /// Renaming a fence's language recolours every line of the block, however long, and nothing far from it.
+    func testRenamingAFencesLanguageRestylesTheWholeBlock() throws {
+        let block = "```swift\n" + (0..<30).map { "let v\($0) = \($0)" }.joined(separator: "\n") + "\n```"
+        let old = Self.long + "\n\n" + block + "\n\n" + Self.long
+        let new = old.replacingOccurrences(of: "```swift\n", with: "```python\n")
+        let (c, b) = change(old, new)
+        let first = b.lineIndex(at: (new as NSString).range(of: "```python").location)
+        let dirty = try XCTUnwrap(c).dirtyLines
+        XCTAssertTrue(dirty.contains(integersIn: first...(first + 31)), "every line of the block, fences included (\(Array(dirty)))")
+        XCTAssertTrue(dirty.allSatisfy { $0 >= first - 1 && $0 <= first + 32 }, "\(Array(dirty))")
+    }
+
     /// Opening a fence turns everything after it into code: far more than a quarter of the lines, so it is not proven local.
     func testAnOpenedFenceIsNotLocal() {
         let old = Self.long

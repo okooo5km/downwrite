@@ -59,31 +59,43 @@ public struct StyleChange: Equatable, Sendable {
         let newEnd = start + edit.replacement.utf16.count
         let afterNew = Relocation(offset: { $0 >= newEnd ? $0 : nil }, line: { $0 >= lastNew ? $0 : nil }, whole: (new.length, new.length))
         var cx = Comparison(old: old, new: new, before: before, after: after, beforeNew: beforeNew, afterNew: afterNew, change: change)
+        // Which compares decide a look on their own (each one dropped in turn against `IncrementalRestyleTests` and `StyleChangeTests`,
+        // 2026-11-27): `lines`, `spans`, `footnotes.notes` and `footnotes.references` do. Every other array is covered twice: the
+        // analyzer writes each of its records together with a span, a marker or a line field over the same lines, from the same text,
+        // so whenever the record is dirty that one is too. They are compared all the same, because the comparison can only fail
+        // towards more dirty lines and a later analyzer change could take the cover away. The note on each line says what covers it.
         cx.compare(old.lines, new.lines, into: &dirty)
         cx.compare(old.spans, new.spans, into: &dirty)
+        // Every marker comes with a span, a line kind or a record over its lines (fences: the `.codeBlock` span; headings: the line's
+        // kind; `>`: the `.quote` span; emphasis, links, images, inline HTML, sub/superscripts, highlights, formulas: a span over the
+        // pair; emoji: `emoji`; footnote tokens: `footnotes`), and its hidden state is compared below from `markers`' pairs. Lines
+        // only this compare dirties come from the order: a footnote definition typed above them adds markers to the analyzer's write
+        // order ahead of theirs, so a run of unchanged markers falls between the matched prefix and suffix (more lines, same look).
         let markers = cx.compare(old.markers, new.markers, into: &dirty)
-        cx.compare(old.links, new.links, into: &dirty)
-        cx.compare(old.images, new.images, into: &dirty)
-        cx.compare(old.taskBoxes, new.taskBoxes, into: &dirty)
-        cx.compare(old.mermaid, new.mermaid, into: &dirty)
-        cx.compare(old.tables, new.tables, into: &dirty)
-        cx.compare(old.headings, new.headings, into: &dirty)
-        cx.compare(old.imageBlocks, new.imageBlocks, into: &dirty)
-        cx.compare(old.htmlBlocks, new.htmlBlocks, into: &dirty)
+        cx.compare(old.links, new.links, into: &dirty)                   // (the styler never reads `links`; the `.link` span and markers)
+        cx.compare(old.images, new.images, into: &dirty)                 // (never read by the styler; the `.image` span and markers)
+        cx.compare(old.taskBoxes, new.taskBoxes, into: &dirty)           // (`checked` and the prefix: the `.task` span and the prefix marker)
+        cx.compare(old.mermaid, new.mermaid, into: &dirty)               // (its range is the `.codeBlock` span's; the card is preview state)
+        cx.compare(old.tables, new.tables, into: &dirty)                 // (each line's table kind and the row spans; grids are preview state)
+        cx.compare(old.headings, new.headings, into: &dirty)             // (never read by the styler; the line's heading kind and marker)
+        cx.compare(old.imageBlocks, new.imageBlocks, into: &dirty)       // (its line's `.image` span; the card is preview state)
+        cx.compare(old.htmlBlocks, new.htmlBlocks, into: &dirty)         // (the `.html` span and line kind over the same lines)
+        // A code block's range is its `.codeBlock` span's range (both are the same `whole` in `MarkdownAnalyzer.codeBlock`), and its
+        // language, code and line starts come from the text of those lines (`testRenamingAFencesLanguageRecoloursTheWholeBlock`).
         cx.compare(old.codeBlocks, new.codeBlocks, into: &dirty)
-        cx.compare(old.callouts, new.callouts, into: &dirty)
+        cx.compare(old.callouts, new.callouts, into: &dirty)             // (the kind and bar: the `.quote` span over the same quote)
         // `foldRegions` are not compared here: a heading's region runs to the next heading, so nearly every edit changes one, and the
         // styler reads them only through the editor's `PreviewState.setFolds` (which headers show a chevron, which lines a fold hides),
         // which the editor compares itself.
-        cx.compare(old.math, new.math, into: &dirty)
+        cx.compare(old.math, new.math, into: &dirty)                     // (the `.math` span or marker over each formula; cards: preview)
         cx.compare(old.footnotes.notes, new.footnotes.notes, into: &dirty)
         cx.compare(old.footnotes.references, new.footnotes.references, into: &dirty)
-        cx.compare(old.footnotes.unusedDefinitions, new.footnotes.unusedDefinitions, into: &dirty)
-        cx.compare(old.footnotes.duplicateDefinitions, new.footnotes.duplicateDefinitions, into: &dirty)
-        cx.compare(old.tocBlocks, new.tocBlocks, into: &dirty)
-        cx.compare(old.emoji, new.emoji, into: &dirty)
-        cx.compare(old.definitionLists, new.definitionLists, into: &dirty)
-        cx.compare(old.dataTables, new.dataTables, into: &dirty)
+        cx.compare(old.footnotes.unusedDefinitions, new.footnotes.unusedDefinitions, into: &dirty)        // (its `.footnote | .dim` span)
+        cx.compare(old.footnotes.duplicateDefinitions, new.footnotes.duplicateDefinitions, into: &dirty)  // (its `.footnote | .dim` span)
+        cx.compare(old.tocBlocks, new.tocBlocks, into: &dirty)           // (the line itself; the card and its room are preview state)
+        cx.compare(old.emoji, new.emoji, into: &dirty)                   // (a marker of the same range, from the same shortcode)
+        cx.compare(old.definitionLists, new.definitionLists, into: &dirty)  // (each line's `definition` role and the `: ` markers)
+        cx.compare(old.dataTables, new.dataTables, into: &dirty)         // (its range is the `.codeBlock` span's; the card is preview state)
 
         // The selection: a marker kept on both sides whose hidden state differs restyles its line (one dropped or added already does).
         func hiddenNow(_ i: Int) -> Bool { !MarkdownAnalysis.isRevealed(new.markers[i].reveal, by: selection) }

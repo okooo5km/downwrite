@@ -176,6 +176,52 @@ final class IncrementalRestyleTests: XCTestCase {
         XCTAssertLessThan(ratio, 0.25, "a keystroke's restyle costs \(key * 1000) ms against \(whole * 1000) ms for a full restyle")
     }
 
+    /// The colours of a fenced block come from its info word and from where its code lines sit (`CodeBlockInfo.language` and
+    /// `.lineStarts`): renaming the language (to another one, to an unknown word and back) recolours every line of a 30-line block, and
+    /// a prefix that cmark expands partly (a tab after a quote's `>`) takes the colour off the whole block; each edit restyled
+    /// incrementally and equal to a full restyle.
+    func testRenamingAFencesLanguageRecoloursTheWholeBlock() throws {
+        let body = (0..<30).map { "let value\($0) = \"text\" // note \($0)" }.joined(separator: "\n")
+        let quoted = (0..<30).map { "> let value\($0) = \"text\" // note \($0)" }.joined(separator: "\n")
+        let text = try Self.mixed() + "\n\nBefore the block.\n\n```swift\n" + body + "\n```\n\nBetween.\n\n> ```swift\n" + quoted + "\n> ```\n\nAfter the blocks.\n"
+        let h = EditorHarness(text: text)
+        closeWhenDone(h)
+        h.pinColumnWidth()
+        h.window.makeFirstResponder(h.textView)
+        func colours(in range: NSRange) -> [NSColor?] {
+            (0..<range.length).map { h.storage.attribute(.foregroundColor, at: range.location + $0, effectiveRange: nil) as? NSColor }
+        }
+        func lastLine(of probe: String) -> NSRange {             // the first line holding `probe`, without its line break
+            let at = (h.textView.string as NSString).range(of: probe).location + (probe.hasPrefix("\n") ? 1 : 0)
+            let r = (h.textView.string as NSString).lineRange(for: NSRange(location: at, length: 0))
+            return NSRange(location: r.location, length: r.length - 1)
+        }
+        func probe(_ fence: String) -> String { fence == "```" ? "\nlet value29 " : "> let value29 " }
+        func rename(_ from: String, _ to: String, fence: String, label: String) {
+            let lead = "Before the block.\n\n" + fence             // the corpus above has blocks of its own
+            let at = (h.textView.string as NSString).range(of: lead + from + "\n").location + (lead as NSString).length
+            let before = colours(in: lastLine(of: probe(fence)))
+            let i0 = h.coordinator.incrementalRestyles
+            h.select(at, (from as NSString).length)
+            h.textView.insertText(to, replacementRange: NSRange(location: at, length: (from as NSString).length))
+            XCTAssertEqual(h.coordinator.incrementalRestyles, i0 + 1, "\(label): restyled incrementally (\(h.coordinator.lastFullRestyleReason ?? "-"))")
+            XCTAssertNotEqual(colours(in: lastLine(of: probe(fence))), before, "\(label): the block's last code line changed colour")
+            XCTAssertTrue(assertMatchesAFullRestyle(h, label))
+        }
+        rename("swift", "python", fence: "```", label: "swift to python")
+        rename("python", "zzz", fence: "```", label: "python to an unknown word")
+        rename("zzz", "swift", fence: "```", label: "unknown word to swift")
+        // Placement: `>\t` is a tab cmark expands partly, so the code no longer sits line for line in the text and gets no colour.
+        let line = (h.textView.string as NSString).range(of: "> let value15 ")
+        let before = colours(in: lastLine(of: "> let value29 "))
+        let i0 = h.coordinator.incrementalRestyles
+        h.select(line.location, 2)
+        h.textView.insertText(">\t", replacementRange: NSRange(location: line.location, length: 2))
+        XCTAssertEqual(h.coordinator.incrementalRestyles, i0 + 1, "placement: restyled incrementally (\(h.coordinator.lastFullRestyleReason ?? "-"))")
+        XCTAssertNotEqual(colours(in: lastLine(of: "> let value29 ")), before, "placement: the block's last code line lost its colour")
+        XCTAssertTrue(assertMatchesAFullRestyle(h, "placement"))
+    }
+
     /// A character typed in a code block, a heading, a quote, a list item or a callout already has its line's look (the typing attributes
     /// follow the caret's line), so the keystroke edits the storage once, for the character itself, and the layout of the text below
     /// it stays complete (stage 4b). Typed with the body look, it was restyled in a second edit and everything below was laid out again.

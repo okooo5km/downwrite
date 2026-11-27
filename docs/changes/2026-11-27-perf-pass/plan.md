@@ -214,3 +214,12 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   Taken: an ASCII line converts a UTF-8 column without walking (`SourceText.asciiLines`), and a cell without a line break or tab skips
   the six searches; both checked against the code they replace (`AnalyzerFastPathTests`). Measured A/B in one session: 22.1 / 22.3 ms
   before, 20.5 / 20.4 ms after (median of about 450 analyses each). Left for the maintainer (structural): the second parse.
+- Item G (stage 4a's surviving mutation). Each array `StyleChange.between` compares was dropped in turn (one at a time, against
+  `IncrementalRestyleTests` and `StyleChangeTests`): `lines`, `spans`, `footnotes.notes` and `footnotes.references` are caught; the
+  other 18 survive, and a search over about 3,000 random local edits of the fixture corpora (dirty lines with and without each
+  compare) found none of them deciding a line except `markers`, `tables`, `definitionLists` and `unusedDefinitions` in a few edits
+  each, all through the order-based matching (a run of unchanged records between the matched prefix and suffix). Each is covered by a
+  span, marker or line field the analyzer writes over the same lines from the same text; the compares stay (they can only add dirty
+  lines) with a note on each saying what covers it. `codeBlocks` gets the info-word and placement case
+  (`testRenamingAFencesLanguageRecoloursTheWholeBlock`, `testRenamingAFencesLanguageRestylesTheWholeBlock`), which the `.codeBlock`
+  span also decides: the record's range is that span's range by construction.
