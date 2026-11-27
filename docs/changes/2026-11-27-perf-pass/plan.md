@@ -207,3 +207,10 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   The typing attributes now take the line-level look of the character before the caret (or the line's first character at its start):
   font, colour, paragraph, block background, quote and callout bars, never a character's mark or kern and never a hidden look. Guard:
   `IncrementalRestyleTests.testTypingInsideALineKeepsTheLayoutBelowIt` (one edit, the layout below complete, equal to a full restyle).
+- Stage 4c (analyzer profile, `bench.md`, release, 1 ms samples of a loop of `analyze`, 22.1 ms an analysis): two cmark parses
+  (`MathSyntax.parse` masks the formulas and parses again through `TableTails`; about 34 % together), the formula finder run on each
+  parse to see the set repeat (14 %), the walk (34 %: tables 15 %, of which `TableModel.normalize`'s six substring searches per cell
+  6 %; paragraphs 13 %), and `SourceText.offset(line:column:)` walking each line from its start for every position (10 % self time).
+  Taken: an ASCII line converts a UTF-8 column without walking (`SourceText.asciiLines`), and a cell without a line break or tab skips
+  the six searches; both checked against the code they replace (`AnalyzerFastPathTests`). Measured A/B in one session: 22.1 / 22.3 ms
+  before, 20.5 / 20.4 ms after (median of about 450 analyses each). Left for the maintainer (structural): the second parse.
