@@ -127,8 +127,6 @@ private struct Builder {
     private var markerEnds: [Int] = []
     private var candidatesFound: [Footnotes.Candidate] = []
     private var mathConverged = true
-    /// The text of the parse the walk read (`AnalysisParts.walkedText`); only kept for the incremental path.
-    private var walkedText = ""
     /// The incremental path asks for `blockStarts` (always in `windowMode`).
     var recordsBlockStarts = false
     /// Lines where a direct child of the walked document starts (cmark's start positions, which are exact; its end positions are not:
@@ -235,7 +233,6 @@ private struct Builder {
         }
         // A `$$` block's lines were parsed as pseudo-headings around an inert paragraph: never walked, so they are no heading, fold
         // region, contents row or heading id.
-        if recordsBlockStarts { walkedText = parsed.text }
         var blockLine: [Bool] = []
         for f in math where f.kind == MathInfo.Kind.block(fenced: false) {
             if blockLine.isEmpty { blockLine = [Bool](repeating: false, count: src.lineCount) }
@@ -531,8 +528,7 @@ private struct Builder {
                              foldHeadings: foldHeadings.map { FoldHeading(level: $0.level, lines: $0.lines) },
                              foldItems: foldItems.map { FoldItem(header: $0.header, last: $0.last) }, blank: blank,
                              startsClean: startsClean(), blockStarts: blockStarts.isEmpty ? [Bool](repeating: false, count: lines.count) : blockStarts, fenceOpen: Footnotes.fenceStates(in: src, from: candidateStartLine),
-                             definitions: definitions, foundReferences: foundReferences, candidates: candidatesFound, converged: mathConverged,
-                             walkedText: walkedText)
+                             definitions: definitions, foundReferences: foundReferences, candidates: candidatesFound, converged: mathConverged)
     }
 
     /// The first line `Footnotes.candidates` reads (after the front matter), as `run` asks it.
@@ -574,9 +570,6 @@ struct AnalysisParts: Sendable {
     var foundReferences: [Footnotes.FoundReference]
     var candidates: [Footnotes.Candidate]
     var converged: Bool
-    /// The text cmark parsed for the walk (masks, blanked footnote definitions and inserted lines included): its link reference
-    /// definitions are the ones every link of the walk was resolved against (`ReferenceDefinitions`).
-    var walkedText = ""
 }
 
 extension MarkdownAnalyzer {

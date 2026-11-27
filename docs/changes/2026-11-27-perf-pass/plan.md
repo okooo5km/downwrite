@@ -343,6 +343,18 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   destinations with `&amp;`, escapes and `<>` written back exactly; a footnote next to a reference). Mutation: no definitions
   appended fails it. The fuzz found one more case on the way (an unclosed fence opened by the sentinel swallowed the appended
   definitions silently), now refused.
+  **Reverted (2026-11-28, not sound yet).** The final gate on it (seeds 11 and 12, 500,000 edits each) found 8 and 9 mismatches,
+  all from this change and all reproducible from a fresh state, in three classes: a `^` label with a space (`[^long label]: x`)
+  is a link reference definition to cmark, and `candidateLabels` skipped every `^` label; a window that runs to the end of the
+  document and ends with an empty line after a list reads that line into the list when the definitions follow; a `[` typed (or
+  deleted, or a `\` added) above a `x]:` below the window made or unmade a candidate label, and the state's definitions went
+  stale. Fixes for each (no `^` skip; fall back on that blank line; a `]:` within 1,001 units after the edit, from cmark's
+  `MAX_LINK_LABEL_LENGTH`, 1,000 bytes, `link_label` in `inlines.c`, means a full analysis) brought more refusals, broke the rate
+  guards (footnote definitions are `]:` too) and still left a scanner whose candidate labels cross block boundaries, which cmark's
+  labels never do: the state cannot be kept exact from the window alone. Documents with link reference definitions take the full
+  analysis again, as before 4b. The shrunk cases are kept, env-gated, in
+  `IncrementalAnalysisTests.testLinkReferenceDefinitionsOutsideTheWindowForALaterAttempt` (`DW_REFS_4B=1`), with the longest
+  label boundary (1,000 → a label, 1,001 → none).
 - Stage 7, K2 item 3 (2026-11-28): the safety net under the incremental analysis (`EditorReconcile.swift`, design in its file
   comment and CLAUDE.md): one full analysis off the main thread once typing pauses after an incremental one, compared off the main
   thread; equal costs the main thread one closure, different is adopted through `reanalyze`, counted and logged. Shared state the
