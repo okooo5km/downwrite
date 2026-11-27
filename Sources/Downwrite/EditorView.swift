@@ -481,12 +481,22 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
 
     private func reservedHeightsChanged() {
         guard !sourceMode, let tv = textView, let storage = tv.textStorage, analysis.length == storage.length else { return }
+        let old = preview.heights
         preview.heights = combinedHeights()
-        let lines = Set(analysis.previewBlocks.map(\.lastLine)).union(analysis.tables.filter(\.isGrid).map(\.lastLine))
-            .union(analysis.tocBlocks.map(\.line))
+        // Only the lines whose room changed, each in its own edit. `style(lines:)` writes every line it is given inside one
+        // begin/endEditing, so the storage reported one edited range from the first card's line to the last card's, and TextKit threw
+        // away the glyphs and layout of nearly the whole document whenever one grid's height changed (a resize that re-wraps the
+        // grids: a 0.8 s step, a 1–4 s freeze in a live resize in the middle of a long document).
+        var lines = Set<Int>()
+        for key in Set(old.keys).union(preview.heights.keys) where old[key] != preview.heights[key] {
+            lines.insert(analysis.collapsibleExtent(containingLine: key)?.last ?? key)
+        }
         isStyling = true
-        styler.style(lines: lines, storage: storage, analysis: analysis, selection: tv.selectedRange(), preview: preview)
+        for line in lines.sorted() {
+            styler.style(lines: [line], storage: storage, analysis: analysis, selection: tv.selectedRange(), preview: preview)
+        }
         isStyling = false
+        if !lines.isEmpty { tv.finishLayoutAfterLiveResizeEdit() }
         scheduleReposition()
     }
 

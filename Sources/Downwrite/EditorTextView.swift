@@ -119,6 +119,15 @@ final class EditorTextView: NSTextView {
         return lm.characterIndexForGlyph(at: NSMaxRange(glyphs) - 1)
     }
 
+    /// Lays out the rest of the text after a restyle during a live resize. TextKit pays dearly for an attribute edit made while the
+    /// text past `liveResizeReach` is not laid out: the next width step then generated the glyphs of most of the document again (0.7 s
+    /// per step in a test window on `bench.md` scrolled to the middle, a 1–4 s freeze in the app), where laying out the rest at once
+    /// costs about 15 ms. Only restyles call this (a grid or card whose room changed), not every width step.
+    func finishLayoutAfterLiveResizeEdit() {
+        guard isLiveResizing, placesNearCardsOnlyDuringLiveResize, let lm = layoutManager, let container = textContainer else { return }
+        lm.ensureLayout(for: container)
+    }
+
     func updateInsets() {
         let width = bounds.width
         guard width > 0 else { return }

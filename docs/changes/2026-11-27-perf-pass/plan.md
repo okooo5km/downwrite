@@ -143,5 +143,11 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   `placesNearCardsOnlyDuringLiveResize`. CSV cards are re-measured per card whose width differs (all of them outside a live
   resize, as before). The guard is `LiveResizeTests` (three tests); its middle-of-document test compares with the seam off,
   because ending a live resize by hand makes `NSTextView` scroll back to its anchor character in both.
-- Stage 1, open: in the middle of `bench.md` the real-app frames show one 1–4 s stall per drag at the turnaround (all six
-  runs), which the same build with the seam off does not show (two runs, worst 0.40 s). Not resolved; see the stage-1 report.
+- Stage 1, the turnaround freeze (found in the stage-1 frames, fixed after them): two causes, both measured in a test window on
+  `bench.md` scrolled to the middle. (1) `reservedHeightsChanged` restyled every card's line in one `style(lines:)` call, one
+  begin/endEditing, so one grid whose height changed made the storage report an edited range from the first card to the last
+  (82,682 of 86,238 characters) and TextKit regenerated the glyphs of the whole document (0.8 s a step, with or without the
+  rule); it now restyles only the lines whose room changed, each in its own edit. (2) An attribute edit made during a live
+  resize while the text past the reach is not laid out made the next width step regenerate most of the document's glyphs
+  (0.7 s a step, rule on only); after such a restyle the rest is laid out at once (`finishLayoutAfterLiveResizeEdit`, about
+  15 ms). Guards in `LiveResizeTests`.

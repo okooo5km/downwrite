@@ -227,6 +227,64 @@ final class LiveResizeTests: XCTestCase {
                        "character \(index) moved on screen at the end of the resize by \(after.lazy - during.lazy) pt, before this rule by \(after.eager - during.eager) pt")
     }
 
+    // MARK: Restyles during a resize
+
+    /// A width that re-wraps the grids changes their room, and the restyle that reserves it writes only the lines whose room changed,
+    /// each in its own edit. It used to write every card's line in one edit, which the storage reported as one range from the first
+    /// card to the last: TextKit then threw away the glyphs and layout of nearly the whole document (0.8 s in a test window).
+    func testAGridWhoseRoomChangesRestylesOnlyItsOwnLine() async throws {
+        let h = harness(Self.mixedDocument())
+        await settle(h)
+        let edits = Recorded<[NSRange]>([])
+        let store = h.storage
+        let token = NotificationCenter.default.addObserver(forName: NSTextStorage.didProcessEditingNotification, object: store, queue: nil) { _ in
+            MainActor.assumeIsolated { edits.value.append(store.editedRange) }
+        }
+        setWidth(h, 640)
+        await pump(10)
+        NotificationCenter.default.removeObserver(token)
+        XCTAssertFalse(edits.value.isEmpty, "narrowing the column re-wraps the grids, so their room changes")
+        let longest = edits.value.map(\.length).max() ?? 0
+        XCTAssertLessThan(longest, 1_000, "one edit covered \(longest) of \(store.length) characters: \(edits.value.prefix(5))")
+        XCTAssertTrue(problems(h).isEmpty, problems(h).joined(separator: "\n"))
+    }
+
+    /// Scrolled to the middle, width steps that re-wrap the grids (so the room of the grids near the screen changes and is restyled)
+    /// cost about what they cost with the rule off. An attribute edit made while the text past the reach was not laid out made the next
+    /// width step generate the glyphs of most of the document again (a 1–4 s freeze at the turn of a drag in the app), until the rest
+    /// is laid out right after such a restyle (`finishLayoutAfterLiveResizeEdit`).
+    func testLiveStepsInTheMiddleThatRestyleCostNoMoreThanWithTheRuleOff() async throws {
+        let text = Self.mixedDocument(sections: 80)
+        func cost(eager: Bool) async -> Double {
+            let h = harness(text, backgroundLayout: false)
+            h.textView.placesNearCardsOnlyDuringLiveResize = !eager
+            await settle(h)
+            let clip = h.scroll.contentView
+            clip.scroll(to: NSPoint(x: 0, y: ((h.textView.frame.height - clip.bounds.height) / 2).rounded()))
+            h.scroll.reflectScrolledClipView(clip)
+            await pump()
+            h.textView.viewWillStartLiveResize()
+            var total = 0.0
+            for (i, width) in ([1060, 600, 1084, 1096, 600, 1084, 1096, 600, 1084, 1096] as [CGFloat]).enumerated() {
+                let start = threadCPUSeconds()
+                setWidth(h, width)
+                await pump(4, tracking: true)
+                if i > 0 { total += threadCPUSeconds() - start }
+            }
+            h.textView.viewDidEndLiveResize()
+            await pump()
+            return total
+        }
+        let eager = await cost(eager: true)
+        let lazy = await cost(eager: false)
+        let ratio = lazy / max(eager, 0.000_05)
+        print(String(format: "TIMING: live steps that restyle, middle: rule on %.1f ms, rule off %.1f ms, ratio %.2f (limit %.1f)", lazy * 1000,
+                     eager * 1000, ratio, Self.maxRestyleRatio))
+        XCTAssertLessThan(ratio, Self.maxRestyleRatio, "live steps in the middle cost \(ratio)× what they cost with the rule off")
+    }
+
+    static let maxRestyleRatio = 0.6
+
     // MARK: Guard 3
 
     /// CPU time of live width steps (set the frame, run the reposition it schedules), median over `steps`.
