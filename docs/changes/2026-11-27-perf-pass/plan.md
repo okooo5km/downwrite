@@ -356,6 +356,12 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
 
 ### Behaviour changes
 
+- Fallback fonts (2026-11-28, `fix(styler)`). Before: AppKit's font fixing reuses, within one call, the fallback font it last
+  picked, so a character's font depended on the text styled before it in the same pass: in `" C\n`m`🟽\n## party emoji 🎉"` the
+  heading's 🎉 was drawn at 15.3 pt (the font picked for the lone skin-tone modifier in the code span) after a full restyle and at
+  26.35 pt after a restyle of its own line. Now `MarkdownStyler.fixFallbackFonts` fixes the fonts of every paragraph that has a
+  non-ASCII character on its own before the storage's pass, in `styleAll` and `style(lines:)`, so the heading's emoji is 26.35 pt
+  either way. Open and full restyle cost unchanged within noise (bench.md and plain.md A/B, item 4).
 - A change that only renormalises the text (2026-11-28, `fix(editor)`). Before: typing or pasting `e` + U+0301 over `é` (or U+00C5
   over U+212B, the same length) never reached the document binding, so the document was not marked edited and the new bytes were
   not saved; a file changed on disk only so was not reloaded. Swift's `==` is canonical equivalence. Now `EditorCoordinator.sameUnits`

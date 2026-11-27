@@ -119,6 +119,7 @@ CI and screenshots:
 
 - Comparing document texts: `EditorCoordinator.sameUnits` (UTF-16 units), never `==`/`!=` on `String`, which is canonical equivalence and would drop a change that only renormalises (the binding, `update(text:)`, the external-change check).
 
+- AppKit's font fixing reuses, within one call, the fallback font it last picked, so a character's font depends on what was fixed before it in the same pass (a heading's 🎉 came out 15.3 pt after a full restyle, 26.35 pt restyled alone). `MarkdownStyler.fixFallbackFonts` fixes every paragraph with a non-ASCII character on its own, before the storage's own pass, in `styleAll` and `style(lines:)`; keep it, or the incremental restyle and a full one disagree (`IncrementalRestyleTests.testAFallbackFontDependsOnlyOnItsOwnLine`). The storage keeps no `NSOriginalFont` either, so the line's font is read from an ASCII character (`typingAttributes(at:)`).
 ## Licensing
 
 GPL-3.0 (`LICENSE`), © Derrick Wheals. Dependencies must be GPL-3.0-compatible (permissive licences only; no GPL-2.0-only, no proprietary). When adding or upgrading a dependency update `THIRD-PARTY-NOTICES.md` and `ThirdParty/`; `build-app.sh` bundles both into `Contents/Resources/Legal`. `LicenseTests` guards the files. One approved exception: the Latin Modern Math font (GUST Font License, based on the LPPL 1.3c) ships unmodified as a separate data file with its licence texts, approved by the maintainer on 2026-11-26; it is not a precedent for LPPL-licensed code.

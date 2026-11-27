@@ -143,8 +143,34 @@ final class MarkdownStyler {
             while end < runs.count, runs[end].range.location < NSMaxRange(line.range) { end += 1 }
             applyLine(index, analysis: analysis, runs: runs[cursor..<end], storage: storage, preview: preview, selection: selection)
         }
+        Self.fixFallbackFonts(storage, in: all)
         storage.endEditing()
     }
+
+    /// Gives the characters our fonts cannot draw their fallback font one paragraph at a time, before the storage's own pass does it
+    /// for the whole edited range (2026-11-28). AppKit's font fixing reuses, within one call, the fallback font it last picked: in
+    /// `" C\n`m`🟽\n## party emoji 🎉"` the heading's 🎉 got the 15.3 pt emoji font picked for the lone skin-tone modifier in the
+    /// code span above, where the heading styled on its own gets the 26.35 pt one. So a line restyled alone and the same line in a
+    /// whole-document pass came out with different fonts (the random edits of `IncrementalRestyleTests` found it). Fixed per
+    /// paragraph here, a line's fonts depend only on that line, whichever path styled it; the storage's own pass then finds every
+    /// character drawable and changes nothing. A paragraph of ASCII alone needs no fallback (every font we use has ASCII) and is
+    /// skipped.
+    static func fixFallbackFonts(_ storage: NSTextStorage, in range: NSRange) {
+        let text = storage.mutableString
+        let end = min(NSMaxRange(range), text.length)
+        var at = range.location
+        while at < end {
+            // (One forward scan for the next non-ASCII character; the paragraph around it is fixed, the ones before it are skipped.)
+            let hit = text.rangeOfCharacter(from: nonASCII, options: .literal, range: NSRange(location: at, length: end - at))
+            guard hit.location != NSNotFound else { break }
+            let paragraph = text.paragraphRange(for: NSRange(location: hit.location, length: 0))
+            let from = max(paragraph.location, at), to = min(NSMaxRange(paragraph), end)
+            storage.fixFontAttribute(in: NSRange(location: from, length: to - from))
+            at = max(to, hit.location + 1)
+        }
+    }
+
+    private static let nonASCII = CharacterSet(charactersIn: Unicode.Scalar(0x80)!...Unicode.Scalar(0x10FFFF)!)
 
     /// Re-styles only the given lines (used when the caret moves and markers show/hide, and when a fold opens or closes).
     /// Consecutive lines are styled together: `runs` scans every span and marker, so doing it per line would make a section of
@@ -168,6 +194,9 @@ final class MarkdownStyler {
             var j = i
             while j + 1 < sorted.count, sorted[j + 1] == sorted[j] + 1, preview.folded.contains(sorted[j + 1]) == hidden { j += 1 }
             styleGroup(sorted[i...j], hidden: hidden, shared: shared, storage: storage, analysis: analysis, selection: selection, preview: preview)
+            let from = analysis.lines[sorted[i]].range.location
+            let to = sorted[j] + 1 < analysis.lines.count ? analysis.lines[sorted[j] + 1].range.location : storage.length
+            if to > from { Self.fixFallbackFonts(storage, in: NSRange(location: from, length: to - from)) }
             i = j + 1
         }
         storage.endEditing()

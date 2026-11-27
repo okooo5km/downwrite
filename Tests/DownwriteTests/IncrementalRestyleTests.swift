@@ -21,6 +21,7 @@ final class IncrementalRestyleTests: XCTestCase {
     static func mixed() throws -> String {
         var parts = try ["export-demo.md", "highlight-demo.md", "callouts.md", "math.md"].map { try fixture($0) }
         parts.append("Café au lait, cafe\u{301} au lait. [^n] and [^m]\n\n[^n]: A note.\n[^m]: Another, with $x^2$ in it.\n")
+        parts.append("Fallback fonts: 🎉 party ✓ done → next, 中文字符, a\u{308}o\u{308}, 👍🏽 and Ω≈∑ in one paragraph.\n")
         parts.append("| a | b |\n| --- | --- |\n| 1 | 2 |\n\n```swift\nlet s = \"text\" // done\n```\n\n- [ ] task\n- [x] done\n")
         return parts.joined(separator: "\n\n")
     }
@@ -32,7 +33,10 @@ final class IncrementalRestyleTests: XCTestCase {
         mutating func next() -> UInt64 { state = state &* 6364136223846793005 &+ 1442695040888963407; return state >> 33 }
         mutating func int(_ n: Int) -> Int { n <= 0 ? 0 : Int(next() % UInt64(n)) }
         static let pieces = ["a", " ", "\n", "\n\n", "*", "**", "_", "`", "```", "$", "$$", "[", "]", "[^n]", "^", "~", ":", ":tada:",
-                             "|", "| x |", "-", "- ", "#", "## ", ">", "> [!NOTE] ", "é", "e\u{301}", "🎉", "\\", "<b>", "</b>", "---\n", "+++\n"]
+                             "|", "| x |", "-", "- ", "#", "## ", ">", "> [!NOTE] ", "é", "e\u{301}", "🎉", "\\", "<b>", "</b>", "---\n", "+++\n",
+                             // Characters AppKit gives a fallback font of its own when it fixes attributes (2026-11-28, item 4: the
+                             // copy `restyle(lines:)` styles must end up with exactly what the editor's storage would hold).
+                             "中文", "✓", "→", "a\u{308}", "👍🏽", " ✓ → 中 ", "Ω≈∑"]
     }
 
     /// One random edit through the text view (so it goes through `shouldChangeText`, `didChangeText` and the coordinator).
@@ -279,5 +283,22 @@ final class IncrementalRestyleTests: XCTestCase {
             XCTAssertEqual(lm.firstUnlaidCharacterIndex(), h.storage.length, "\(label): the layout below the line is still complete")
             XCTAssertTrue(assertMatchesAFullRestyle(h, label))
         }
+    }
+
+    /// AppKit's font fixing reuses, within one call, the fallback font it last picked, so a whole-document pass gave the heading's 🎉
+    /// here the 15.3 pt emoji font picked for the lone skin-tone modifier in the code span above, and a line restyled alone the
+    /// 26.35 pt one: the random edits above found it (emoji.md, seed 1003, edit 51; shrunk to this text). The copies are fixed one
+    /// paragraph at a time (`MarkdownStyler.fixFallbackFonts`), so a line's fonts depend only on that line. Mutation: without
+    /// that pass it fails.
+    func testAFallbackFontDependsOnlyOnItsOwnLine() throws {
+        let heading = "## party emoji 🎉"
+        let alone = EditorHarness(text: heading)
+        closeWhenDone(alone)
+        let below = EditorHarness(text: " C\n`m`\u{1F3FD}\n" + heading)
+        closeWhenDone(below)
+        let a = alone.storage.attribute(.font, at: (heading as NSString).length - 2, effectiveRange: nil) as! NSFont
+        let b = below.storage.attribute(.font, at: below.storage.length - 2, effectiveRange: nil) as! NSFont
+        XCTAssertEqual(b, a, "the heading's emoji has the font it has on its own (\(b.fontName) \(b.pointSize) vs \(a.fontName) \(a.pointSize))")
+        XCTAssertGreaterThan(b.pointSize, 20, "a heading-sized emoji")
     }
 }
