@@ -132,6 +132,18 @@ final class PerfProbeTests: XCTestCase {
         return out
     }
 
+    /// The end of the first line after the `n`-th prose paragraph end that satisfies `matches`.
+    private func lineEnd(_ t: String, ofLineAfter n: Int, where matches: (Substring) -> Bool) -> Int? {
+        var offset = 0, seen = 0
+        for l in lines(t) {
+            let len = l.utf16.count
+            if let f = l.first, f.isUppercase, l.contains("**bold"), !l.hasPrefix("|") { seen += 1 }
+            if seen > n, matches(l) { return offset + len }
+            offset += len + 1
+        }
+        return nil
+    }
+
     private func codeBlockInnerOffset(_ t: String, language: String = "swift", after skip: Int = 0) -> Int? {
         var offset = 0, seen = 0, inFence = false, inTarget = false, lineInBlock = 0
         for l in lines(t) {
@@ -204,6 +216,7 @@ final class PerfProbeTests: XCTestCase {
 
     private func keystroke(_ label: String, text: String, caretAt offset: Int) async {
         let h = makeHarness(text)
+        if ProcessInfo.processInfo.environment["DW_PERF_INCREMENTAL"] != nil { h.coordinator.incrementalAnalysisEnabled = true }
         h.pinColumnWidth()
         layoutAll(h)
         _ = await settle(h, timeout: 25)
@@ -211,6 +224,7 @@ final class PerfProbeTests: XCTestCase {
         await pump(3)
         var total = Series(), layout = Series(), pumpS = Series(), display = Series()
         let inc0 = h.coordinator.incrementalRestyles, full0 = h.coordinator.fullRestyles
+        let ia0 = h.coordinator.incrementalAnalyses, fa0 = h.coordinator.fullAnalyses
         for i in 0..<12 {
             h.window.makeFirstResponder(h.textView)
             let t = timed { h.type("x") }
@@ -223,6 +237,7 @@ final class PerfProbeTests: XCTestCase {
             await pump(2)
         }
         print("PERF: key.\(label).restylePaths incremental=\(h.coordinator.incrementalRestyles - inc0) full=\(h.coordinator.fullRestyles - full0) lastFullReason=\(h.coordinator.lastFullRestyleReason ?? "-")")
+        print("PERF: key.\(label).analysisPaths incremental=\(h.coordinator.incrementalAnalyses - ia0) full=\(h.coordinator.fullAnalyses - fa0) lastFallback=\(h.coordinator.lastAnalysisFallback ?? "-")")
         report("key.\(label).insertText(analyze+style+textDidChange)", total)
         report("key.\(label).ensureLayoutAfter", layout)
         report("key.\(label).pumpRunLoop(overlay sync/reposition)", pumpS)
@@ -244,6 +259,8 @@ final class PerfProbeTests: XCTestCase {
         await keystroke("middle", text: text, caretAt: ends[ends.count / 2])
         await keystroke("nearEnd", text: text, caretAt: ends[ends.count - 3])
         if let o = codeBlockInnerOffset(text, after: 2) { await keystroke("inCodeBlock", text: text, caretAt: o) }
+        if let o = lineEnd(text, ofLineAfter: ends.count / 2, where: { $0.hasPrefix("- ") && $0.count > 6 }) { await keystroke("inList", text: text, caretAt: o) }
+        if let o = lineEnd(text, ofLineAfter: ends.count / 2, where: { $0.hasPrefix("## ") }) { await keystroke("inHeading", text: text, caretAt: o) }
         // scaling: quarter, half, full middle paragraph
         for f in [0.25, 0.5] {
             let t = truncated(text, fraction: f)

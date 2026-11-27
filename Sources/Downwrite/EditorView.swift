@@ -178,6 +178,16 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     var lastDirtyLines: IndexSet?
     /// The characters edited in the storage since `analyzedText` was read (EditorIncrementalStyle.swift).
     var editedSinceStyle = EditTracker()
+    /// The incremental analysis (EditorIncrementalAnalysis.swift): the switch (from the defaults, read once), the state the next edit
+    /// starts from, and for tests which path each analysis took, why the last one was full, and a check of every incremental result
+    /// against a full analysis (`verifyIncrementalAnalysis`, never on in the app).
+    var incrementalAnalysisEnabled = EditorCoordinator.incrementalAnalysisDefault
+    var analysisState: AnalysisState?
+    var incrementalAnalyses = 0
+    var fullAnalyses = 0
+    var lastAnalysisFallback: String?
+    var verifyIncrementalAnalysis = false
+    var onIncrementalAnalysisMismatch: ((String, TextEdit) -> Void)?
     var storageEditObserver: NSObjectProtocol?
     /// True from the start of `reanalyze` to its restyle: the overlays' syncs can report new heights then, keyed by the new lines while
     /// `preview` still holds the old ones, so those restyles wait for the one at the end (which reads the new heights).
@@ -400,7 +410,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         isReanalyzing = true
         styleWritesDuringAnalysis = 0
         closeFootnotePopover()                    // (its reference belongs to the old text)
-        analysis = MarkdownAnalyzer.analyze(text)
+        analysis = analyzeText(text)              // (incremental when proven: EditorIncrementalAnalysis.swift)
         carryFolds(from: previous, previousText: analyzedText, to: text)
         analyzedText = text
         (tv.layoutManager as? DWLayoutManager)?.hoveredFoldRange = nil        // (its offsets may have moved; the next mouse move sets it)

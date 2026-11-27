@@ -117,6 +117,14 @@ Each stage: implement (Opus subagent), guard test, mutation-check the guard, re-
 7. **Close.** After-numbers with the same tools into `review.md`, the shortest manual repro for the maintainer,
    `scripts/ci-local.sh --no-e2e` once, no new failures.
 
+8. **Stage 7 — a keystroke costs work proportional to the edit (added 2026-11-28, maintainer's bar: well ahead of web-based
+   editors; no hiding work on another thread).** K0: time every piece of a keystroke besides the analysis (`PerfProbeTests.
+   testKeyPathPieces`). K1: remove what scales with the document and is not needed. K2: incremental analysis — re-analyse a window
+   of whole blocks around the edit and stitch it into the previous analysis, *equal* to `MarkdownAnalyzer.analyze` of the new text,
+   proven by oracle tests over every corpus with chained random edits; full analysis whenever equality is not proven. Behind the
+   `incrementalAnalysis` default (one decision point in `reanalyze`); stop rule: below 80 % of prose keystrokes on `bench.md` taking
+   the window, or above ~6 ms a key, it stays off. Target ≤ 3 ms main-thread CPU per ordinary key on `bench.md`, flat in size.
+
 ## Risks
 
 - Stage 1: a card hidden too long or left stale after the resize ends. The end-of-resize full reposition and the
@@ -288,6 +296,27 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   cell is never in a clip view. Guard: `GridAttachmentTests.testTableCellsDoNotWatchEveryViewsFrame` (thread CPU of 4,000
   frame-change posts for an unrelated view after opening 40 tables, scrolling and a live-resize step, against the same posts before
   the document existed; limit 4×; ratio 126–131 without the call).
+- Stage 7 (2026-11-28). **K0** (`PerfProbeTests.testKeyPathPieces`, release, `bench.md`, load 1.9): besides the analysis (19.4 ms)
+  every piece of a key is small — `restyle(lines:)` of one line 0.89 ms, `StyleChange.between` 0.20, the `NSTextStorage(string:)` copy
+  0.07, `hiddenMarkerIndices` 0.02, the whole-text `sameUnits` 0.01, and each overlay sync, `combinedHeights`, `collapsedBlocks`,
+  `setFolds`, `syncCodeBlocks`, the contents rows, the bridge of `tv.string` and the binding's comparison ≤ 0.01 ms. **K1**: nothing
+  taken (no piece besides the analysis scales enough to matter; `restyle(lines:)` is the next one, about 0.9 ms). **K2**: the
+  incremental analysis (`IncrementalAnalysis.swift`, its file comment is the argument), behind the `incrementalAnalysis` default, which
+  is OFF: the oracle tests (7,800 chained random edits over every corpus, 4,700 of them in the window, every one equal to a full
+  analysis; prose typing on `bench.md` 119 of 120 in the window; 0.17 ms against 13.6 ms for a full analysis of a 120-section document)
+  are green, but a 200,000-edit biased fuzz (`testBigFuzz`, `DW_FUZZ`) still finds 2 documents where the stitch differs (after fixing
+  the two causes it found first: an unclosed front-matter opener closed far below the window, and an HTML block whose end cmark reports
+  a line early, which made lines inside it look like cuts; cuts now also need cmark to start a top-level block on the line). Until that
+  fuzz finds none at 500,000 edits, the switch stays off. Mutations (each seen failing in the oracle): sentinel cut check, candidates'
+  fence tracker, the table-tail shortcut, line and offset off-by-ones, stale fold regions, headings not stitched, front matter, both
+  reference-definition checks together; not decisive alone in the oracle (each covered by another check): the guard-block compare,
+  either reference-definition check alone, the footnote window checks, `-`/`=` excluded from cut lines, the math-convergence check —
+  the per-check 200,000-edit runs were not made, because the fuzz with every check on is not yet clean. Keystroke with the switch on
+  (`PerfProbeTests.testKeystroke`, `DW_PERF_INCREMENTAL=1`, release, load 1.0–2.0; thread CPU of the insertion, median of 10): `bench.md`
+  top / middle / near the end 3.76 / 4.23 / 4.87 ms, in a code block 4.01, a list item 4.22, a heading 4.07 (switch off, same session:
+  23.1 / 23.8 / 24.2, 23.6, 23.4, 23.5); middle at 453 / 911 / 1,788 lines 2.17 / 3.46 / 4.23 ms (off: 6.6 / 11.7 / 23.8). 23 of 24 keys
+  took the window (the first after the switch is turned on has no state). Not flat yet: the stitch copies and moves every record, and
+  `StyleChange` and `restyle(lines:)` read whole arrays; the 3 ms target is missed by about 1.2 ms on `bench.md`.
 
 ### Behaviour changes
 

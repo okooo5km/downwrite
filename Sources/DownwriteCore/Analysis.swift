@@ -292,7 +292,7 @@ public struct StyleRun: Equatable, Sendable {
 
 /// Immutable result of analysing a Markdown document. Re-created on every text change; selection-dependent
 /// queries (`runs(in:selection:)`) are cheap and can be repeated on every caret move.
-public struct MarkdownAnalysis: Sendable {
+public struct MarkdownAnalysis: Equatable, Sendable {
     public let length: Int
     public let spans: [FormatSpan]
     public let markers: [Marker]

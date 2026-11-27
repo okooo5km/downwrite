@@ -305,9 +305,25 @@ public enum Footnotes {
         var hasToken = false
         for i in 0..<max(0, u.count - 1) where u[i] == open && u[i + 1] == caret { hasToken = true; break }
         guard hasToken, firstLine < src.lineCount else { return [] }
+        var states: [Bool]? = nil
+        return scan(src, from: firstLine, states: &states)
+    }
+
+    /// Whether the candidates' fence tracker (`candidates`) is inside a fence at the start of each line (false before `firstLine`), for
+    /// the incremental analysis: a stretch that starts and ends outside a fence finds the same candidates as the whole text does there.
+    static func fenceStates(in src: SourceText, from firstLine: Int = 0) -> [Bool] {
+        var states: [Bool]? = [Bool](repeating: false, count: src.lineCount)
+        guard firstLine < src.lineCount else { return states! }
+        _ = scan(src, from: firstLine, states: &states)
+        return states!
+    }
+
+    private static func scan(_ src: SourceText, from firstLine: Int, states: inout [Bool]?) -> [Candidate] {
+        let u = src.units
         var out: [Candidate] = []
         var fence: (char: UInt16, length: Int, indent: Int, contained: Bool)?
         for l in firstLine..<src.lineCount {
+            if states != nil { states![l] = fence != nil }
             let s = src.lineStarts[l], e = src.lineContentEnds[l]
             if let f = fence, f.contained {
                 // A fence in a container ends with it: a line that is not blank and does not start with the container's prefix.

@@ -107,9 +107,13 @@ final class IncrementalRestyleTests: XCTestCase {
 
     private static var reasons: [String: Int] = [:]
 
-    private func run(_ text: String, label: String, edits: Int, seed: UInt64) -> (incremental: Int, full: Int) {
+    private func run(_ text: String, label: String, edits: Int, seed: UInt64, incrementalAnalysis: Bool = true) -> (incremental: Int, full: Int) {
         let h = EditorHarness(text: text)
         closeWhenDone(h)
+        // The incremental analysis (K2) is checked against a full one after every edit; off, the old path runs.
+        h.coordinator.incrementalAnalysisEnabled = incrementalAnalysis
+        h.coordinator.verifyIncrementalAnalysis = true
+        h.coordinator.onIncrementalAnalysisMismatch = { _, edit in XCTFail("\(label): the incremental analysis differs from a full one after \(edit)") }
         h.pinColumnWidth()
         h.window.makeFirstResponder(h.textView)
         var r = Editor(state: seed)
@@ -142,6 +146,32 @@ final class IncrementalRestyleTests: XCTestCase {
         incremental += n.incremental; full += n.full
         print("INCREMENTAL: \(incremental) edits restyled incrementally, \(full) in full: \(Self.reasons)")
         XCTAssertGreaterThan(incremental, 3 * full, "most edits are restyled incrementally (\(incremental) incremental, \(full) full)")
+    }
+
+    /// The same random edits with the incremental analysis switched off (the old path) and on: both restyle exactly as a full restyle,
+    /// and the analysis is the same text for text (each run checks itself; this compares the two runs' final storages too).
+    func testTheIncrementalAnalysisSwitchChangesNothingButTheWork() throws {
+        // (Without math.md, whose formulas never settle, and the callouts' quoted `]:`: both make every analysis a full one.)
+        let text = try Self.mixed().replacingOccurrences(of: try Self.fixture("math.md"), with: "$$\nx\n$$\n\nInline $a+b$ here.\n")
+            .replacingOccurrences(of: "]: https://x", with: "] https://x").replacingOccurrences(of: "[!NOTE]: x", with: "[!NOTE] x")
+        var finals: [NSAttributedString] = []
+        for on in [false, true] {
+            let h = EditorHarness(text: text)
+            closeWhenDone(h)
+            h.coordinator.incrementalAnalysisEnabled = on
+            h.coordinator.verifyIncrementalAnalysis = true
+            h.coordinator.onIncrementalAnalysisMismatch = { _, edit in XCTFail("mismatch after \(edit)") }
+            h.pinColumnWidth()
+            h.window.makeFirstResponder(h.textView)
+            var r = Editor(state: 4242)
+            let log = Recorded<[String]>([])
+            for _ in 0..<120 { edit(h, &r, log: log) { _ in } }
+            XCTAssertEqual(h.coordinator.analysis, MarkdownAnalyzer.analyze(h.textView.string), "switch \(on)")
+            if on { XCTAssertGreaterThan(h.coordinator.incrementalAnalyses, 30, "the window was used (\(h.coordinator.fullAnalyses) full)") }
+            else { XCTAssertEqual(h.coordinator.incrementalAnalyses, 0); XCTAssertNil(h.coordinator.analysisState) }
+            finals.append(NSAttributedString(attributedString: h.storage))
+        }
+        XCTAssertTrue(finals[0].isEqual(to: finals[1]), Self.firstDifference(finals[0], finals[1]))
     }
 
     /// A long document (about 1,800 lines): the restyle of a keystroke costs at most a quarter of a full restyle of the same state,
