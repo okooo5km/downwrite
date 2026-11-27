@@ -1,0 +1,141 @@
+---
+type: review
+id: 2026-11-27-perf-pass
+plan: ./plan.md
+reviewed: 2026-11-28
+base: main (b343f31)
+head: 96883f2 (stable point; the keystroke work of stage 7 comes after it on claude/perf-pass-939d5f)
+branch: claude/perf-pass-stable-939d5f
+---
+
+# Review: performance pass (stages 1 to 6)
+
+## Summary
+
+Resizing, moving and scrolling a window with a long mixed document now keep up with a 120 Hz display; opening is three
+times faster; a keystroke costs a little over half of what it did; a closed document gives its objects back. One crash
+on `main` was found and fixed on the way. Three targets are missed and are listed under *Not reached*.
+
+How it was reviewed: implementation by Opus subagents, measurement by Sonnet subagents, every commit's diff read and
+every number checked by the dispatching session, which also sent work back (findings below). No Todoist card: the
+tooling was not available in these sessions.
+
+## Before and after
+
+Release builds, 120 Hz display (budget 8.33 ms), 1100×800 window, real synthesised mouse and scroll input, a display
+link on the main run loop recording every tick, 3 runs per cell. *Before* is `ec42e1f` (`main` plus the crash fix,
+because `main` itself crashes on opening documents with formulas), measured with the same tools, drive points and day
+as *after*. `bench.md` is 1,787 lines (25 tables, 30 code blocks, 15 `$$` blocks, 6 Mermaid, 6 CSV, `[TOC]`).
+
+### Frames (frames dropped in a 6 s drive, effective fps)
+
+| document | action | before | after (96883f2) |
+|---|---|---|---|
+| bench | corner resize, view at top | 919–941 dropped, 6.1 fps | 15–18, 119 fps |
+| bench | corner resize, view in the middle | 858–878, 14.1 fps | 129–144, 103 fps |
+| bench | right-edge resize, top | 917–939, 6.1 fps | 239–326, 103–109 fps (measured at bfd0bf4, before the last fix; not re-measured) |
+| bench | title-bar move, top | 106–117, 44 fps | 22–34, 101–104 fps |
+| bench | scroll, 2,400 pt/s down and up | 987–1019, 38.8 fps | 5–8, 119.5 fps |
+| bench-tables | corner resize, top | 908–947, 5.7 fps | 58–61, 113 fps |
+| bench-tables | scroll | 967–986, 41.3 fps | 17–34, 117.7 fps (bfd0bf4) |
+| plain (2,002 lines of prose) | corner resize / move / scroll | 119.9 / 105.7 / 119.7 fps | 120.0 / 106.7 / 119.6 fps (bfd0bf4) |
+
+A title-bar move runs at about 105 fps for plain prose too, before and after: that is the cadence of the drag, not the
+document.
+
+### Other numbers
+
+| measure | before | after | target | |
+|---|---|---|---|---|
+| keystroke, bench.md, thread CPU | 41.7–43.5 ms | 23.3–24.4 ms (load 2.9–3.1) | ≤ 25 ms | met |
+| key inside a code block, extra layout | 29 ms | 0.00 ms | ≤ 3 ms | met |
+| open bench.md: first screen | 1.85 s | 0.62 s median (0.61, 0.62, 0.96) | ≤ 0.8 s | met |
+| open bench.md: CPU to idle | 2.83 s | 0.72–0.80 s | | |
+| longest main-thread block after first screen | 44.7 ms (max 854) | 38.8 ms (max 49) | ≤ 100 ms | met |
+| footprint, no document / plain / bench | 36.8 / 79.1 / 144.4 MB | 36.5 / 86.7 / 127.0 MB | bench ≤ 115 MB | missed by 12 MB |
+| objects alive after closing bench.md | 1,060 cells, 25 grids, 21 cards | none; 0 leaks | | |
+| footprint after closing bench.md | 90.3 MB | 74.8 MB | within 15 MB of before opening (36.5) | missed |
+| app bundle / binary | 12,948 KB / 10.27 MB | 13,260 KB / 10.58 MB | | |
+
+## What was wrong, and what changed
+
+| # | Cause (measured) | Change | Commit |
+|---|---|---|---|
+| 0 | `main` crashed on opening a document with many formulas: SwiftMath's font cache was not safe under the concurrent typesetting we do (20 crash reports in one night of measuring). | One lock around the whole font lookup; three more races of the same kind (patch P6). | ec42e1f |
+| 1 | Every width step, each overlay asked for layout up to its last card, so each frame laid out the whole document. | During a live resize only cards within a screen of the visible rect are placed; the rest are parked and placed when it ends. | e2e6ffc, df227e8 |
+| 2 | A card whose room changed restyled every card line in ONE edit; TextKit then regenerated nearly all glyphs (a 1–4 s freeze). | One edit per line whose room really changed. | 8ae81f3 |
+| 3 | The text container's width was set twice per step, and even an equal width threw the layout away; odd window widths gave a 719 pt column. | The container no longer tracks the view; `updateInsets` sets its width once, only when it changes. | 52b6158 |
+| 4 | 1,100 table-cell views in the window: AppKit walks every view on each resize, move and scroll step. | Grids further than a screen from the visible rect leave the view hierarchy and come back on scroll or focus. | 4c32a09 |
+| 5 | Every key restyled the whole document to find nothing to write (16 ms). | `StyleChange` (Core) proves which lines an edit can change; only those are styled; anything not proven restyles everything. | 31055e0, 581c2b5 |
+| 6 | A typed character got the body look, was restyled in a second edit, and that left the layout below to be redone (29 ms). | Typing attributes take the look of the caret's line. | 38c11a0 |
+| 7 | Column conversion walked each line from its start; six substring searches per table cell. | ASCII lines convert directly; one scan per cell. | 10a2f7c |
+| 8 | Opening laid out the whole document and drew every grid and card before the first screen (a 440 MB peak). | Until the first full layout only near cards are placed; cards are in the view hierarchy only near the screen; grids are measured for the expected column before there is a window. | e62b02b, b096668 |
+| 9 | A closed document kept every grid, cell and card alive (views still in a window at close; cell text systems never in one). | `windowWillClose` strips them; observers and the file timer are cleaned up. | bcb41ed |
+| 10 | Regression from #8, found by the final measurement: a text view whose superview is not a clip view observes EVERY view's frame changes (private AppKit), so all 1,100 cells were called on each one (82 fps instead of 119). | Each cell is removed from that observation right after it is added to its grid. | 9ad165f |
+
+Stage 2 of the plan (non-contiguous layout during a live resize) was tried and not kept: see plan.md, Deviations.
+
+## Findings of the review
+
+| # | Severity | Finding | Status |
+|---|---|---|---|
+| 1 | Important | After a live resize ended, a reposition that returned early (stale analysis) left cards invisible. | fixed, df227e8, guard mutation-checked |
+| 2 | Important | Stage 1 introduced a 1–4 s freeze at the turnaround of a resize in the middle of the document. | fixed, 8ae81f3 |
+| 3 | Important | Stage 5 regressed live resize and move (119 → 82–99 fps); found only by re-measuring every stage's build. | fixed, 9ad165f |
+| 4 | Important | While waiting for the first full layout, a scroll did not place the cards it brought near; the wait had no upper bound. | fixed, b096668 |
+| 5 | Important | Far grids out of the view hierarchy are out of the accessibility tree. | fixed: with VoiceOver on every grid and card stays attached, 8e9d524 |
+| 6 | Nit | The mutation "drop code blocks from the comparison" survived. | fixed: the deciding case added; every compare says what covers it, 581c2b5 |
+| 7 | Nit | The self-test looked for cards among the text view's subviews. | fixed, 96883f2 |
+| 8 | Important | The measuring tools ignored exit status, so 20 crashes went unreported for a night. | fixed in the tools; lesson in CLAUDE.md |
+
+## Behaviour changes to know about
+
+- Table grids and diagram, math and TOC cards are in the view hierarchy only near the visible area (HTML cards always).
+  Code that walks `subviews` to find them is wrong now: ask the overlays.
+- With VoiceOver on, every grid and card stays attached, so resizing a document with many tables costs what it did before.
+- During a live resize, and until the first full layout after opening (5 s at most), cards far below the screen are not
+  placed yet; scrolling places what comes near.
+- While a parked grid is invisible during a drag it is still hit-testable and in the accessibility tree.
+
+## Not reached, and open questions
+
+- **Resize with the view in the middle** still drops 129–144 frames in 6 s (103 fps): single re-wrap hitches of about
+  0.2 s when the window is narrower than 780 pt and every step re-wraps the whole document above the screen.
+- **Footprint with bench.md open** is 127 MB against a target of 115 MB; after closing it is 74.8 MB, not within 15 MB
+  of the 36.5 MB before opening. No editor object is alive and there are no leaks: what stays is dirty allocator pages.
+- **A transient of about +116 MB for about 1.1 s when a document window comes on screen** (plain prose too). It is not
+  from this pass: 6 of 8 launches at `ec42e1f` show it and 7 of 8 at `96883f2`, same size and timing in every build.
+  The app's CPU is nearly idle during it, with CoreAnimation backing-store frames in the sample, so it looks like window
+  or layer backing store during the open animation; what exactly allocates it is not determined.
+- **Keystroke** is 23–24 ms, almost all of it the whole-document analysis (19–21 ms). Stage 7 (after this stable point)
+  makes the analysis incremental.
+- **Right-edge resize, bench-tables scroll and the plain controls** were last measured at bfd0bf4, before 9ad165f.
+
+## Tests
+
+- `scripts/ci-local.sh --no-e2e` at bfd0bf4: Core 1,193 and Diagrams 104 tests green; app 817 tests, 5 failing, all known
+  environment failures on this Mac (`DrawingTests.testCopyControlIsDrawnInEveryBuiltInTheme`; four ImageDrop/ImagePaste
+  flow tests that compare English menu titles on a Chinese system). The two commits after it ran the 17 affected suites:
+  209 tests, 0 failures. **A full run at 96883f2 itself is still owed** (the worktree was in use by stage 7).
+- Real-app self-test, back to back on an untouched desktop: `ec42e1f` 373 pass / 8 fail; `9ad165f` 369 / 9, the one extra
+  being finding 7. The 8 shared failures need SwiftUI's focused scene (⌘/, Keep on Top, fold commands) and include a
+  source-view typing check that fails identically at the baseline. Two groups (checkbox click ×2, image paste ×8) failed
+  in one of three runs with the same product code; not explained.
+- A self-test crash on 2026-11-28 00:09 was read from its report: a signed overflow at `SelfTestFold.swift:119`,
+  `offset("Review") + 3` with `offset` returning `NSNotFound`. Self-test code, not product code; why the editor text
+  lacked "Review" in that run (23 failures before it, the desktop in use) is not determined. The guard is owed.
+- One test had hung once in XCTest's memory checker while the screen was locked; run alone at `ec42e1f` and at HEAD it
+  fails the same way in under a second and does not hang.
+
+## Shortest way to see it
+
+Open `bench.md` (from `make-bench-doc.py` in this folder) in a release build, window about 1100×800. Drag the
+bottom-right corner in and out for a few seconds; scroll to the middle and do it again; drag the window around by its
+title bar; scroll fast through the tables. The same file in the previous release shows the difference.
+
+## Follow-ups proposed (not in this change)
+
+- Draw diagram, math, CSV and TOC cards directly in the text view's drawing pass, as checkboxes and callout icons are:
+  no views, no backing stores, no reposition pass. Tables drawn the same way until they are edited.
+- Find what allocates the transient on window open.
+- Guard `offset(_:)` in the self-test against `NSNotFound`.
