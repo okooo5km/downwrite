@@ -291,13 +291,19 @@ enum ImageIntake {
             guard isFolder.boolValue else { throw ImageIntakeError.assetsIsNotAFolder(folder: folderName) }
             return assets
         }
-        // Not there, or a symbolic link that leads nowhere (which `fileExists` follows and calls missing).
-        if (try? FileManager.default.attributesOfItem(atPath: assets.path)) != nil { throw ImageIntakeError.assetsIsNotAFolder(folder: folderName) }
+        // Not there, or a symbolic link that leads nowhere (which `fileExists` follows and calls missing). Create first and
+        // decide only when that fails: several images prepared at once all get here, and asking "is something there?" before
+        // creating let one of them see the folder another had just made and call it "not a folder".
         do {
             try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: false)
         } catch {
             var made: ObjCBool = false
-            if FileManager.default.fileExists(atPath: assets.path, isDirectory: &made), made.boolValue { return assets }   // created meanwhile
+            if FileManager.default.fileExists(atPath: assets.path, isDirectory: &made) {
+                if made.boolValue { return assets }   // created meanwhile by another image
+                throw ImageIntakeError.assetsIsNotAFolder(folder: folderName)
+            }
+            // Still "missing" to `fileExists`, yet something has the name: a link that leads nowhere.
+            if (try? FileManager.default.attributesOfItem(atPath: assets.path)) != nil { throw ImageIntakeError.assetsIsNotAFolder(folder: folderName) }
             throw ImageIntakeError.cannotCreateAssets(folder: folderName, reason: reason(for: error))
         }
         return assets
