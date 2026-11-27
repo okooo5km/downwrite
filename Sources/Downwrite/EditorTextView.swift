@@ -30,7 +30,8 @@ final class EditorTextView: NSTextView {
         let layout = DWLayoutManager()
         storage.addLayoutManager(layout)
         let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
-        container.widthTracksTextView = true
+        // The container's width is set by `updateInsets`, not by AppKit tracking the view: see there.
+        container.widthTracksTextView = false
         container.lineFragmentPadding = 0
         layout.addTextContainer(container)
 
@@ -61,6 +62,9 @@ final class EditorTextView: NSTextView {
 
         let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
         scroll.documentView = tv
+        // The container's width (it does not track the view, see `updateInsets`), once the view is in the flipped clip view: a text
+        // view resized to fit its text before that keeps its top edge in unflipped coordinates and ends up below the clip's origin.
+        tv.updateInsets()
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = false
         scroll.autohidesScrollers = true
@@ -83,12 +87,144 @@ final class EditorTextView: NSTextView {
         if widthChanged { coordinator?.scheduleReposition(); coordinator?.scheduleMathColumnCheck() }
     }
 
+    // MARK: Live resize
+
+    /// True between `viewWillStartLiveResize` and `viewDidEndLiveResize` (the window is being resized by the mouse). Our own flag, not
+    /// `inLiveResize`, so a test can start and end a live resize by calling those two methods.
+    private(set) var isLiveResizing = false
+    /// Test seam: false places every card during a live resize too, as before this rule, to compare a live resize against.
+    var placesNearCardsOnlyDuringLiveResize = true
+
+    override func viewWillStartLiveResize() {
+        super.viewWillStartLiveResize()
+        isLiveResizing = true
+    }
+
+    override func viewDidEndLiveResize() {
+        super.viewDidEndLiveResize()
+        isLiveResizing = false
+        // Cards past `placementReach` were left where they were (and parked out of sight) during the drag: show them, and place
+        // everything through the same path as any other width change.
+        coordinator?.unparkAllCards()
+        coordinator?.scheduleReposition()
+    }
+
+    // MARK: Opening (2026-11-27-perf-pass, stage 5)
+
+    /// True from `attach` until TextKit has laid out the whole text once (`layoutManager(_:didCompleteLayoutFor:atEnd:)` with the end
+    /// reached). Meanwhile the overlays place only the cards up to `placementReach`, as during a live resize: placing the last card laid
+    /// out the whole document before the first screen could show (about 0.4 s on `bench.md`), where TextKit's own background layout
+    /// lays out the rest in slices while the window is already usable. Anything that needs exact positions before then lays the text
+    /// out itself, as it always has (`scrollTarget`, `layoutProblems`), and that completes the layout.
+    private(set) var awaitsFullLayout = false
+    /// Test seam: false places every card at once when a document opens, as before this rule.
+    var placesNearCardsOnlyUntilLaidOut = true
+
+    /// The longest the wait lasts: past it everything is placed whether or not TextKit reported the end of its layout (background layout
+    /// can pause, in an inactive or covered window for one, and then the end never comes on its own).
+    var fullLayoutWaitLimit: TimeInterval = 5
+    private var awaitGeneration = 0
+
+    func beginAwaitingFullLayout() {
+        awaitsFullLayout = placesNearCardsOnlyUntilLaidOut && (textStorage?.length ?? 0) > 0
+        guard awaitsFullLayout else { return }
+        awaitGeneration += 1
+        let generation = awaitGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + fullLayoutWaitLimit) { [weak self] in
+            guard let self, self.awaitGeneration == generation, self.endAwaitingFullLayout() else { return }
+            self.coordinator?.scheduleReposition()
+        }
+    }
+
+    /// Ends the wait; true when it was waiting (the caller then places everything).
+    func endAwaitingFullLayout() -> Bool {
+        guard awaitsFullLayout else { return false }
+        awaitsFullLayout = false
+        return true
+    }
+
+    /// True while the overlays place only the cards near the screen (a live resize, or the wait for the first full layout). Scrolling
+    /// then schedules a reposition (`TableOverlay`'s bounds observer): the cards a scroll brings into reach were parked, and only a
+    /// reposition places them.
+    var placesOnlyNearCards: Bool { (isLiveResizing && placesNearCardsOnlyDuringLiveResize) || awaitsFullLayout }
+
+    /// How far the overlays place cards during a live resize and until the first full layout: the last character of the text a screen's
+    /// height below the visible rect, the same reach as the CSV/TSV card views (`DiagramOverlay.updateTableViews`). Every width step
+    /// throws the text's layout away, and placing a card asks for layout up to it; with contiguous layout (DW-024) placing the last card
+    /// laid out the whole document on every step (5 fps on a long document with cards), and before the first screen of a document that
+    /// opens. Text past this reach does not move what is on screen, so its cards wait (parked) for the end of the resize or of the first
+    /// layout. Nil otherwise: everything is placed. Asking lays the text out that far. The wait for the first full layout also ends
+    /// here once the whole text is found laid out, with or without TextKit's end-of-layout callback (anything that lays the text out
+    /// itself, `scrollTarget` or `layoutProblems`, completes it without one).
+    func placementReach() -> Int? {
+        guard placesOnlyNearCards, let lm = layoutManager, let container = textContainer, let length = textStorage?.length else { return nil }
+        if awaitsFullLayout, lm.firstUnlaidCharacterIndex() >= length {
+            awaitsFullLayout = false
+            if !placesOnlyNearCards { return nil }
+        }
+        let near = nearVisibleRect
+        let origin = textContainerOrigin
+        let glyphs = lm.glyphRange(forBoundingRect: near.offsetBy(dx: -origin.x, dy: -origin.y), in: container)
+        guard glyphs.length > 0 else { return length }
+        return lm.characterIndexForGlyph(at: NSMaxRange(glyphs) - 1)
+    }
+
+    /// The width of the text column that grids and cards are measured for. A document being opened is analysed before its view is in
+    /// a window, at the text view's initial width (600 pt), which is never the column's: measuring the grids and CSV cards there was
+    /// thrown away by the first reposition, which measured all of them again for the real column (25 grids twice on `bench.md`, and the
+    /// rooms they reserve changed under the first screen). Until there is a window, the column it will most likely have: the readable
+    /// width, which is the column in any window wider than it.
+    var expectedColumnWidth: CGFloat {
+        guard window != nil else { return max(200, maxContentWidth) }
+        return max(200, bounds.width - textContainerInset.width * 2)
+    }
+
+    /// The visible rect and a screen's height (at least 200 pt) above and below it: where cards and grids are placed during a live
+    /// resize, and where card views stay in the view hierarchy.
+    var nearVisibleRect: NSRect {
+        let visible = visibleRect
+        return visible.insetBy(dx: 0, dy: -max(visible.height, 200))
+    }
+
+    /// Puts a card view into the text view, or takes it out. A layer-backed view is drawn into its own backing store whenever it needs
+    /// display, on screen or not: with every card in the window, opening `bench.md` drew all of them at once (212 MB of surfaces, a
+    /// 440 MB peak footprint), so only the cards near the screen are in it (`EditorCoordinator.updateCardAttachment`).
+    func setCard(_ view: NSView, attached: Bool) {
+        if attached, view.superview == nil { addSubview(view) }
+        else if !attached, view.superview === self { view.removeFromSuperview() }
+    }
+
+    /// Lays out the rest of the text after a restyle during a live resize. TextKit pays dearly for an attribute edit made while the
+    /// text past `placementReach` is not laid out: the next width step then generated the glyphs of most of the document again (0.7 s
+    /// per step in a test window on `bench.md` scrolled to the middle, a 1–4 s freeze in the app), where laying out the rest at once
+    /// costs about 15 ms. Only restyles call this (a grid or card whose room changed), not every width step.
+    func finishLayoutAfterLiveResizeEdit() {
+        guard isLiveResizing, placesNearCardsOnlyDuringLiveResize, let lm = layoutManager, let container = textContainer else { return }
+        lm.ensureLayout(for: container)
+    }
+
+    /// Centres the column: the side inset, and the container's width (the view's width less both insets), set here only when it
+    /// changes. With the container tracking the view, every width step set its size twice (AppKit with the old inset, then the new
+    /// inset), and setting it threw the whole layout away even when the width came out the same; and a whole-point inset made the
+    /// column 719 pt in every window an odd number of points wide, so a wide window re-wrapped the document on every other step of a
+    /// resize. The inset is rounded to the backing pixel instead (half points on a Retina screen), so the column stays exactly the
+    /// maximum width once the window is wider than it, and a width step there lays out nothing again.
     func updateInsets() {
         let width = bounds.width
         guard width > 0 else { return }
-        let side = max(minSideInset, ((width - maxContentWidth) / 2).rounded())
+        let scale = max(1, window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1)
+        let side = max(minSideInset, (((width - maxContentWidth) / 2) * scale).rounded() / scale)
         let inset = NSSize(width: side, height: 28)
         if textContainerInset != inset { textContainerInset = inset }
+        if let container = textContainer {
+            let column = max(0, width - 2 * side)
+            if abs(container.size.width - column) > 0.001 { container.size = NSSize(width: column, height: container.size.height) }
+        }
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        updateInsets()                             // (the inset is rounded to the backing pixel: a 1× or 2× screen)
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -100,6 +236,7 @@ final class EditorTextView: NSTextView {
         super.viewDidMoveToWindow()
         coordinator?.appearanceDidChange()
         coordinator?.applyChrome()                 // (the window may only exist now)
+        coordinator?.watchForClosing(window)
     }
 
     // MARK: Scrolling
@@ -529,5 +666,18 @@ final class EditorTextView: NSTextView {
         super.mouseDown(with: event)
         coordinator?.isMovingCaret = false
         coordinator?.snapSelectionAfterMouse()
+    }
+}
+
+extension NSView {
+    /// A card left where it was during a live resize (past `EditorTextView.placementReach`) is parked out of sight, so it never shows
+    /// at a stale place; placing it shows it again. Kept apart from `isHidden`, which means folded away or "Markdown showing" and
+    /// decides the room a card reserves (and hiding a view takes the keyboard from a grid that has it).
+    var isParked: Bool {
+        get { alphaValue == 0 }
+        set {
+            let alpha: CGFloat = newValue ? 0 : 1
+            if alphaValue != alpha { alphaValue = alpha }
+        }
     }
 }

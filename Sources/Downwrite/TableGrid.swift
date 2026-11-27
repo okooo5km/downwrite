@@ -115,9 +115,14 @@ final class TableCellView: NSTextView, NSTextViewDelegate {
 
     /// Brings the view in line with the model. Text the user is typing is left alone when it already means the same.
     func configure(position p: TableCellPosition, text: String, header: Bool, alignment: TableModel.Alignment, force: Bool = false) {
+        // (Set only when they change: each call formats its string and goes through AppKit's accessibility attribute machinery, about a
+        // quarter of building the grids of a document with many tables. A cell view keeps its row and column, `TableGridView.apply`
+        // keeps views by index, so in practice they are set once, when the view is new.)
+        if p != position || header != isHeader || accessibilityIdentifier().isEmpty {
+            setAccessibilityIdentifier("table-cell-\(p.row)-\(p.column)")
+            setAccessibilityLabel(header ? "Table header, column \(p.column + 1)" : "Table cell, row \(p.row), column \(p.column + 1)")
+        }
         position = p
-        setAccessibilityIdentifier("table-cell-\(p.row)-\(p.column)")
-        setAccessibilityLabel(header ? "Table header, column \(p.column + 1)" : "Table cell, row \(p.row), column \(p.column + 1)")
         var restyle = force
         if TableModel.normalize(string) != text {
             string = text
@@ -150,8 +155,10 @@ final class TableCellView: NSTextView, NSTextViewDelegate {
         let markersMoved = hidden != lastHidden
         lastHidden = hidden
         typingAttributes = styler.cellBaseAttributes(header: isHeader, alignment: textAlignment)
-        insertionPointColor = styler.palette.accent.nsColor
-        selectedTextAttributes = [.backgroundColor: styler.palette.selection.nsColor]
+        let accent = styler.palette.accent.nsColor, selection = styler.palette.selection.nsColor
+        if insertionPointColor != accent { insertionPointColor = accent }
+        // (Setting the selection attributes asks for a redisplay of the selection, which lays the cell out: only when they change.)
+        if (selectedTextAttributes[.backgroundColor] as? NSColor) != selection { selectedTextAttributes = [.backgroundColor: selection] }
         needsDisplay = true
         // Showing or hiding `**` changes how wide the text is, so the column has to follow.
         if markersMoved { grid?.cellMetricsChanged() }
@@ -169,6 +176,19 @@ final class TableCellView: NSTextView, NSTextViewDelegate {
         tc.containerSize = NSSize(width: max(1, width - 2 * GridMetrics.padX), height: CGFloat.greatestFiniteMagnitude)
         lm.ensureLayout(for: tc)
         return max(lm.usedRect(for: tc).height, minLine) + 2 * GridMetrics.padY
+    }
+
+    // MARK: Superview
+
+    /// An `NSTextView` whose superview is not a clip view observes the frame changes of *every* view in the app: AppKit's private
+    /// `-[NSTextView _setSuperview:]` registers it for `NSViewFrameDidChangeNotification` with no object (to notice being put into a
+    /// scroll view later), after `viewDidMoveToSuperview` has run, so a subclass cannot undo it there. A cell's superview is always its
+    /// grid, so every cell of every grid was on that list, and each frame change anywhere (hundreds per step of a window resize or
+    /// move) called about 1,100 cells on `bench.md`: 90–250 µs a notification, 82 fps instead of 119 in a live resize. A cell is never
+    /// in a clip view: the grid calls this right after adding it. (Only the cell as observer: its container's own observation of the
+    /// cell's frame stays.)
+    func stopWatchingEveryViewsFrame() {
+        NotificationCenter.default.removeObserver(self, name: NSView.frameDidChangeNotification, object: nil)
     }
 
     // MARK: Focus
@@ -371,6 +391,14 @@ final class TableGridView: NSView {
 
     required init?(coder: NSCoder) { fatalError("not supported") }
 
+    /// Each cell's own text system (`TableCellView.make`) is taken apart with the grid: a cell text view that was never in a window
+    /// leaves its text storage and layout manager alive after it is gone (211 of 1,060 cells' on `bench.md`, measured in
+    /// `EditorLifetimeTests`), and a grid far from the screen is never in one.
+    deinit {
+        let systems = cells.joined().compactMap { cell in cell.layoutManager.map { (cell.textStorage, $0) } }
+        for (storage, layout) in systems { storage?.removeLayoutManager(layout) }
+    }
+
     override var isFlipped: Bool { true }
 
     // MARK: Model → views
@@ -395,6 +423,7 @@ final class TableGridView: NSView {
                 let cell = TableCellView.make()
                 cell.grid = self
                 addSubview(cell)
+                cell.stopWatchingEveryViewsFrame()     // (AppKit's watch of every view's frame for a text view outside a clip view)
                 cells[r].append(cell)
             }
         }
@@ -704,6 +733,7 @@ final class TableGridView: NSView {
     func focus(_ p: TableCellPosition, selection: NSRange? = nil, atEnd: Bool = false) {
         guard cells.indices.contains(p.row), cells[p.row].indices.contains(p.column) else { return }
         let cell = cells[p.row][p.column]
+        if cell.window == nil { overlay?.attach(self) }        // (a grid far from the screen is out of the view hierarchy)
         guard let window = cell.window else { return }
         window.makeFirstResponder(cell)
         let length = (cell.string as NSString).length

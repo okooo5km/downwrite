@@ -365,6 +365,13 @@ final class DiagramOverlay {
         return out
     }
     var diagramViews: [DiagramView] { entries.values.map(\.view) }
+    /// Every card view, and whether it stays in the text view wherever it is (an HTML card, whose web view must keep measuring).
+    var attachableViews: [(view: DiagramView, always: Bool)] {
+        entries.values.map { e in
+            if case .html = e.kind { return (e.view, true) }
+            return (e.view, false)
+        }
+    }
     /// The card of the block starting at `firstLine` (tests).
     func card(firstLine: Int) -> DiagramView? { entries[firstLine]?.view }
 
@@ -441,11 +448,15 @@ final class DiagramOverlay {
     }
 
     /// Measures every card again for the current column width (after a resize or the sidebar opening). Returns whether any room changed.
-    private func remeasureTablesIfWidthChanged() -> Bool {
+    /// During a live resize only the cards up to `reach` (see `EditorTextView.placementReach`); the rest when it ends.
+    private func remeasureTablesIfWidthChanged(reach: Int? = nil) -> Bool {
         let width = availableWidth
         guard let style = tableStyle, tableCards.values.contains(where: { abs($0.layout.width - width) >= 0.5 }) else { return false }
         var changed = false
         for (key, card) in tableCards {
+            if let reach, let analysis = lastAnalysis, card.lastLine < analysis.lines.count,
+               analysis.lines[card.lastLine].range.location > reach { continue }
+            guard abs(card.layout.width - width) >= 0.5 else { continue }
             let layout = DataTableCardLayout(table: card.table, style: style, width: width)
             tableLayoutsMeasured += 1
             if layout.height != card.layout.height { changed = true }
@@ -528,10 +539,7 @@ final class DiagramOverlay {
         tableCards.values.forEach { $0.view?.applyPalette(p) }
     }
 
-    private var availableWidth: CGFloat {
-        guard let tv = textView else { return 600 }
-        return max(200, tv.bounds.width - tv.textContainerInset.width * 2)
-    }
+    private var availableWidth: CGFloat { textView?.expectedColumnWidth ?? 600 }
 
     /// Whether what a card shows depends on the document's folder (relative image paths): everything but a diagram.
     private func dependsOnBase(_ kind: PreviewBlock.Kind) -> Bool {
@@ -622,7 +630,9 @@ final class DiagramOverlay {
                 // (An HTML card shows nothing, and keeps no room, until it knows how tall it is; a diagram says "Rendering…" only
                 // if its picture takes a while.)
                 if case .image = w.block.kind { v.showLoading(palette: palette) }
-                tv.addSubview(v)
+                // An HTML card stays in the text view (its web view measures the page); every other card goes in once it is placed near
+                // the screen (`EditorCoordinator.updateCardAttachment`) and waits parked until then.
+                if w.style != nil { tv.addSubview(v) } else { v.isParked = true }
                 entries[line] = Entry(kind: w.block.kind, theme: w.theme, style: w.style, view: v,
                                       reserved: w.style == nil ? 72 : 0, base: baseURL)
                 changed = true
@@ -768,7 +778,9 @@ final class DiagramOverlay {
     /// Places every card just below its block. Call after layout changes.
     func reposition(analysis: MarkdownAnalysis?) {
         lastAnalysis = analysis
-        if remeasureTablesIfWidthChanged() { onReservedHeightsChanged?() }
+        // (Nil unless the window is being resized live: then everything. Asked only when there are cards: it lays text out.)
+        let reach = entries.isEmpty && tableCards.isEmpty ? nil : textView?.placementReach()
+        if remeasureTablesIfWidthChanged(reach: reach) { onReservedHeightsChanged?() }
         updateTableViews()
         guard let tv = textView, let lm = tv.layoutManager, let analysis else { return }
         let origin = tv.textContainerOrigin
@@ -778,9 +790,11 @@ final class DiagramOverlay {
         for block in analysis.previewBlocks {
             if case .dataTable = block.kind { continue }
             guard let e = entries[block.firstLine], block.lastLine < analysis.lines.count, !hiddenLines.contains(block.firstLine) else { continue }
+            let line = analysis.lines[block.lastLine]
+            if let reach, line.range.location > reach { e.view.isParked = true; continue }
+            e.view.isParked = false
             // HTML reflows with the column: after the sidebar opens or the window is resized, measure again.
             if case .html = e.kind, e.hasRendered, abs(e.renderedWidth - width) > 0.5 { start(block.firstLine) }
-            let line = analysis.lines[block.lastLine]
             // Non-contiguous layout can report stale estimates for unlaid text; make everything above the card exact.
             lm.ensureLayout(forCharacterRange: NSRange(location: 0, length: min(total, NSMaxRange(line.range))))
             let glyph = lm.glyphIndexForCharacter(at: min(max(0, line.range.location), total - 1))
@@ -796,16 +810,19 @@ final class DiagramOverlay {
             let frame = NSRect(x: origin.x, y: frag.maxY + origin.y + 4, width: w, height: height)
             if e.view.frame != frame { e.view.frame = frame; e.view.needsLayout = true }
         }
+        tv.coordinator?.updateCardAttachment()
     }
 
     /// Disagreements between the cards and the text they belong to — a card that is not directly under its block's last line,
     /// an HTML card that is not as wide as the column, cards that overlap. Empty when everything is in place.
-    func layoutProblems(analysis: MarkdownAnalysis) -> [String] {
+    /// `lines`: only the blocks whose last line is in it (what is in view; nil checks every block).
+    func layoutProblems(analysis: MarkdownAnalysis, lines: ClosedRange<Int>? = nil) -> [String] {
         guard let tv = textView, let lm = tv.layoutManager, let storage = tv.textStorage, storage.length > 0,
               analysis.length == storage.length else { return [] }
         var out: [String] = []
         var previousBottom = -CGFloat.infinity
         for block in analysis.previewBlocks {
+            if let lines, !lines.contains(block.lastLine) { continue }
             if case .dataTable = block.kind {
                 // A CSV/TSV card is checked while it has a view (near the screen): under its block, as wide as the column, tall
                 // enough for its rows, and inside the room its block reserves.

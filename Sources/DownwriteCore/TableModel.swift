@@ -72,7 +72,9 @@ public struct TableModel: Equatable, Sendable {
     /// outer whitespace goes, and bare `|` is escaped. Idempotent.
     public static func normalize(_ text: String) -> String {
         var s = text
-        for ws in ["\r\n", "\n", "\r", "\u{2028}", "\u{2029}", "\t"] where s.contains(ws) {
+        // (Nearly every cell has none of them: one pass over the units instead of six substring searches, 2026-11-27-perf-pass 4c.)
+        let breaks = text.utf16.contains { $0 == 10 || $0 == 13 || $0 == 9 || $0 == 0x2028 || $0 == 0x2029 }
+        for ws in ["\r\n", "\n", "\r", "\u{2028}", "\u{2029}", "\t"] where breaks && s.contains(ws) {
             s = s.replacingOccurrences(of: ws, with: " ")
         }
         s = s.trimmingCharacters(in: CharacterSet(charactersIn: " "))

@@ -1,0 +1,290 @@
+---
+type: plan
+id: 2026-11-27-perf-pass
+intent: ./intent.md
+status: in-progress      # draft | approved | in-progress | done
+approved: 2026-11-27
+branch: claude/perf-pass-939d5f
+---
+
+# Plan: performance pass
+
+## Baseline (commit b343f31, release build, 2026-11-27)
+
+Machine: 18 cores, 64 GB, external display at **120 Hz** (`NSScreen.maximumFramesPerSecond`), frame budget 8.33 ms.
+Documents come from `make-bench-doc.py` (this folder): `bench.md` (1,787 lines: 25 tables, 30 code blocks, 15 `$$` blocks,
+6 Mermaid, 6 CSV, `[TOC]`, callouts, footnotes), `bench-tables.md`, `bench-cards.md`, `plain.md` (2,002 lines of prose),
+`empty.md`.
+
+### Frames (real app, real mouse drag for 6 s, 1100×800 window; a display link on the main run loop records every tick)
+
+A = corner resize, B = right-edge resize, C = title-bar move. "Over" = share of intervals above 1.5× the budget.
+
+| document | drag | view | median | P95 | worst | over | effective fps |
+|---|---|---|---|---|---|---|---|
+| bench | A | top | 190.5 ms | 266 ms | 506 ms | 90 % | 6.0 |
+| bench | B | top | 187.9 ms | 550 ms | 685 ms | 86 % | 5.2 |
+| bench | A | middle | 48.0 ms | 222 ms | 278 ms | 77 % | 13.3 |
+| bench | B | middle | 41.5 ms | 193 ms | 283 ms | 75 % | 14.7 |
+| bench | C | top | 12.1 ms | 26 ms | 464 ms | 20 % | 43 |
+| bench | C | middle | 10.1 ms | 69 ms | 277 ms | 34 % | 46 |
+| bench-tables | A | top | 157.4 ms | 436 ms | 476 ms | 89 % | 5.6 |
+| bench-cards | A | top | 58.1 ms | 101 ms | 125 ms | 68 % | 19.1 |
+| plain | A | top | 8.3 ms | 11.5 ms | 13.4 ms | 0 % | 119.9 |
+| empty | A | top | 8.3 ms | 10.6 ms | 15.6 ms | 0 % | 119.9 |
+
+### Other numbers
+
+| item | value |
+|---|---|
+| app bundle / binary / resources | 12,952 KB / 10.27 MB / 2,900 KB |
+| cold launch to idle, no document | 0.65 s wall, 0.15 s CPU |
+| cold launch to idle, `bench.md` | 1.89 s wall, 1.76 s CPU |
+| cold launch to idle, 20 diagrams + 20 `$$` + 40 formulas | 0.62 s wall, 0.56 s CPU |
+| footprint idle: no document / plain / bench | 41–47 MB / 86 MB / 142 MB (peak while opening bench: 441 MB) |
+| footprint after closing bench (in-process probe) | 276.4 MB open → 276.8 MB closed: nothing returned |
+| keystroke CPU, bench (top / middle / end) | 40.7 / 41.5 / 42.8 ms; 9.9 and 19.4 ms at 453 and 911 lines (linear) |
+| keystroke inside a code block | 43.4 ms + 29.4 ms of layout |
+| caret move | 0.13 ms |
+| resize step in-process (bench top / middle / 50 plain lines) | 58 / 60 / 3 ms CPU |
+
+## Findings, ranked (evidence: 1 ms main-thread samples of the real drags, in-process probes)
+
+1. **Resize: the overlays force the whole document's layout on every width step.** A width change invalidates TextKit's
+   layout; plain text is then laid out only as far as the screen needs (hence 120 fps). With cards, the reposition scheduled
+   from `setFrameSize` asks `ensureLayout(0 ..< each card's last line)`, the last card is near the end, so every frame lays
+   out everything: `DiagramOverlay.reposition` is 2,565 ms of 4,527 busy ms, nearly all TextKit. Confirmed.
+2. **Resize in the middle: contiguous layout itself.** With the view scrolled down, `setFrameSize` lays out everything above
+   the screen (1,181 ms; 27.6 ms per step in-process), and the repositions then pay for the rest. Confirmed.
+3. **Resize: every table grid is re-measured on every step** (`TableGridView.relayout`, about 10 %; 5.5 ms per step),
+   and CSV cards about 2 %. Confirmed, minor.
+4. **Window move: isolated stalls of 95–464 ms with tables or cards, none with plain text, while the main thread is idle**
+   (3 % busy, no Downwrite code runs). Not explained yet. Lead: the 25 grids keep about 1,200 cell views with 4,800
+   autoresizing constraints and 16 layer surfaces in the window for the whole document, on screen or not.
+5. **Keystroke: 22 ms whole-document analysis + 16.5 ms whole-document restyle whose diff then writes nothing**, linear in
+   size, the same wherever the caret is. A key inside a code block adds 29 ms of layout.
+6. **Open: 66 % of the main thread's time is TextKit layout**, forced early by the same repositions; grids 276 ms; the
+   analyzer is 67 ms. Diagram and formula drawing is *not* a problem in a release build (0.56 s CPU for 20 + 60).
+7. **Memory: 56 MB more than plain text** (heap 77 MB against 35 MB, layer surfaces 33 MB against 20 MB), a 441 MB peak
+   while opening, and nothing given back when the document closes.
+
+Ruled out by the data: cards re-rendered or re-typeset on a width change (0 renders in 80 steps), the restyle from
+`mathColumnMayHaveChanged` (0.00 ms), WebKit (0 samples), the 1 s file-watch timer, SwiftUI/toolbar work (present, but the
+plain control with the same chrome holds 120 fps), title-bar or background redraws during a move.
+
+## Targets
+
+| measure | baseline | target |
+|---|---|---|
+| bench, resize A and B, view at top: intervals over 1.5× budget | 86–90 % | **≤ 5 %**, median 8.3 ms |
+| bench, resize A and B, view in the middle | 75–77 % | **≤ 10 %** if stage 2 holds; otherwise report the measured floor |
+| bench, move C: worst interval / over | 464 ms / 20–34 % | **≤ 25 ms / ≤ 2 %** if a cause is found; otherwise report |
+| keystroke CPU, bench | 41 ms | **≤ 25 ms** (restyle gone); analyzer wins on top, reported as measured |
+| key inside a code block, extra layout | 29 ms | **≤ 3 ms** |
+| launch `bench.md`: window usable | 1.89 s to idle | first screen ≤ 0.8 s; longest main-thread block ≤ 100 ms after it |
+| footprint, bench open / peak / after close | 142 MB / 441 MB / not returned | ≤ 115 MB / ≤ 250 MB / within 15 MB of before opening |
+
+Reaching 8.3 ms per keystroke on a 2,000-line document needs an incremental analyzer, which is a redesign and out of scope.
+Any target missed is reported with the measured gap and what blocks it; the maintainer decides.
+
+## Order of work
+
+Each stage: implement (Opus subagent), guard test, mutation-check the guard, re-measure with the baseline's tools, commit.
+
+1. **Lazy reposition during live resize.** While `inLiveResize`, the four overlays place (and grids/CSV cards re-measure)
+   only cards whose block is within one screen of the visible rect, asking layout only that far; cards further down are
+   hidden until placed; one full reposition at `viewDidEndLiveResize`. Outside a live resize nothing changes, so
+   `TableLayoutTests` and every `layoutProblems` guard see today's behaviour. Guard: a test that counts the characters
+   laid out by a resize step with the view at the top (bounded by the screen, not the document) and that `layoutProblems`
+   is empty after the resize ends; a CPU-ratio test of a resize step against the plain control.
+2. **Resize in the middle (spike first, half a day at most).** Try non-contiguous layout only between
+   `viewWillStartLiveResize` and `viewDidEndLiveResize`, with the first visible line held in place, contiguous again at
+   the end. Keep it only if the frame table improves and the text on screen does not jump at either end (recorded with
+   `recordGeometry`); `TypingStabilityTests` must stay untouched and green. If it fails, stop and report the floor.
+3. **Window-move stalls.** Reproduce with the frame logger, then bisect by document (tables only, cards only) and by
+   removing off-screen views; fix what is found with the smallest change (likely: no views for grids far from the
+   screen, or cells without autoresizing constraints). No fix without a confirmed cause.
+4. **Keystroke.** (a) After an edit, when the new analysis equals the old one outside the edited lines (compared with
+   the edit's offset shift), call `style(lines:)` for the changed lines instead of `styleAll`; fall back to `styleAll`
+   otherwise. Guard: equivalence with a fresh style over random edits of the fixture corpora, and a CPU-ratio test
+   (key in a long document against a full restyle), both mutation-checked. (b) Find why a key in a code block re-lays
+   out 29 ms and write only what changed. (c) Profile `MarkdownAnalyzer.analyze` on `bench.md` and take only cheap,
+   local wins (repeated per-line work, avoidable re-parses); no structural change.
+5. **Open.** Use stage 1's rule until the first full layout has completed, so the first screen does not wait for the
+   whole document; find the 441 MB peak and remove it if it is ours.
+6. **Memory.** Attribute the 56 MB (heap by class, surfaces by view), bound the caches (highlight tokens, math, diagram
+   renders, CSV parse, card pools), release what off-screen cards hold, and find why a closed document returns nothing.
+7. **Close.** After-numbers with the same tools into `review.md`, the shortest manual repro for the maintainer,
+   `scripts/ci-local.sh --no-e2e` once, no new failures.
+
+## Risks
+
+- Stage 1: a card hidden too long or left stale after the resize ends. The end-of-resize full reposition and the
+  `layoutProblems` guards cover it; the sidebar's width animation is not a live resize and keeps today's path.
+- Stage 2: content jumping when layout mode switches; that is why it is a spike with a stop rule.
+- Stage 4a: a styling input missed by the "unchanged outside the edit" comparison would leave stale attributes. The
+  equivalence test over random edits is the guard, and `styleAll` remains the fallback for anything not proven equal.
+- DW-024 is not touched by stages 1–3; stage 4 changes what a keystroke writes and must keep `TypingStabilityTests` green.
+
+## Proof
+
+`PerfProbeTests` (env `DW_PERF=1`, skipped otherwise) for the in-process numbers; the frame logger, drag driver and
+launch scripts live outside the repo (scratchpad, copied to the sessions' shared notes folder under `perf-pass-tools/`).
+`make-bench-doc.py` in this folder regenerates the documents.
+
+## Deviations
+
+- Stage 1. The reach ("one screen") is `EditorTextView.liveResizeReach()`: the last character of the text a screen's height (at
+  least 200 pt) below the visible rect, the same reach as the CSV/TSV card views; cards *above* the screen are placed and
+  re-measured during the drag as before (contiguous layout lays that text out anyway), so the end of the resize moves nothing
+  on screen. Parked cards are out of sight through `alphaValue` 0 (`NSView.isParked`), not `isHidden`, which keeps meaning
+  "folded / Markdown showing" and decides the reserved room. The live-resize state is the text view's own flag set in
+  `viewWillStartLiveResize`/`viewDidEndLiveResize` (tests call them), with a test seam
+  `placesNearCardsOnlyDuringLiveResize`. CSV cards are re-measured per card whose width differs (all of them outside a live
+  resize, as before). The guard is `LiveResizeTests` (three tests); its middle-of-document test compares with the seam off,
+  because ending a live resize by hand makes `NSTextView` scroll back to its anchor character in both.
+- Stage 1, the turnaround freeze (found in the stage-1 frames, fixed after them): two causes, both measured in a test window on
+  `bench.md` scrolled to the middle. (1) `reservedHeightsChanged` restyled every card's line in one `style(lines:)` call, one
+  begin/endEditing, so one grid whose height changed made the storage report an edited range from the first card to the last
+  (82,682 of 86,238 characters) and TextKit regenerated the glyphs of the whole document (0.8 s a step, with or without the
+  rule); it now restyles only the lines whose room changed, each in its own edit. (2) An attribute edit made during a live
+  resize while the text past the reach is not laid out made the next width step regenerate most of the document's glyphs
+  (0.7 s a step, rule on only); after such a restyle the rest is laid out at once (`finishLayoutAfterLiveResizeEdit`, about
+  15 ms). Guards in `LiveResizeTests`.
+- Item B (not a stage of the original plan; found in stage 1): the text container no longer tracks the view. With
+  `widthTracksTextView` every width step set the container's size twice and threw the whole layout away even when the width
+  came out the same, and the whole-point side inset made the column 719 pt in every window an odd number of points wide.
+  `EditorTextView.updateInsets` now rounds the inset to the backing pixel and sets the container's width itself, only when it
+  changes, so a window wider than the column lays out nothing on a width step (sidebar animation included). The view's first
+  `updateInsets` runs after it is the scroll view's document view (before that, sizing it to its text left it 330 pt below the
+  clip's origin). Guard: `ColumnWidthTests`; `LiveResizeTests`' first test now steps only through widths that change the column,
+  and its CPU-ratio limit is 3.0 (the plain control got cheaper: 4–6 ms against 15–17 ms).
+- Stage 3 (window-move stalls and the grids' share of a resize): grids further than a screen's height from the visible rect are
+  out of the view hierarchy (`TableOverlay.updateAttachment`, on every reposition and on the clip view's bounds change, like the
+  CSV card views); a grid given the keyboard is put back first (`TableGridView.focus`), and one that has it stays. Frames, sizes
+  and reserved room are still kept for every grid, so `layoutProblems` and `reservedHeights` are unchanged. Evidence before the
+  change: an experiment build that took all but two grids out of `bench-tables.md` cut the A-top worst interval from
+  133–163 ms to 52–61 ms and the move (C) worst from 129–169 ms to 19–24 ms. Guard: `GridAttachmentTests`.
+- Stage 2 (spike, not kept): after items A–C a live resize in the middle of `bench.md` runs at 8.3 ms median with 2 % of
+  intervals over 1.5× the budget; every slow interval left is in windows narrower than 780 pt, where each step re-wraps the
+  column. In a test window (release, middle, narrow band) turning on non-contiguous layout during the resize cut AppKit's own
+  layout for the screen from 31 to 12 ms a step, but the step stayed at 51 ms: the overlays place cards above the screen with
+  `ensureLayout` from the start of the text, and a restyle during the drag lays out the rest (item A), so the saving needs a
+  lower bound on the placement reach, ranged layout in all four overlays and a new answer to item A's TextKit behaviour under
+  non-contiguous layout, with the first visible line held at both switches. Stopped there; the measured floor is above.
+- Stage 3, VoiceOver (maintainer's addition): a grid out of the view hierarchy is out of the accessibility tree, so while VoiceOver
+  is on (`NSWorkspace.shared.isVoiceOverEnabled`, observed by KVO so turning it on or off takes effect at once) every grid stays
+  attached, as before stage 3. With VoiceOver on, resizing and moving a window with many tables costs what it did before, by choice.
+  Cards parked during a live resize stay in the tree (alpha 0) and need nothing. Seam `TableOverlay.voiceOverOverride`; guard
+  `GridAttachmentTests.testWithVoiceOverOnEveryGridStaysInTheWindow`.
+- Item V (scrolling after stage 3, measured, no change): real app, continuous pixel scroll at 2,400 pt/s down 6 s and back up, median
+  of 3. At 52b6158 (before stage 3) `bench.md` scrolled at 26.7 ms median, 90 % of intervals over 1.5× the budget, 37 fps, and
+  `bench-tables.md` at 22.0 ms, 95 %, 40 fps; at stage 3 both run at 8.3 ms median, 0 % over, 117–120 fps (worst 17.3 / 12.0 ms),
+  like `plain.md` (8.3 ms, worst 13.3 ms). The title-bar move of `plain.md` has the same 11.5 ms cadence as `bench-tables.md`'s
+  (median 11.5 / 11.6 ms): it is the drag's own pace, not the tables.
+- Stage 4a (keystroke restyle). `StyleChange.between` (Core) compares every array of the old and new analysis as two groups,
+  the records entirely before the edit (equal) and entirely after it (equal once moved by the edit's change in length and line
+  count; a marker's whole-document reveal, which a table's markers have, is the whole new document), in the order the analyzer
+  wrote them (spans and markers are not in document order); every other record dirties the lines it covers, and the markers kept
+  on both sides whose hidden state differs for the new selection dirty theirs. `foldRegions` are not compared (a heading's region
+  runs to the next heading, so nearly every edit changes one): the editor compares the preview state they feed, with reserved
+  heights, collapsed blocks and folds moved through the edit. Beyond a quarter of the lines (or more than 8) it styles everything.
+  Two things the plan did not foresee: (1) the edit cannot be read from the texts (a smallest replacement of a pasted line in front
+  of the same line is an insertion one line later, while the pasted characters carry the typing attributes where they really
+  went), so the coordinator records the storage's own character edits since the text was last analysed (`EditTracker`, from
+  `didProcessEditingNotification`) and checks literally that the texts agree outside them; (2) an overlay sync inside `reanalyze`
+  reported new heights keyed by the new lines while `preview` still held the old ones and restyled lines with that mixed state
+  (the full restyle that followed hid it), so `reservedHeightsChanged` now waits for the restyle at the end of `reanalyze`, and any
+  attribute edit made during the analysis forces a full restyle. Lines are styled on a copy and written through `StyleDiff`
+  restricted to their ranges (DW-024 unchanged). Guards: `IncrementalRestyleTests` (750 random edits over the fixture corpora and a
+  mixed document, storage equal to a full restyle after the selection, the edit and a caret move each; a CPU ratio against a full
+  restyle), `StyleChangeTests` (Core, including a Mirror check that every stored property of the analysis and of its footnote
+  table is decided on).
+- Stage 4b (a key in a code block). Not a run rewritten beyond the line: the typed character got the body look (the coordinator set
+  `typingAttributes` to the base attributes after every restyle and caret move), so in a code block, heading, quote, list item or
+  callout the restyle had to rewrite it in a second edit of the storage, after the text view had laid the line out again, and that
+  edit left the layout of everything below it to be redone (`firstUnlaidCharacterIndex` at the edited line; 28–50 ms on `bench.md`).
+  The typing attributes now take the line-level look of the character before the caret (or the line's first character at its start):
+  font, colour, paragraph, block background, quote and callout bars, never a character's mark or kern and never a hidden look. Guard:
+  `IncrementalRestyleTests.testTypingInsideALineKeepsTheLayoutBelowIt` (one edit, the layout below complete, equal to a full restyle).
+- Stage 4c (analyzer profile, `bench.md`, release, 1 ms samples of a loop of `analyze`, 22.1 ms an analysis): two cmark parses
+  (`MathSyntax.parse` masks the formulas and parses again through `TableTails`; about 34 % together), the formula finder run on each
+  parse to see the set repeat (14 %), the walk (34 %: tables 15 %, of which `TableModel.normalize`'s six substring searches per cell
+  6 %; paragraphs 13 %), and `SourceText.offset(line:column:)` walking each line from its start for every position (10 % self time).
+  Taken: an ASCII line converts a UTF-8 column without walking (`SourceText.asciiLines`), and a cell without a line break or tab skips
+  the six searches; both checked against the code they replace (`AnalyzerFastPathTests`). Measured A/B in one session: 22.1 / 22.3 ms
+  before, 20.5 / 20.4 ms after (median of about 450 analyses each). Left for the maintainer (structural): the second parse.
+- Item G (stage 4a's surviving mutation). Each array `StyleChange.between` compares was dropped in turn (one at a time, against
+  `IncrementalRestyleTests` and `StyleChangeTests`): `lines`, `spans`, `footnotes.notes` and `footnotes.references` are caught; the
+  other 18 survive, and a search over about 3,000 random local edits of the fixture corpora (dirty lines with and without each
+  compare) found none of them deciding a line except `markers`, `tables`, `definitionLists` and `unusedDefinitions` in a few edits
+  each, all through the order-based matching (a run of unchanged records between the matched prefix and suffix). Each is covered by a
+  span, marker or line field the analyzer writes over the same lines from the same text; the compares stay (they can only add dirty
+  lines) with a note on each saying what covers it. `codeBlocks` gets the info-word and placement case
+  (`testRenamingAFencesLanguageRecoloursTheWholeBlock`, `testRenamingAFencesLanguageRestylesTheWholeBlock`), which the `.codeBlock`
+  span also decides: the record's range is that span's range by construction.
+- Stage 5 (opening). Measured at 581c2b5 (release, real app, `bench.md`, 5 runs; "first screen" = the first display-link tick on
+  the main run loop at which the window is up and the laid-out text reaches the bottom of the visible rect, logged by an injected
+  dylib that also logs the tick gaps and the footprint): two modes. In 4 runs of 5 every table grid was drawn at the first display,
+  wherever it was (a grid was added to the text view when it was made, and the first `updateAttachment` came after that display:
+  25 grid backing stores, 225 MB of IOSurfaces, peak footprint 444 MB, 2.5 s of CPU); in the other the whole-document layout forced
+  by the first reposition (cards placed up to the last one) blocked the main thread for 400 ms right after the first screen. Taken:
+  (1) a new grid is not in the view hierarchy until `updateAttachment` puts it there (placed, not parked, non-empty frame near the
+  screen), and diagram, image and formula cards and the `[TOC]` card follow the same rule (`EditorCoordinator.updateCardAttachment`,
+  run after each overlay places its cards and on scrolling; every card while VoiceOver runs; HTML cards always, their web view
+  measures the page); (2) until TextKit reports the end of its first full layout (`didCompleteLayoutFor…atEnd:`), the overlays place
+  only what is within `placementReach` (the live-resize reach, renamed from `liveResizeReach`), and TextKit's background layout lays
+  the rest out in slices; (3) grids and CSV cards are measured for `EditorTextView.expectedColumnWidth`, the readable width until the
+  view is in a window: they were measured at the initial 600 pt view width and all measured again for the real column at the first
+  reposition, which also changed the room they reserve under the first screen and re-laid out the document from the first grid down;
+  (4) a grid cell sets its accessibility names and selection colour only when they change (a quarter of building the grids).
+  Guards: `OpeningTests` (five tests; mutations: the reach ignoring the first layout, grids added when made, every card attached, the
+  end of layout not ending the wait, measuring at the view's width, the selection colour set once: each fails; setting the names only
+  once survives and is equivalent, since `TableGridView.apply` keeps cell views by index). `TOCCardTests.testCardListsTheHeadings…`
+  now waits for the card's placement before checking it is in the text view. Not done: building a grid's cell views only when it is
+  first near the screen (needs a measurer without views; the cell views are most of what is left before the first screen).
+- Stage 6 (memory). In the real app (release, `bench.md`, the window closed with `performClose:` from an injected dylib: AppleScript's
+  `close window 1` does not close a SwiftUI document window, so the earlier "nothing returned" probe never closed it) and in a test
+  window: every grid, card and CSV card view still in the window when it closed stayed alive (a notification block that
+  `-[NSView _commonAwake]` registers holds such a view strongly; views with accessibility properties set, as ours all have; macOS
+  27.2), and the text storage and layout manager of every cell text view that was never in a window outlived the cell (207–211 of
+  1,060). Taken: `EditorCoordinator.windowWillClose` (on the window's `willCloseNotification`) takes every grid and card out of the
+  text view and stops the file check, nothing is put back after it, and `TableGridView`'s `deinit` takes each cell's text system
+  apart; the coordinator's `deinit` also removes its storage, close and activation observers. Guard: `EditorLifetimeTests` (weak
+  references to the coordinator, text view, storage, layout manager, container, styler, four overlays, scroll view, window, every
+  grid, card and cell text system; mutations: views left in the window at close, cell text systems left: each fails). Measured, not
+  kept: `malloc_zone_pressure_relief` after a close returned nothing (the dirty pages are fragmented: 66 MB of small-zone pages hold
+  24 MB of live allocations after closing `bench.md`). Caches checked, none unbounded: `DiagramRenderer` (shared, 64 entries / 8 MB),
+  `DataTableSyntax` (shared, 1,024 entries / 16 MB of code), `HighlightCache`, `MathCache` and the math overlay's cache (per editor,
+  freed with it), `embeddedImages` (per editor, 64), the CSV card view pool (per editor, 6); `Emoji.table`, `DiagramFonts`,
+  `InterWidths` are fixed tables.
+- Review follow-ups to stages 5 and 6. (1) The opening rule had a hole: while waiting for the first full layout a card past the reach
+  was placed only by a reposition, and scrolling ran only the attachment, which skips parked cards, so a scroll (or a contents click,
+  a `#fragment` jump, Find) into text laid out before TextKit's end-of-layout callback left the cards there invisible until the end
+  came, or for good if it never did (background layout paused). Now, while `placesOnlyNearCards` (the wait or a live resize), the
+  clip view's bounds change also schedules a reposition (coalesced); `placementReach` ends the wait itself when it finds
+  `firstUnlaidCharacterIndex() >= length`; and the wait ends after `fullLayoutWaitLimit` (5 s) whatever happens. Guards: three
+  `OpeningTests` with background layout off (scrolled into laid-out text, both screens placed and the four `layoutProblems`, now
+  able to check only the lines in view, empty; the text laid out with the layout manager's delegate removed, so no callback; the
+  limit at 0.3 s); each fails under its mutation. (2) Re-showing a closed editor: the app has one `DocumentGroup` scene per
+  document, no window controller, never re-shows or re-closes a window and sets no `isReleasedWhenClosed`; AppKit posts
+  `willCloseNotification` only from `close()`, which tabbing (merge, move to a new window) and full screen do not call, and state
+  restoration makes new scenes and views. So no path is known, but the editor now recovers if its view is put in a window again:
+  `viewDidMoveToWindow` → `watchForClosing` reopens it (file check restarted, cards unparked, reposition) and watches the new
+  window. A window closed and then shown again *as the same window* is not covered (the view does not move); nothing does that.
+  Guard: `EditorLifetimeTests.testAnEditorShownInAWindowAgainAfterItsWindowClosedComesBack`. The close test is now synchronous
+  and spins the run loop in a pool of its own each turn: in an async test what the run loop autoreleases while the test waits
+  is drained only after the test, and `leaks --traceTree` showed the "leaked" cell storages held by autorelease pool pages only.
+- Live resize and window move regressed in stage 5 (e62b02b; final measurement: `bench.md` corner drag at the top 4–10 dropped
+  frames at 581c2b5, 271–385 at HEAD; title-bar move 5 → 48–58), with no more of our CPU in the main-thread samples. Cause: AppKit's
+  `-[NSTextView _setSuperview:]` registers a text view whose superview is not a clip view for `NSViewFrameDidChangeNotification`
+  from *every* view (`_anyViewFrameChangedWithNotification:`, no object), after `viewDidMoveToSuperview` has run. Stage 5 stopped
+  putting a new grid into the text view before its cells were added (empirically, cells added to a grid that was in the editor
+  were not registered: 23 dropped frames with only that put back), so every cell of every grid (about 1,100 on `bench.md`) was
+  called on each frame change anywhere: 90–250 µs per notification in the app, hundreds of notifications per resize step. Not the
+  card attachment, the opening wait, `expectedColumnWidth` or the cell-configure change: each was put back behind a switch in one
+  experiment build and none changed the count (227–237 dropped). Fix: `TableGridView.apply` calls
+  `TableCellView.stopWatchingEveryViewsFrame()` (removes the cell as observer of that notification) right after adding a cell; a
+  cell is never in a clip view. Guard: `GridAttachmentTests.testTableCellsDoNotWatchEveryViewsFrame` (thread CPU of 4,000
+  frame-change posts for an unrelated view after opening 40 tables, scrolling and a live-resize step, against the same posts before
+  the document existed; limit 4×; ratio 126–131 without the call).

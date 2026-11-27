@@ -212,9 +212,10 @@ enum SelfTest {
         }
 
         // 5. Mermaid is drawn natively into a card (no web view: the card's canvas holds the renderer's drawing) and the source collapses.
-        let diagram = await waitUntil(timeout: 30) { tv.subviews.contains { ($0 as? DiagramView)?.drawing != nil } }
+        // (Through the overlay, not `tv.subviews`: a card far from the screen is out of the view hierarchy, 2026-11-27-perf-pass stage 5.)
+        let diagram = await waitUntil(timeout: 30) { coordinator.overlay.diagramViews.contains { $0.drawing != nil } }
         check(diagram, "mermaid diagram drawn into a card")
-        if let card = tv.subviews.compactMap({ $0 as? DiagramView }).first(where: { $0.drawing != nil }),
+        if let card = coordinator.overlay.diagramViews.first(where: { $0.drawing != nil }),
            let block = coordinator.analysis.previewBlocks.first(where: { if case .mermaid = $0.kind { return true } else { return false } }) {
             check(card.frame.height > 80 && card.frame.width > 200, "diagram card has a sensible frame", detail: "\(card.frame)")
             tv.setSelectedRange(NSRange(location: 0, length: 0))
@@ -347,8 +348,8 @@ enum SelfTest {
             shots.append(file.lastPathComponent)
             check(ok, "screenshot of real window (\(theme.rawValue))", detail: ok ? "" : "screencapture unavailable; see in-process snapshots")
             // The theme change redraws the card from the renderer's cache or its thread; wait for the canvas, not for a web view.
-            _ = await waitUntil(timeout: 10) { tv.subviews.contains { ($0 as? DiagramView)?.drawing != nil } }
-            if let card = tv.subviews.compactMap({ $0 as? DiagramView }).first(where: { $0.drawing != nil }) {
+            _ = await waitUntil(timeout: 10) { coordinator.overlay.diagramViews.contains { $0.drawing != nil } }
+            if let card = coordinator.overlay.diagramViews.first(where: { $0.drawing != nil }) {
                 tv.scrollToVisible(card.frame.insetBy(dx: 0, dy: -150))
                 try? await Task.sleep(nanoseconds: 900_000_000)
                 _ = capture(window: window, to: outDir.appendingPathComponent("window-\(theme.rawValue)-diagram.png"))
@@ -504,7 +505,7 @@ enum SelfTest {
             }
             check(runs == 1 && mono, "the source view is one plain monospaced style (\(theme.rawValue))", detail: "\(runs) runs, mono \(mono)")
             check(coordinator.tableOverlay.grids.isEmpty && !tv.subviews.contains { $0 is TableGridView }, "no table grids in the source view (\(theme.rawValue))")
-            check(!tv.subviews.contains { $0 is DiagramView }, "no diagram or image cards in the source view (\(theme.rawValue))")
+            check(coordinator.overlay.diagramViews.isEmpty && !tv.subviews.contains { $0 is DiagramView }, "no diagram or image cards in the source view (\(theme.rawValue))")
             _ = capture(window: window, to: outDir.appendingPathComponent("window-\(theme.rawValue)-source.png"))
             tv.scrollRangeToVisible((tv.string as NSString).range(of: "| Shortcut"))
             try? await Task.sleep(nanoseconds: 500_000_000)

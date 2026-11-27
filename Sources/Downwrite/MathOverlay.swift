@@ -204,7 +204,7 @@ final class MathOverlay {
                 view = e.view
             } else {
                 view = MathCardView(frame: NSRect(x: column.x, y: 0, width: width, height: 1))
-                tv.addSubview(view)
+                view.isParked = true                   // (in the text view once placed near the screen: `updateCardAttachment`)
             }
             view.isHidden = hiddenLines.contains(line)
             if let note {
@@ -226,10 +226,13 @@ final class MathOverlay {
         guard let tv = textView, let lm = tv.layoutManager, let analysis, let storage = tv.textStorage,
               storage.length > 0, analysis.length == storage.length else { return }
         let col = column
+        let reach = entries.isEmpty ? nil : tv.placementReach()      // (during a live resize, the cards past it wait for its end)
         var changed = false
         for block in analysis.previewBlocks {
             guard case .math = block.kind, var e = entries[block.firstLine],
                   block.lastLine < analysis.lines.count, !hiddenLines.contains(block.firstLine) else { continue }
+            if let reach, analysis.lines[block.lastLine].range.location > reach { e.view.isParked = true; continue }
+            e.view.isParked = false
             let reserved: CGFloat
             if let note = e.note {
                 reserved = noteReserve(note, width: col.width)             // (a note wraps at the column)
@@ -243,6 +246,7 @@ final class MathOverlay {
                                width: col.width, height: reserved - Self.gap)
             if e.view.frame != frame { e.view.frame = frame; e.view.needsDisplay = true }
         }
+        tv.coordinator?.updateCardAttachment()
         if changed { onReservedHeightsChanged?() }
     }
 
@@ -256,7 +260,8 @@ final class MathOverlay {
 
     /// Disagreements between the cards and the text: a card not directly under its block's last line, not as wide as the column, a
     /// formula drawn outside the column, cards that overlap. Empty when everything is in place.
-    func layoutProblems(analysis: MarkdownAnalysis) -> [String] {
+    /// `lines`: only the blocks whose last line is in it (what is in view; nil checks every block).
+    func layoutProblems(analysis: MarkdownAnalysis, lines: ClosedRange<Int>? = nil) -> [String] {
         guard let tv = textView, let lm = tv.layoutManager, let storage = tv.textStorage, storage.length > 0,
               analysis.length == storage.length else { return [] }
         let col = column
@@ -265,6 +270,7 @@ final class MathOverlay {
         for block in analysis.previewBlocks {
             guard case .math = block.kind, let e = entries[block.firstLine], block.lastLine < analysis.lines.count,
                   !hiddenLines.contains(block.firstLine) else { continue }
+            if let lines, !lines.contains(block.lastLine) { continue }
             let expectedY = lastLineBottom(block, analysis: analysis, lm: lm, length: storage.length) + tv.textContainerOrigin.y + 4
             let frame = e.view.frame
             if abs(frame.minY - expectedY) > 1 { out.append("math card for line \(block.firstLine) is at y \(Int(frame.minY)), its text ends at \(Int(expectedY))") }

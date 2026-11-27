@@ -19,16 +19,24 @@ enum StyleDiff {
     /// the runs of one without (syntax highlighting, finishing pass: 0.26 s of a debug keystroke for 60,000 runs).
     @discardableResult
     static func apply(_ styled: NSAttributedString, to storage: NSTextStorage) -> Int {
+        apply(styled, to: storage, in: [NSRange(location: 0, length: min(styled.length, storage.length))])
+    }
+
+    /// The same, looking only inside `ranges` (sorted, not overlapping): what an edit restyled line by line can have changed.
+    @discardableResult
+    static func apply(_ styled: NSAttributedString, to storage: NSTextStorage, in ranges: [NSRange]) -> Int {
         let length = min(styled.length, storage.length)
         guard length > 0 else { return 0 }
         var writes: [(range: NSRange, attributes: CFDictionary)] = []
         let source = styled as CFAttributedString, target = storage as CFAttributedString
         let compare = styled.length == storage.length              // (different texts: a programming error; write everything rather than guess)
-        var location = 0
-        while location < length {
+        for region in ranges {
+        let regionEnd = min(NSMaxRange(region), length)
+        var location = max(0, region.location)
+        while location < regionEnd {
             var run = CFRange()
             guard let wanted = CFAttributedStringGetAttributes(source, location, &run) else { break }
-            let end = max(location + 1, min(run.location + run.length, length))
+            let end = max(location + 1, min(run.location + run.length, regionEnd))
             guard compare else { writes.append((NSRange(location: location, length: end - location), wanted)); location = end; continue }
             var p = location
             var pending: NSRange?                                  // the differing stretch of this run so far
@@ -46,6 +54,7 @@ enum StyleDiff {
             }
             if let r = pending { writes.append((r, wanted)) }
             location = end
+        }
         }
         guard !writes.isEmpty else { return 0 }
         storage.beginEditing()

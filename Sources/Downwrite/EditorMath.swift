@@ -50,6 +50,7 @@ extension EditorCoordinator {
         isStyling = true
         styler.style(lines: lines, storage: storage, analysis: analysis, selection: tv.selectedRange(), preview: preview)
         isStyling = false
+        tv.finishLayoutAfterLiveResizeEdit()           // (see there: an edit during a live resize, with the tail not laid out)
         scheduleReposition()
     }
 

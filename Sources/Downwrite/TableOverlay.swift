@@ -19,9 +19,43 @@ final class TableOverlay {
     /// that: nothing is shown in its place.
     private(set) var hiddenLines = FoldedLines()
 
+    private var scrollObserver: NSObjectProtocol?
+    private var voiceOverObservation: NSKeyValueObservation?
+
+    /// Test seam for "VoiceOver is on" (nil: ask the system). Setting it acts like VoiceOver being turned on or off.
+    var voiceOverOverride: Bool? { didSet { voiceOverChanged() } }
+
+    /// While VoiceOver runs every grid stays in the view hierarchy: a grid taken out of it is out of the accessibility tree too, so
+    /// VoiceOver could not reach the tables off screen. With VoiceOver on, resizing and moving a window with many tables costs what it
+    /// did before grids were detached, by choice.
+    var keepsEveryGridAttached: Bool { voiceOverOverride ?? NSWorkspace.shared.isVoiceOverEnabled }
+
     init(coordinator: EditorCoordinator, textView: EditorTextView) {
         self.coordinator = coordinator
         self.textView = textView
+        // Grids are in the view hierarchy only near what is on screen (`updateAttachment`), so scrolling decides which ones are. While
+        // only the cards near the screen are placed (opening, a live resize), the ones a scroll brings near it are parked and only a
+        // reposition places them, so a scroll then schedules one (coalesced).
+        if let clip = textView.enclosingScrollView?.contentView {
+            clip.postsBoundsChangedNotifications = true
+            scrollObserver = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if self.textView?.placesOnlyNearCards == true { self.coordinator.scheduleReposition() }
+                    self.updateAttachment()
+                }
+            }
+        }
+        // Turning VoiceOver on or off takes effect at once, without a relaunch.
+        voiceOverObservation = NSWorkspace.shared.observe(\.isVoiceOverEnabled) { [weak self] _, _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.voiceOverChanged() } }
+        }
+    }
+
+    private func voiceOverChanged() { updateAttachment() }
+
+    deinit {
+        if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
     }
 
     var styler: MarkdownStyler { coordinator.styler }
@@ -31,10 +65,7 @@ final class TableOverlay {
     /// (None in the source view, which shows every table as plain Markdown.)
     var gridBlocks: [TableBlock] { coordinator.sourceMode ? [] : analysis.tables.filter(\.isGrid) }
 
-    private var availableWidth: CGFloat {
-        guard let tv = textView else { return 600 }
-        return max(200, tv.bounds.width - tv.textContainerInset.width * 2)
-    }
+    private var availableWidth: CGFloat { textView?.expectedColumnWidth ?? 600 }
 
     /// True while the keyboard focus is inside any grid.
     var hasFocus: Bool { grids.contains { $0.hasFocus } }
@@ -66,8 +97,10 @@ final class TableOverlay {
             if k < grids.count {
                 grid = grids[k]
             } else {
+                // Not in the text view until it is placed near the screen (`updateAttachment`): a grid in the window is drawn into its own
+                // backing store at the next display wherever it is, and drawing all 25 grids of `bench.md` at once on opening was a
+                // 225 MB peak of surfaces.
                 grid = TableGridView(overlay: self, model: model)
-                tv.addSubview(grid)
                 grids.append(grid)
                 created = true
             }
@@ -122,12 +155,17 @@ final class TableOverlay {
         guard blocks.count == grids.count else { return }
         let origin = tv.textContainerOrigin
         let width = availableWidth
+        // During a live resize the grids past the reach are neither measured nor placed (that would lay the text out that far) until
+        // it ends; they keep the room they reserve (`isHidden` is not touched) and are parked out of sight meanwhile.
+        let reach = grids.isEmpty ? nil : tv.placementReach()
         var heightChanged = false
         for (k, block) in blocks.enumerated() {
             let grid = grids[k]
             guard !grid.isHidden, block.lastLine < analysis.lines.count else { continue }
-            if abs(grid.maxTableWidth - width) > 0.5, grid.relayout(maxTableWidth: width) { heightChanged = true }
             let line = analysis.lines[block.lastLine]
+            if let reach, line.range.location > reach { grid.isParked = true; continue }
+            grid.isParked = false
+            if abs(grid.maxTableWidth - width) > 0.5, grid.relayout(maxTableWidth: width) { heightChanged = true }
             // Non-contiguous layout can report stale estimates for unlaid text; make everything above exact.
             lm.ensureLayout(forCharacterRange: NSRange(location: 0, length: min(total, NSMaxRange(line.range))))
             let glyph = lm.glyphIndexForCharacter(at: min(max(0, line.range.location), total - 1))
@@ -138,13 +176,43 @@ final class TableOverlay {
                                height: grid.totalHeight)
             if grid.frame != frame { grid.frame = frame }
         }
+        updateAttachment()
         if heightChanged { onReservedHeightsChanged?() }
     }
+
+    // MARK: Attachment
+
+    /// Keeps in the text view only the grids within a screen's height of the visible rect (and one that has the keyboard); the others
+    /// are taken out of the view hierarchy and keep their model, size, frame and room. Every grid is a stack of text views (one per
+    /// cell, about 1,100 views for 25 tables), and AppKit walks every view in the window on each step of a resize or move and posts
+    /// geometry notifications for it: the largest cost of resizing a document with many tables, and the window-move stalls. The
+    /// frames are still kept up to date by `reposition` (from the layout, not from the view), so a grid comes back in place.
+    func updateAttachment() {
+        guard let tv = textView, !coordinator.isClosed else { return }
+        let near = tv.nearVisibleRect
+        let all = keepsEveryGridAttached
+        for grid in grids {
+            // (A grid never placed has an empty frame at the origin, which `intersects` counts as inside.)
+            let wanted = all || grid.hasFocus || (!grid.isParked && !grid.frame.isEmpty && grid.frame.intersects(near))
+            if wanted, grid.superview == nil { tv.addSubview(grid) }
+            else if !wanted, grid.superview != nil { grid.removeFromSuperview() }
+        }
+        coordinator.updateCardAttachment()          // (the other cards follow the same rule: scrolling and VoiceOver reach them here)
+    }
+
+    /// Puts `grid` back into the text view at once (it is about to take the keyboard).
+    func attach(_ grid: TableGridView) {
+        if grid.superview == nil, let tv = textView { tv.addSubview(grid) }
+    }
+
+    /// Grids that are in the view hierarchy now (tests).
+    var attachedGrids: [TableGridView] { grids.filter { $0.superview != nil } }
 
     /// Every way a visible grid disagrees with the text around it (empty means consistent): wrong column width, not
     /// lined up with the text column, wrong reserved height, or overlapping the paragraph below. Used by tests and the
     /// end-to-end run; it never changes anything.
-    func layoutProblems() -> [String] {
+    /// `lines`: only the blocks whose last line is in it (what is in view; nil checks every block).
+    func layoutProblems(lines: ClosedRange<Int>? = nil) -> [String] {
         guard let tv = textView, let lm = tv.layoutManager, let storage = tv.textStorage else { return ["no text view"] }
         let total = storage.length
         guard total > 0, analysis.length == total else { return ["analysis is stale (\(analysis.length) vs \(total) characters)"] }
@@ -156,6 +224,7 @@ final class TableOverlay {
         for (k, block) in blocks.enumerated() {
             let grid = grids[k]
             guard !grid.isHidden, block.lastLine < analysis.lines.count else { continue }
+            if let lines, !lines.contains(block.lastLine) { continue }
             let line = analysis.lines[block.lastLine]
             lm.ensureLayout(forCharacterRange: NSRange(location: 0, length: min(total, NSMaxRange(line.range))))
             let glyph = lm.glyphIndexForCharacter(at: min(max(0, line.range.location), total - 1))

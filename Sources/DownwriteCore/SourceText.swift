@@ -10,26 +10,34 @@ struct SourceText {
     private(set) var lineContentEnds: [Int] = []
     /// End of each line including its terminator (== next start).
     private(set) var lineEnds: [Int] = []
+    /// Whether each line's content is ASCII only, where a UTF-8 column is a UTF-16 offset (2026-11-27-perf-pass, stage 4c: converting
+    /// a column walked the line from its start on every call, a tenth of an analysis).
+    private(set) var asciiLines: [Bool] = []
 
     init(_ string: String) {
         units = Array(string.utf16)
         let n = units.count
         var i = 0
+        var ascii = true
         while i < n {
             let c = units[i]
             if c == 10 {
                 lineContentEnds.append(i); i += 1
                 lineEnds.append(i); lineStarts.append(i)
+                asciiLines.append(ascii); ascii = true
             } else if c == 13 {
                 lineContentEnds.append(i)
                 i += (i + 1 < n && units[i + 1] == 10) ? 2 : 1
                 lineEnds.append(i); lineStarts.append(i)
+                asciiLines.append(ascii); ascii = true
             } else {
+                if c >= 0x80 { ascii = false }
                 i += 1
             }
         }
         lineContentEnds.append(n)
         lineEnds.append(n)
+        asciiLines.append(ascii)
     }
 
     var lineCount: Int { lineStarts.count }
@@ -40,6 +48,7 @@ struct SourceText {
         let li = min(max(line - 1, 0), lineCount - 1)
         let start = lineStarts[li], end = lineContentEnds[li]
         var bytes = column - 1
+        if asciiLines[li] { return min(bytes <= 0 ? start : (bytes <= end - start ? start + bytes : lineEnds[li]), length) }
         var p = start
         while bytes > 0 && p < end {
             let u = units[p]
@@ -56,6 +65,9 @@ struct SourceText {
     func offset(from start: Int, utf8 bytes: Int) -> Int {
         let li = lineIndex(containing: start)
         var remaining = bytes
+        if asciiLines[li], start >= lineStarts[li] {
+            return min(remaining <= 0 ? start : (remaining <= lineContentEnds[li] - start ? start + remaining : lineEnds[li]), length)
+        }
         var p = start
         while remaining > 0 && p < lineContentEnds[li] {
             let u = units[p]

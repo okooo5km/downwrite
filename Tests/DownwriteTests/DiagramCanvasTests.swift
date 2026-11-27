@@ -20,7 +20,8 @@ final class DiagramCanvasTests: XCTestCase {
 
     private static let lightPalette = Palette.palette(for: .light)
 
-    private func cards(_ h: EditorHarness) -> [DiagramView] { h.textView.subviews.compactMap { $0 as? DiagramView } }
+    /// Every card, in the window or not (a card is in the text view only once placed near the screen: 2026-11-27-perf-pass, stage 5).
+    private func cards(_ h: EditorHarness) -> [DiagramView] { h.coordinator.overlay.diagramViews }
 
     private func webViews(in view: NSView) -> [WKWebView] {
         (view as? WKWebView).map { [$0] } ?? view.subviews.flatMap { webViews(in: $0) }

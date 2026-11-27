@@ -160,9 +160,31 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     /// then steps over, instead of the fold being opened.
     var isMovingCaret = false
 
-    private var settings: EditorSettings?
+    private(set) var settings: EditorSettings?
     var preview = PreviewState()
-    private var lastHidden = Set<Int>()
+    /// The markers hidden in the storage as it was last styled (indices into `analysis.markers`).
+    var lastHidden = Set<Int>()
+    /// What the storage was last fully styled with (nil in the source view): an edit is restyled line by line only when it is unchanged.
+    var styledStamp: StyleStamp?
+    /// Test seams (EditorIncrementalStyle.swift): turn the line-by-line restyle of an edit off, count which path edits took, and time
+    /// the restyle step of an edit (the closure runs it).
+    var incrementalRestyleEnabled = true
+    var incrementalRestyles = 0
+    var fullRestyles = 0
+    var restyleTimer: ((() -> Void) -> Void)?
+    /// Why the last edit was restyled in full (nil after a line-by-line restyle); for tests.
+    var lastFullRestyleReason: String?
+    /// The lines the last line-by-line restyle styled; for tests.
+    var lastDirtyLines: IndexSet?
+    /// The characters edited in the storage since `analyzedText` was read (EditorIncrementalStyle.swift).
+    var editedSinceStyle = EditTracker()
+    var storageEditObserver: NSObjectProtocol?
+    /// True from the start of `reanalyze` to its restyle: the overlays' syncs can report new heights then, keyed by the new lines while
+    /// `preview` still holds the old ones, so those restyles wait for the one at the end (which reads the new heights).
+    var isReanalyzing = false
+    private var heightsChangedDuringAnalysis = false
+    /// Attribute-only edits of the storage made while `isReanalyzing` (none is expected): any makes the restyle a full one.
+    var styleWritesDuringAnalysis = 0
     var isStyling = false
     private var repositionScheduled = false
     /// A width change's math restyle is waiting for the next turn of the run loop (`scheduleMathColumnCheck`, EditorMath.swift).
@@ -181,7 +203,10 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     }
 
     deinit {
-        if let observer = imageCloseObserver { NotificationCenter.default.removeObserver(observer) }
+        for observer in [imageCloseObserver, closeObserver, storageEditObserver, activationObserver].compactMap({ $0 }) {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        fileTimer?.invalidate()
         footnoteHoverTimer?.invalidate()
         for observer in [footnoteResignObserver, footnoteScrollObserver].compactMap({ $0 }) { NotificationCenter.default.removeObserver(observer) }
         if let monitor = footnoteKeyMonitor { NSEvent.removeMonitor(monitor) }
@@ -212,9 +237,12 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         mathOverlay.onReservedHeightsChanged = { [weak self] in self?.reservedHeightsChanged() }
         tocOverlay = TOCCardOverlay(coordinator: self, textView: tv)
         tv.string = initialText
+        tv.beginAwaitingFullLayout()               // (cards far below wait for TextKit's first full layout: `placementReach`)
+        observeStorageEdits()
         applyChrome()
         reanalyze()
         startWatchingFile()
+        watchForClosing(tv.window)                 // (when the view is already in its window; otherwise `viewDidMoveToWindow` does it)
     }
 
     private func applySettings(_ s: EditorSettings) {
@@ -282,6 +310,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     /// whenever the app comes back to the front, and reloads it.
     private func startWatchingFile() {
         guard fileTimer == nil else { return }
+        if let activationObserver { NotificationCenter.default.removeObserver(activationObserver) }   // (a reopened editor)
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
                 guard let self, self.textView != nil else { timer.invalidate(); return }
@@ -366,6 +395,10 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         guard let tv = textView else { return }
         let text = tv.string
         let previous = analysis
+        let before = StyledState(analysis: previous, text: analyzedText, preview: preview, hidden: lastHidden)
+        let wasReanalyzing = isReanalyzing
+        isReanalyzing = true
+        styleWritesDuringAnalysis = 0
         closeFootnotePopover()                    // (its reference belongs to the old text)
         analysis = MarkdownAnalyzer.analyze(text)
         carryFolds(from: previous, previousText: analyzedText, to: text)
@@ -394,7 +427,13 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         tocOverlay.sync(blocks: sourceMode ? [] : analysis.tocBlocks, rows: tableOfContents.rows)
         preview.heights = sourceMode ? [:] : combinedHeights()
         preview.collapsed = sourceMode ? [] : collapsedBlocks(selection: tv.selectedRange())
-        restyleAll()
+        isReanalyzing = wasReanalyzing
+        restyle(since: before)                    // (only the lines an edit can change, when that is proven: EditorIncrementalStyle.swift)
+        editedSinceStyle = EditTracker()          // (what was edited since `analyzedText`, which is now this text)
+        if heightsChangedDuringAnalysis, !isReanalyzing {
+            heightsChangedDuringAnalysis = false
+            tv.finishLayoutAfterLiveResizeEdit()
+        }
         syncCodeBlocks()                          // (after the restyle: the copy controls sit on the cards it lays out)
         syncActiveCallout()                       // (silently: an edit, undo or reload is not a move into a callout)
         scheduleFootnoteMenuPublish()
@@ -449,6 +488,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         let sel = tv.selectedRange()
         if sourceMode {
             styler.styleSource(storage: storage)
+            styledStamp = nil
             lastHidden = []
             tv.typingAttributes = styler.sourceAttributes()
             scheduleReposition()
@@ -456,8 +496,9 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         }
         syncMathColumn()                          // (formulas are scaled to the column: EditorMath.swift)
         styler.styleAll(storage: storage, analysis: analysis, selection: sel, preview: preview)
+        styledStamp = styleStamp
         lastHidden = analysis.hiddenMarkerIndices(selection: sel)
-        tv.typingAttributes = styler.baseAttributes()
+        tv.typingAttributes = typingAttributes(at: sel)
         scheduleReposition()
     }
 
@@ -480,14 +521,93 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     }
 
     private func reservedHeightsChanged() {
+        if isReanalyzing { heightsChangedDuringAnalysis = true; return }      // (the restyle at its end reads the new heights)
         guard !sourceMode, let tv = textView, let storage = tv.textStorage, analysis.length == storage.length else { return }
+        let old = preview.heights
         preview.heights = combinedHeights()
-        let lines = Set(analysis.previewBlocks.map(\.lastLine)).union(analysis.tables.filter(\.isGrid).map(\.lastLine))
-            .union(analysis.tocBlocks.map(\.line))
+        // Only the lines whose room changed, each in its own edit. `style(lines:)` writes every line it is given inside one
+        // begin/endEditing, so the storage reported one edited range from the first card's line to the last card's, and TextKit threw
+        // away the glyphs and layout of nearly the whole document whenever one grid's height changed (a resize that re-wraps the
+        // grids: a 0.8 s step, a 1–4 s freeze in a live resize in the middle of a long document).
+        var lines = Set<Int>()
+        for key in Set(old.keys).union(preview.heights.keys) where old[key] != preview.heights[key] {
+            lines.insert(analysis.collapsibleExtent(containingLine: key)?.last ?? key)
+        }
         isStyling = true
-        styler.style(lines: lines, storage: storage, analysis: analysis, selection: tv.selectedRange(), preview: preview)
+        for line in lines.sorted() {
+            styler.style(lines: [line], storage: storage, analysis: analysis, selection: tv.selectedRange(), preview: preview)
+        }
         isStyling = false
+        if !lines.isEmpty { tv.finishLayoutAfterLiveResizeEdit() }
         scheduleReposition()
+    }
+
+    /// Shows every card parked during a live resize (`NSView.isParked`) again, at once, whether or not the reposition that follows
+    /// can place it: each overlay's `reposition` returns early while the analysis is stale (text typed or reloaded during the drag, a
+    /// big document's debounced analysis pending), and a card must never stay invisible until some later reposition happens to run.
+    func unparkAllCards() {
+        guard overlay != nil, mathOverlay != nil, tableOverlay != nil, tocOverlay != nil else { return }
+        let views: [NSView] = overlay.diagramViews + mathOverlay.cards + tableOverlay.grids + tocOverlay.cards
+        for view in views where view.isParked { view.isParked = false }
+    }
+
+    /// Keeps in the text view only the card views near the screen (`EditorTextView.setCard`), placed ones only (a parked card waits
+    /// for its place), every one while VoiceOver runs (a view out of the hierarchy is out of the accessibility tree), and HTML cards
+    /// always. Runs after each overlay places its cards and whenever the grids' attachment is updated (scrolling, VoiceOver).
+    func updateCardAttachment() {
+        guard !isClosed, let tv = textView, overlay != nil, mathOverlay != nil, tocOverlay != nil, tableOverlay != nil else { return }
+        let near = tv.nearVisibleRect
+        let all = tableOverlay.keepsEveryGridAttached
+        func wanted(_ v: NSView) -> Bool { all || (!v.isParked && !v.frame.isEmpty && v.frame.intersects(near)) }
+        for (v, always) in overlay.attachableViews { tv.setCard(v, attached: always || wanted(v)) }
+        for v in mathOverlay.cards { tv.setCard(v, attached: wanted(v)) }
+        for v in tocOverlay.cards { tv.setCard(v, attached: wanted(v)) }
+    }
+
+    /// True once the editor's window has closed: nothing is put back into it.
+    private(set) var isClosed = false
+    private var closeObserver: NSObjectProtocol?
+
+    private weak var watchedWindow: NSWindow?
+
+    /// Watches the window the text view is in for closing, and reopens the editor if its view is shown in a window again after one
+    /// closed. Nothing in the app does that (one `DocumentGroup` scene per document, no window controller, no re-shown window;
+    /// tabbing and full screen keep the same window and post no close), but if AppKit or SwiftUI ever puts the view in a window again
+    /// the cards and the file check come back instead of staying stripped for good.
+    func watchForClosing(_ window: NSWindow?) {
+        guard let window else { return }
+        if isClosed { reopen() }
+        guard window !== watchedWindow || closeObserver == nil else { return }
+        if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
+        watchedWindow = window
+        closeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.windowWillClose() }
+        }
+    }
+
+    /// True while the once-a-second check for changes on disk runs.
+    var isWatchingFile: Bool { fileTimer != nil }
+
+    /// The view is in a window again after its window closed: the file check restarts and the cards are placed and attached again.
+    private func reopen() {
+        isClosed = false
+        startWatchingFile()
+        unparkAllCards()
+        scheduleReposition()
+    }
+
+    /// The window is closing: every grid and card leaves the text view, and the file check stops. A view that is still in a window when
+    /// it closes is kept alive by AppKit (a notification block that `-[NSView _commonAwake]` registers holds it strongly, for views with
+    /// accessibility properties set, as all of ours have: measured on macOS 27.2), so without this a closed document kept every grid,
+    /// cell and card it had near the screen.
+    func windowWillClose() {
+        guard !isClosed, let tv = textView else { return }
+        isClosed = true
+        fileTimer?.invalidate()
+        fileTimer = nil
+        if tableOverlay.hasFocus { tv.window?.makeFirstResponder(tv) }
+        let views: [NSView] = overlay.diagramViews + mathOverlay.cards + tocOverlay.cards + tableOverlay.grids + overlay.tableCardViews
+        for v in views where v.superview != nil { v.removeFromSuperview() }
     }
 
     func scheduleReposition() {
@@ -612,7 +732,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
             styler.style(lines: dirty, storage: storage, analysis: analysis, selection: sel, preview: preview)
             isStyling = false
         }
-        tv.typingAttributes = styler.baseAttributes()
+        tv.typingAttributes = typingAttributes(at: sel)
         if collapseChanged { scheduleReposition() }
         tableOverlay.highlightSelection()
         tableOverlay.scheduleHandOff()
@@ -623,7 +743,11 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     // MARK: NSLayoutManagerDelegate
 
     nonisolated func layoutManager(_ layoutManager: NSLayoutManager, didCompleteLayoutFor textContainer: NSTextContainer?, atEnd layoutFinishedFlag: Bool) {
-        Task { @MainActor in self.scheduleReposition() }
+        Task { @MainActor in
+            // The first full layout after opening: the cards past `placementReach` waited for it, and are placed now.
+            if layoutFinishedFlag { _ = self.textView?.endAwaitingFullLayout() }
+            self.scheduleReposition()
+        }
     }
 
     /// Draws `-`/`*`/`+` list markers as a real bullet glyph while the Markdown character stays in the text.
