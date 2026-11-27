@@ -253,6 +253,65 @@ final class PerfProbeTests: XCTestCase {
         }
     }
 
+    /// K0 (2026-11-28): every piece of a keystroke's main-thread work besides the analysis, each timed alone at the state a keystroke
+    /// leaves (one character typed in the middle of the document), so the floor without the analysis is known.
+    func testKeyPathPieces() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["DW_PERF"] != nil)
+        let text = try benchText()
+        let ends = paragraphEnds(text)
+        let h = makeHarness(text)
+        h.pinColumnWidth()
+        layoutAll(h)
+        _ = await settle(h, timeout: 25)
+        h.placeCaret(at: ends[ends.count / 2])
+        await pump(3)
+        h.window.makeFirstResponder(h.textView)
+        h.type("x")
+        await pump(3)
+        let c = h.coordinator, tv = h.textView
+        let s = tv.string
+        var other = s; other.append("y")
+        let previous = c.analysis
+        var prevText = s; prevText.remove(at: prevText.utf16.index(prevText.startIndex, offsetBy: ends[ends.count / 2]))
+        await probe("piece.tv.string(bridge+utf16 count)", body: { _ = tv.string.utf16.count })
+        await probe("piece.compare(equal strings, update(text:))", body: { _ = tv.string != s })
+        await probe("piece.compare(differ at end)", body: { _ = other != s })
+        await probe("piece.analyze", body: { _ = MarkdownAnalyzer.analyze(s) })
+        await probe("piece.previewBlocks", body: { _ = c.analysis.previewBlocks })
+        await probe("piece.overlay.sync", body: { c.overlay.sync(blocks: c.analysis.previewBlocks, style: HTMLPageStyle(fontFamily: c.typography.choice.cssFontFamily, fontSize: Double(c.typography.size), lineHeight: Double(c.typography.lineHeight) * 1.2, palette: c.styler.palette), tableStyle: DataTableCardStyle(font: c.typography.font(), lineHeight: c.typography.lineHeight * 1.2)) })
+        await probe("piece.syncMath", body: { c.syncMath() })
+        await probe("piece.tableOverlay.sync", body: { c.tableOverlay.sync() })
+        await probe("piece.tocOverlay.sync", body: { c.tocOverlay.sync(blocks: c.analysis.tocBlocks, rows: c.analysis.tableOfContents.rows) })
+        await probe("piece.tableOfContents", body: { _ = c.analysis.tableOfContents })
+        await probe("piece.combinedHeights", body: { _ = c.combinedHeights() })
+        await probe("piece.collapsedBlocks", body: { _ = c.collapsedBlocks(selection: tv.selectedRange()) })
+        await probe("piece.preview.setFolds", body: { c.preview.setFolds(c.foldState, analysis: c.analysis, selection: tv.selectedRange()) })
+        await probe("piece.syncCodeBlocks", body: { c.syncCodeBlocks() })
+        await probe("piece.syncActiveCallout", body: { c.syncActiveCallout() })
+        await probe("piece.sameUnits(whole text)", body: {
+            _ = EditorCoordinator.sameUnits(prevText as NSString, NSRange(location: 0, length: 1000), s as NSString, NSRange(location: 0, length: 1000))
+            _ = EditorCoordinator.sameUnits(s as NSString, NSRange(location: 0, length: s.utf16.count), s as NSString, NSRange(location: 0, length: s.utf16.count))
+        })
+        let o = ends[ends.count / 2]
+        let edit = TextEdit(range: NSRange(location: o, length: 0), replacement: "x", selection: NSRange(location: o + 1, length: 0))
+        let old = MarkdownAnalyzer.analyze(prevText)
+        await probe("piece.StyleChange.between", body: {
+            _ = StyleChange.between(old, previous, edit: edit, oldHidden: old.hiddenMarkerIndices(selection: NSRange(location: o, length: 0)), selection: tv.selectedRange())
+        })
+        await probe("piece.hiddenMarkerIndices", body: { _ = previous.hiddenMarkerIndices(selection: tv.selectedRange()) })
+        await probe("piece.NSTextStorage(string:) copy", body: { _ = NSTextStorage(string: h.storage.string) })
+        let line = c.analysis.lineIndex(at: o)
+        await probe("piece.restyle(lines: one line)", body: { c.restyle(lines: IndexSet(integer: line)) })
+        await probe("piece.typingAttributes", body: { _ = c.typingAttributes(at: tv.selectedRange()) })
+        await probe("piece.reanalyze(whole, no text change)", body: { c.reanalyze() })
+        // DW_PERF_LOOP=<seconds>: keep restyling one line so `sample` can attribute it.
+        if let s = ProcessInfo.processInfo.environment["DW_PERF_LOOP"], let seconds = Double(s) {
+            if let f = ProcessInfo.processInfo.environment["DW_PERF_PIDFILE"] { try? "\(getpid())".write(toFile: f, atomically: true, encoding: .utf8) }
+            let end = wall() + seconds
+            while wall() < end { c.restyle(lines: IndexSet(integer: line)) }
+        }
+    }
+
     // MARK: c. caret move
 
     func testCaretMove() async throws {
