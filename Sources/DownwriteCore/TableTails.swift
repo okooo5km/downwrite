@@ -115,7 +115,8 @@ extension TableTails {
         var inserted: [Int] = []
         var document = Document(parsing: current, options: options)
         var passes = 1
-        guard text.utf8.contains(124) else { return Parsed(document: document, text: current, inserted: inserted, passes: passes) }
+        // (No shortcut for a text without `|`: cmark-gfm also reads `a` over `:---` as a table, and whether its tail is cut must not depend
+        // on a pipe somewhere else in the document, or a stretch of it would read differently alone: `IncrementalAnalysis`, 2026-11-28.)
         while true {
             var tables: [Table] = []
             collectTables(in: document, into: &tables)

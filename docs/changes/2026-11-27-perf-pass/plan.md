@@ -288,3 +288,18 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   cell is never in a clip view. Guard: `GridAttachmentTests.testTableCellsDoNotWatchEveryViewsFrame` (thread CPU of 4,000
   frame-change posts for an unrelated view after opening 40 tables, scrolling and a live-resize step, against the same posts before
   the document existed; limit 4×; ratio 126–131 without the call).
+
+### Behaviour changes
+
+- `TableTails` (DW-025) no longer skips its rule for a text without any `|` (2026-11-28, found by the incremental analysis' oracle).
+  Plainly: `a\n:---\nb` alone used to read `b` as a table row; now it is text, as it already was whenever the document held a `|`
+  anywhere.
+  cmark-gfm, like GitHub (checked with `gh api markdown`), reads `a` over `:---` as a one-column table without a single pipe, and
+  `b` under it as a row. The documented rule (CLAUDE.md, *Where a table ends*) is that under a delimiter row without a leading pipe a
+  row has an unescaped pipe, so `b` is text. Before, that held only when the document had a `|` somewhere else: `a\n:---\nb\n` alone
+  was a three-line table, the same lines followed by an unrelated `x | y` paragraph a two-line table and the paragraph `b` — the same
+  text read differently depending on text elsewhere, in the editor and in the export alike (both parse through `TableTails`). Now both
+  read it by the rule (`b` is a paragraph). Only documents with no `|` at all and a pipeless table change; a document without tables
+  costs one walk of the top-level blocks more: `analyze` of `bench.md` 19.13 and 19.09 ms with the shortcut, 19.21 and 19.38 ms without; of a 2,002-line pipe-free `plain.md` 7.56 and 7.54 ms with, 7.49 and 7.57 ms without (release, thread CPU, median of 17, load 1.4–2.1: no difference beyond noise). Guards: `TableTailsTests.
+  testAPipelessTableEndsAtItsLastRowWithOrWithoutAPipeElsewhere` and `testTheExportReadsAPipelessTableAsTheEditorDoes` (both fail with
+  the shortcut back).

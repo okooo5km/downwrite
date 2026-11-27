@@ -384,4 +384,50 @@ final class TableTailsTests: XCTestCase {
             }
         }
     }
+
+    // MARK: The rule does not depend on a pipe elsewhere (2026-11-28)
+
+    /// cmark-gfm (and GitHub) reads `a` over `:---` as a one-column table with no pipe anywhere, and `b` under it as a row. Under a
+    /// delimiter row without a leading pipe a row has an unescaped pipe, so `b` is text here; that was so only when the document held a
+    /// `|` somewhere else (a shortcut skipped the rule for a text without one), so the same lines read differently with an unrelated
+    /// `x | y` further down. Now the rule applies either way, in the editor and in the export.
+    static let pipeless = "a\n:---\nb\n"
+
+    func testAPipelessTableEndsAtItsLastRowWithOrWithoutAPipeElsewhere() {
+        for doc in [Self.pipeless, Self.pipeless + "\nx | y\n", Self.pipeless + "\nSome text.\n"] {
+            let a = MarkdownAnalyzer.analyze(doc)
+            XCTAssertEqual(spans(a), ["0-1"], doc.debugDescription)
+            XCTAssertEqual(a.lines[0].kind, .tableHeader, doc.debugDescription)
+            XCTAssertEqual(a.lines[1].kind, .tableDelimiter, doc.debugDescription)
+            XCTAssertEqual(a.lines[2].kind, .body, doc.debugDescription)
+        }
+        XCTAssertEqual(TableTails.parse(Self.pipeless).inserted, [2], "the blank line goes before `b`")
+    }
+
+    func testTheExportReadsAPipelessTableAsTheEditorDoes() {
+        func body(_ md: String) -> String { DocumentHTML.prepare(md, options: .init(target: .screen, documentName: "doc.md")).body }
+        for doc in [Self.pipeless, Self.pipeless + "\nx | y\n"] {
+            let html = body(doc)
+            XCTAssertTrue(html.contains("<p>b</p>"), html)
+            XCTAssertFalse(html.contains("<td>b</td>") || html.contains(">b</td>"), html)
+        }
+    }
+
+    /// DW_PERF=1 with DW_PERF_DOC / DW_PERF_PLAIN: what a full analysis costs (thread CPU, median of 15), for the shortcut's removal.
+    func testAnalysisCostProbe() throws {
+        guard ProcessInfo.processInfo.environment["DW_PERF"] != nil else { return }
+        for key in ["DW_PERF_DOC", "DW_PERF_PLAIN"] {
+            guard let path = ProcessInfo.processInfo.environment[key] else { continue }
+            let text = try String(contentsOfFile: path, encoding: .utf8)
+            var xs: [Double] = []
+            for _ in 0..<17 {
+                var ts = timespec(); clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts)
+                let t0 = Double(ts.tv_sec) + Double(ts.tv_nsec) / 1e9
+                _ = MarkdownAnalyzer.analyze(text)
+                clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts)
+                xs.append(Double(ts.tv_sec) + Double(ts.tv_nsec) / 1e9 - t0)
+            }
+            print(String(format: "TIMING: analyze %@ %.2f ms (median of 17)", (path as NSString).lastPathComponent, xs.sorted()[8] * 1000))
+        }
+    }
 }
