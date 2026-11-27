@@ -447,6 +447,31 @@ final class IncrementalAnalysisTests: XCTestCase {
         _ = check("<pre>\n\nx\n</pre>\nTail line\n\nAfter.\n\nMore‸.\n\nEnd.\n", insert: "x", "after a pre block")
     }
 
+    /// Text right above a table's header row (cmark-gfm splits it off into a paragraph without a position, which `TableTails` gives
+    /// one): typing anywhere near it is equal to a full analysis and takes the window. The first two are the big fuzz's two open
+    /// mismatches of 2026-11-28, shrunk (`IncrementalShrinkTests`); before the split they differed from a full analysis.
+    func testTextAboveATableHeaderTakesTheWindow() {
+        let cases: [(String, String, Int, String)] = [
+            ("‸\nx\n\n!\n|<t>\na\n:-", "", 0, "fuzz 1, shrunk: a pipeless table under `|<t>`, nothing typed"),
+            ("\nx\n\n]\n-<e>\na||\n‸-|-", "\t", 0, "fuzz 2, shrunk: a tab before a delimiter row"),
+            ("Title line\n\nMore‸ text.\n\nA.\n\nB.\n\nSome **bold** intro\nsecond `code` line\n| a | b |\n| - | - |\n| 1 | 2 |\n", "x", 0,
+             "typing far above"),
+            ("Intro.\n\nA.\n\nSome **bold**‸ intro\n| a |\n| - |\n\nAfter.\n\nEnd.\n", "x", 0, "typing in the text above the header"),
+            ("Intro.\n\nA.\n\nSome **bold** intro\n| a |\n‸\nAfter.\n\nB.\n\nEnd.\n", "| - |", 0, "a delimiter row typed"),
+            ("Intro.\n\nA.\n\nSome *em* intro\n‸\n| a |\n| - |\n| 1 |\n\nEnd.\n", "", 1, "the blank line above a table deleted"),
+            ("Intro.\n\nA.\n\n> Some `c` intro\n> | a |\n> | - |\n\nB‸.\n\nEnd.\n", "x", 0, "in a quote"),
+            ("- Some **b** intro\n  | a |\n  | - |\n\nIntro.\n\nB‸.\n\nC.\n\nEnd.\n", "x", 0, "in a list item"),
+            ("Intro.\n\nA.\n\nSome **b**\na\n:-\n\nB‸.\n\nC.\n\nEnd.\n", "x", 0, "a pipeless table"),
+            ("A[^1].\n\nB.\n\nC‸.\n\nD.\n\nE.\n\n[^1]: Some **b** note\n    | a |\n    | - |\n", "x", 0, "in a footnote's body"),
+            ("Intro.\n\nA.\n\n- x\n| a |\n  | - |\n\nB‸.\n\nC.\n\nEnd.\n", "x", 0, "a lazy header the split refuses"),
+        ]
+        for (doc, insert, delete, label) in cases {
+            _ = check(doc, insert: insert, delete: delete, label)
+        }
+        XCTAssertTrue(check(cases[2].0, insert: "x", "typing far above").isIncremental)
+        XCTAssertTrue(check(cases[6].0, insert: "x", "in a quote").isIncremental)
+    }
+
     /// Every stored property of the analysis is built by the stitcher (a new one fails here until it is handled).
     func testEveryStoredPropertyOfTheAnalysisIsStitched() {
         let labels = Set(Mirror(reflecting: MarkdownAnalyzer.analyze("x")).children.compactMap(\.label))

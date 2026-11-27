@@ -317,6 +317,18 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   23.1 / 23.8 / 24.2, 23.6, 23.4, 23.5); middle at 453 / 911 / 1,788 lines 2.17 / 3.46 / 4.23 ms (off: 6.6 / 11.7 / 23.8). 23 of 24 keys
   took the window (the first after the switch is turned on has no state). Not flat yet: the stitch copies and moves every record, and
   `StyleChange` and `restyle(lines:)` read whole arrays; the 3 ms target is missed by about 1.2 ms on `bench.md`.
+- Stage 7, K2 soundness (2026-11-28, item 1 of the follow-up). The big fuzz's two open mismatches were one cause, shrunk to
+  `"\nx\n\n!\n|<t>\na\n:-"` with an empty edit at 0, and `"\nx\n\n]\n-<e>\na||\n-|-"` with a tab typed before the delimiter row
+  (`IncrementalShrinkTests`, `DW_SHRINK`). When a paragraph's last line is a table header, cmark-gfm's table extension moves the
+  lines above it into a new paragraph with no position, whose inline nodes it places from the first line of the PARSED TEXT: near
+  the document's top in the full analysis, near the window's top in a window. Neither the cut rule nor the stitch was wrong; the
+  window did not model a dependency on the parse's origin. First fixed by a fall-back (a document or window with such a paragraph
+  analysed in full: `callouts.md` was then never incremental); then, on the maintainer's decision, at its source in the analyzer
+  (see *Behaviour changes*: the text is split off with a real position, and a split that cannot be made leaves the text unstyled), so
+  the dependency is gone and the fall-back was removed. Proof: the two shrunk repros and ten sibling cases (typing far above, in the
+  text, typing the delimiter row that makes one, deleting the blank line above a table, a quote, a list item, a pipeless table, a
+  footnote body, a refused lazy header) equal a full analysis through the window with no fall-back
+  (`IncrementalAnalysisTests.testTextAboveATableHeaderTakesTheWindow`).
 
 ### Behaviour changes
 
