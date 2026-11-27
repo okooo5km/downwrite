@@ -134,4 +134,14 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
 
 ## Deviations
 
-None yet.
+- Stage 1. The reach ("one screen") is `EditorTextView.liveResizeReach()`: the last character of the text a screen's height (at
+  least 200 pt) below the visible rect, the same reach as the CSV/TSV card views; cards *above* the screen are placed and
+  re-measured during the drag as before (contiguous layout lays that text out anyway), so the end of the resize moves nothing
+  on screen. Parked cards are out of sight through `alphaValue` 0 (`NSView.isParked`), not `isHidden`, which keeps meaning
+  "folded / Markdown showing" and decides the reserved room. The live-resize state is the text view's own flag set in
+  `viewWillStartLiveResize`/`viewDidEndLiveResize` (tests call them), with a test seam
+  `placesNearCardsOnlyDuringLiveResize`. CSV cards are re-measured per card whose width differs (all of them outside a live
+  resize, as before). The guard is `LiveResizeTests` (three tests); its middle-of-document test compares with the seam off,
+  because ending a live resize by hand makes `NSTextView` scroll back to its anchor character in both.
+- Stage 1, open: in the middle of `bench.md` the real-app frames show one 1–4 s stall per drag at the turnaround (all six
+  runs), which the same build with the seam off does not show (two runs, worst 0.40 s). Not resolved; see the stage-1 report.

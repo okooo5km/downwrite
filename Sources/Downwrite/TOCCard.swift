@@ -257,7 +257,13 @@ final class TOCCardOverlay {
         guard total > 0, analysis.length == total, blocks.count == cards.count else { return }
         updateVisibility()
         let origin = tv.textContainerOrigin
+        let reach = cards.isEmpty ? nil : tv.liveResizeReach()        // (during a live resize, the cards past it wait for its end)
         for (k, block) in blocks.enumerated() where !cards[k].isHidden {
+            if let reach, block.line < analysis.lines.count, analysis.lines[block.line].range.location > reach {
+                cards[k].isParked = true
+                continue
+            }
+            cards[k].isParked = false
             guard let bottom = lineBottom(of: block, in: tv, layout: lm, total: total) else { continue }
             let frame = NSRect(x: origin.x, y: bottom + origin.y + 4, width: availableWidth, height: cards[k].cardHeight)
             if cards[k].frame != frame { cards[k].frame = frame }

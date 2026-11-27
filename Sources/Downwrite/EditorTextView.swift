@@ -83,6 +83,42 @@ final class EditorTextView: NSTextView {
         if widthChanged { coordinator?.scheduleReposition(); coordinator?.scheduleMathColumnCheck() }
     }
 
+    // MARK: Live resize
+
+    /// True between `viewWillStartLiveResize` and `viewDidEndLiveResize` (the window is being resized by the mouse). Our own flag, not
+    /// `inLiveResize`, so a test can start and end a live resize by calling those two methods.
+    private(set) var isLiveResizing = false
+    /// Test seam: false places every card during a live resize too, as before this rule, to compare a live resize against.
+    var placesNearCardsOnlyDuringLiveResize = true
+
+    override func viewWillStartLiveResize() {
+        super.viewWillStartLiveResize()
+        isLiveResizing = true
+    }
+
+    override func viewDidEndLiveResize() {
+        super.viewDidEndLiveResize()
+        isLiveResizing = false
+        // Cards past `liveResizeReach` were left where they were (and parked out of sight) during the drag: place everything now,
+        // through the same path as any other width change.
+        coordinator?.scheduleReposition()
+    }
+
+    /// During a live resize, how far the overlays place cards: the last character of the text a screen's height below the visible
+    /// rect, the same reach as the CSV/TSV card views (`DiagramOverlay.updateTableViews`). Every width step throws the text's layout
+    /// away, and placing a card asks for layout up to it; with contiguous layout (DW-024) placing the last card laid out the whole
+    /// document on every step (5 fps on a long document with cards). Text past this reach does not move what is on screen, so its
+    /// cards wait for the end of the resize. Nil when not resizing: everything is placed. Asking lays the text out that far.
+    func liveResizeReach() -> Int? {
+        guard isLiveResizing, placesNearCardsOnlyDuringLiveResize, let lm = layoutManager, let container = textContainer, let length = textStorage?.length else { return nil }
+        let visible = visibleRect
+        let near = visible.insetBy(dx: 0, dy: -max(visible.height, 200))
+        let origin = textContainerOrigin
+        let glyphs = lm.glyphRange(forBoundingRect: near.offsetBy(dx: -origin.x, dy: -origin.y), in: container)
+        guard glyphs.length > 0 else { return length }
+        return lm.characterIndexForGlyph(at: NSMaxRange(glyphs) - 1)
+    }
+
     func updateInsets() {
         let width = bounds.width
         guard width > 0 else { return }
@@ -529,5 +565,18 @@ final class EditorTextView: NSTextView {
         super.mouseDown(with: event)
         coordinator?.isMovingCaret = false
         coordinator?.snapSelectionAfterMouse()
+    }
+}
+
+extension NSView {
+    /// A card left where it was during a live resize (past `EditorTextView.liveResizeReach`) is parked out of sight, so it never shows
+    /// at a stale place; placing it shows it again. Kept apart from `isHidden`, which means folded away or "Markdown showing" and
+    /// decides the room a card reserves (and hiding a view takes the keyboard from a grid that has it).
+    var isParked: Bool {
+        get { alphaValue == 0 }
+        set {
+            let alpha: CGFloat = newValue ? 0 : 1
+            if alphaValue != alpha { alphaValue = alpha }
+        }
     }
 }

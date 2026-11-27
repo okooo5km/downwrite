@@ -441,11 +441,15 @@ final class DiagramOverlay {
     }
 
     /// Measures every card again for the current column width (after a resize or the sidebar opening). Returns whether any room changed.
-    private func remeasureTablesIfWidthChanged() -> Bool {
+    /// During a live resize only the cards up to `reach` (see `EditorTextView.liveResizeReach`); the rest when it ends.
+    private func remeasureTablesIfWidthChanged(reach: Int? = nil) -> Bool {
         let width = availableWidth
         guard let style = tableStyle, tableCards.values.contains(where: { abs($0.layout.width - width) >= 0.5 }) else { return false }
         var changed = false
         for (key, card) in tableCards {
+            if let reach, let analysis = lastAnalysis, card.lastLine < analysis.lines.count,
+               analysis.lines[card.lastLine].range.location > reach { continue }
+            guard abs(card.layout.width - width) >= 0.5 else { continue }
             let layout = DataTableCardLayout(table: card.table, style: style, width: width)
             tableLayoutsMeasured += 1
             if layout.height != card.layout.height { changed = true }
@@ -768,7 +772,9 @@ final class DiagramOverlay {
     /// Places every card just below its block. Call after layout changes.
     func reposition(analysis: MarkdownAnalysis?) {
         lastAnalysis = analysis
-        if remeasureTablesIfWidthChanged() { onReservedHeightsChanged?() }
+        // (Nil unless the window is being resized live: then everything. Asked only when there are cards: it lays text out.)
+        let reach = entries.isEmpty && tableCards.isEmpty ? nil : textView?.liveResizeReach()
+        if remeasureTablesIfWidthChanged(reach: reach) { onReservedHeightsChanged?() }
         updateTableViews()
         guard let tv = textView, let lm = tv.layoutManager, let analysis else { return }
         let origin = tv.textContainerOrigin
@@ -778,9 +784,11 @@ final class DiagramOverlay {
         for block in analysis.previewBlocks {
             if case .dataTable = block.kind { continue }
             guard let e = entries[block.firstLine], block.lastLine < analysis.lines.count, !hiddenLines.contains(block.firstLine) else { continue }
+            let line = analysis.lines[block.lastLine]
+            if let reach, line.range.location > reach { e.view.isParked = true; continue }
+            e.view.isParked = false
             // HTML reflows with the column: after the sidebar opens or the window is resized, measure again.
             if case .html = e.kind, e.hasRendered, abs(e.renderedWidth - width) > 0.5 { start(block.firstLine) }
-            let line = analysis.lines[block.lastLine]
             // Non-contiguous layout can report stale estimates for unlaid text; make everything above the card exact.
             lm.ensureLayout(forCharacterRange: NSRange(location: 0, length: min(total, NSMaxRange(line.range))))
             let glyph = lm.glyphIndexForCharacter(at: min(max(0, line.range.location), total - 1))

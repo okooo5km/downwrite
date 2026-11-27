@@ -226,10 +226,13 @@ final class MathOverlay {
         guard let tv = textView, let lm = tv.layoutManager, let analysis, let storage = tv.textStorage,
               storage.length > 0, analysis.length == storage.length else { return }
         let col = column
+        let reach = entries.isEmpty ? nil : tv.liveResizeReach()      // (during a live resize, the cards past it wait for its end)
         var changed = false
         for block in analysis.previewBlocks {
             guard case .math = block.kind, var e = entries[block.firstLine],
                   block.lastLine < analysis.lines.count, !hiddenLines.contains(block.firstLine) else { continue }
+            if let reach, analysis.lines[block.lastLine].range.location > reach { e.view.isParked = true; continue }
+            e.view.isParked = false
             let reserved: CGFloat
             if let note = e.note {
                 reserved = noteReserve(note, width: col.width)             // (a note wraps at the column)

@@ -122,12 +122,17 @@ final class TableOverlay {
         guard blocks.count == grids.count else { return }
         let origin = tv.textContainerOrigin
         let width = availableWidth
+        // During a live resize the grids past the reach are neither measured nor placed (that would lay the text out that far) until
+        // it ends; they keep the room they reserve (`isHidden` is not touched) and are parked out of sight meanwhile.
+        let reach = grids.isEmpty ? nil : tv.liveResizeReach()
         var heightChanged = false
         for (k, block) in blocks.enumerated() {
             let grid = grids[k]
             guard !grid.isHidden, block.lastLine < analysis.lines.count else { continue }
-            if abs(grid.maxTableWidth - width) > 0.5, grid.relayout(maxTableWidth: width) { heightChanged = true }
             let line = analysis.lines[block.lastLine]
+            if let reach, line.range.location > reach { grid.isParked = true; continue }
+            grid.isParked = false
+            if abs(grid.maxTableWidth - width) > 0.5, grid.relayout(maxTableWidth: width) { heightChanged = true }
             // Non-contiguous layout can report stale estimates for unlaid text; make everything above exact.
             lm.ensureLayout(forCharacterRange: NSRange(location: 0, length: min(total, NSMaxRange(line.range))))
             let glyph = lm.glyphIndexForCharacter(at: min(max(0, line.range.location), total - 1))
