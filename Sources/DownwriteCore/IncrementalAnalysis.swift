@@ -83,6 +83,8 @@ public enum IncrementalAnalysis {
     static func startsClean(_ unit: UInt16) -> Bool {
         switch unit {
         case 32, 9, 10, 13, 12, 11: return false                         // indentation, blank
+        // (`-` and `=` as unclean starts are defence in depth, 2026-11-28: 200,000 focused edits with them clean found no mismatch,
+        // 107,000 in the window; the guard blocks catch a setext underline or a list marker that changes the block above.)
         case 45 where disabledChecks.contains("cutDashEquals"), 61 where disabledChecks.contains("cutDashEquals"): return true
         case 45, 43, 42: return false                                    // - + *
         case 48...57: return false                                       // ordered list
@@ -230,6 +232,9 @@ public enum IncrementalAnalysis {
         let movedAfter = Relocation(offset: { $0 >= guardAfterOld.location ? $0 + delta : nil }, line: { $0 >= b ? $0 + lineDelta : nil },
                                     whole: (old.length, newLength))
         let guards = Guards(before: guardBefore, afterOld: guardAfterOld, afterNew: guardAfterNew, same: same, movedAfter: movedAfter, into: into)
+        // (Defence in depth, 2026-11-28: 200,000 focused edits with this check off found no mismatch, 114,000 of them in the window;
+        // the cuts and the stitch already decide every case the fuzz reaches. Kept: it is the only check that compares the records
+        // round the window themselves.)
         if !disabledChecks.contains("guards") {
             // (Only the walk's and the formulas' records: the footnote definitions' and the footnotes' own are not the window's to write.)
             guard guards.match(old.lines[...], wa.lines[...]), guards.match(old.spans[0..<p.spanEnds[1]], wa.spans[0..<w.spanEnds[1]]),

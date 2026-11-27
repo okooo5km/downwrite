@@ -158,9 +158,12 @@ final class IncrementalGateTests: XCTestCase {
 
     struct Tally {
         var edits = 0, fast = 0, mismatches = 0, typing = 0, typingFast = 0
+        /// The edits made in a document with no link reference definition, and how many of those took the window.
+        var plainEdits = 0, plainFast = 0
         var reasons: [String: Int] = [:]
         mutating func add(_ o: Tally) {
             edits += o.edits; fast += o.fast; mismatches += o.mismatches; typing += o.typing; typingFast += o.typingFast
+            plainEdits += o.plainEdits; plainFast += o.plainFast
             reasons.merge(o.reasons, uniquingKeysWith: +)
         }
     }
@@ -218,13 +221,14 @@ final class IncrementalGateTests: XCTestCase {
             t.edits += 1; sinceFresh += 1
             if isTyping { t.typing += 1; if outcome.isIncremental { t.typingFast += 1 } }
             if outcome.isIncremental { t.fast += 1 } else { t.reasons[outcome.fallbackReason!, default: 0] += 1 }
+            if state.referenceDefinitionMarks == 0 { t.plainEdits += 1; if outcome.isIncremental { t.plainFast += 1 } }
             var bad = outcome.state.analysis != full.analysis ? IncrementalAnalysisTests.difference(outcome.state.analysis, full.analysis)
                 : (outcome.isIncremental ? IncrementalAnalysisTests.stateDifference(outcome.state, full).map { "state: " + $0 } : nil)
             if bad == nil, t.edits % 50 == 0, full.analysis != MarkdownAnalyzer.analyze(next as String) { bad = "analyzeFully differs from analyze" }
             if let bad {
                 t.mismatches += 1
                 let enc = { (s: String) in String(decoding: try! JSONEncoder().encode(s), as: UTF8.self) }
-                out.append("\(enc(current as String))\t\(range.location)\t\(range.length)\t\(enc(insert))\t\(job.label)\t\(bad.prefix(400).replacingOccurrences(of: "\n", with: " / ").replacingOccurrences(of: "\t", with: " "))")
+                out.append("\(enc(current as String))\t\(range.location)\t\(range.length)\t\(enc(insert))\t\(job.label) seed=\(job.seed) edit=\(t.edits)\t\(bad.prefix(400).replacingOccurrences(of: "\n", with: " / ").replacingOccurrences(of: "\t", with: " "))")
                 start = fresh(); current = start as NSString; state = IncrementalAnalysis.analyzeFully(start); sinceFresh = 0
                 initialPermanent = state.referenceDefinitionMarks > 0 || !state.parts.converged
                 continue
@@ -270,7 +274,9 @@ final class IncrementalGateTests: XCTestCase {
                 lock.lock(); let j = next; next += 1; lock.unlock()
                 guard j < jobs.count else { return }
                 var out: [String] = []
-                let t = run(jobs[j], focus: focus, out: &out)
+                // (Each job in its own autorelease pool: a worker of `concurrentPerform` drains only when it ends, and every edit
+                // leaves autoreleased copies of the document behind, so a 500,000-edit run grew past 8 GB without it.)
+                let t = autoreleasepool { run(jobs[j], focus: focus, out: &out) }
                 lock.lock(); byLabel[jobs[j].label, default: Tally()].add(t); mismatches += out; lock.unlock()
             }
         }
@@ -284,7 +290,7 @@ final class IncrementalGateTests: XCTestCase {
         print("GATE \(label): edits \(total.edits) mismatches \(total.mismatches) fast \(total.fast) (\(pct(total.fast, total.edits))) typing \(total.typingFast)/\(total.typing) (\(pct(total.typingFast, total.typing)))")
         for (k, t) in byLabel.sorted(by: { $0.key < $1.key }) {
             let top = t.reasons.sorted { $0.value > $1.value }.map { "\($0.key)=\($0.value)" }.joined(separator: "; ")
-            print("GATE-KIND \(k): edits \(t.edits) mismatches \(t.mismatches) fast \(pct(t.fast, t.edits)) typing \(pct(t.typingFast, t.typing)) of \(t.typing) :: \(top)")
+            print("GATE-KIND \(k): edits \(t.edits) mismatches \(t.mismatches) fast \(pct(t.fast, t.edits)) typing \(pct(t.typingFast, t.typing)) of \(t.typing) no-definitions fast \(pct(t.plainFast, t.plainEdits)) of \(t.plainEdits) :: \(top)")
         }
         let reasons = byLabel.values.reduce(into: [String: Int]()) { $0.merge($1.reasons, uniquingKeysWith: +) }
         for (k, v) in reasons.sorted(by: { $0.value > $1.value }) { print("GATE-REASON \(v) \(k)") }
