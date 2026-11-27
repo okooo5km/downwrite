@@ -285,6 +285,28 @@ final class IncrementalRestyleTests: XCTestCase {
         }
     }
 
+    /// A key typed in a paragraph whose characters take fallback fonts (an emoji, CJK, ✓ →, combining marks) writes the storage once,
+    /// for the typed character: the restyled copy carries the same fixed fonts as the editor's storage, so the diff finds nothing to
+    /// rewrite (2026-11-28, item 4). Mutation: a copy that skips attribute fixing rewrites the fallback runs on every key.
+    func testAKeyNextToFallbackFontsWritesOnlyItself() throws {
+        let line = "Fallback 🎉 party ✓ done → next, 中文字符, a\u{308}o\u{308}, 👍🏽 and Ω≈∑ here."
+        let text = try Self.mixed() + "\n\n" + line + "\n\nAfter.\n"
+        let h = EditorHarness(text: text)
+        closeWhenDone(h)
+        h.pinColumnWidth()
+        h.window.makeFirstResponder(h.textView)
+        let start = h.index(of: "Fallback 🎉")
+        for (label, offset) in [("end", (line as NSString).length), ("after the emoji", 11), ("before the CJK", (line as NSString).range(of: "中").location)] {
+            h.placeCaret(at: start + offset)
+            let i0 = h.coordinator.incrementalRestyles
+            let edits = h.recordEdits { h.type("x") }
+            XCTAssertEqual(h.coordinator.incrementalRestyles, i0 + 1, "\(label): restyled incrementally (\(h.coordinator.lastFullRestyleReason ?? "-"))")
+            XCTAssertEqual(edits.count, 1, "\(label): one edit, the typed character (\(edits))")
+            XCTAssertTrue(edits.allSatisfy { $0.length <= 1 }, "\(label): no fallback run rewritten (\(edits))")
+            XCTAssertTrue(assertMatchesAFullRestyle(h, label))
+        }
+    }
+
     /// AppKit's font fixing reuses, within one call, the fallback font it last picked, so a whole-document pass gave the heading's 🎉
     /// here the 15.3 pt emoji font picked for the lone skin-tone modifier in the code span above, and a line restyled alone the
     /// 26.35 pt one: the random edits above found it (emoji.md, seed 1003, edit 51; shrunk to this text). The copies are fixed one

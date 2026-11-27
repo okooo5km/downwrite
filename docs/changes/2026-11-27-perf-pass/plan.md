@@ -353,19 +353,42 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   writes nothing and moves nothing, a key typed during the background analysis discards it, a fast typist is never interrupted,
   switch off: never scheduled); mutations, each seen failing: no generation check, no adoption, adopting when equal, not restarting
   the wait on each key.
+- Stage 7, K2 item 4 (2026-11-28): the per-key cost around the incremental analysis (which itself is flat: 0.25 / 0.25 / 0.31 ms
+  CPU at 447 / 894 / 1,788 lines, `IncrementalCostProbeTests`). What scaled with the document and is gone: (1) the binding
+  comparison in `textDidChange` (Swift `!=` normalises both strings, about 1 ms a key on bench.md; now `sameUnits`, which is also a
+  fix, its own commit, see Behaviour changes); (2) `keepLineMetrics` and the list prefix read through `attributedSubstring`, which
+  made the storage fix its attributes first; they read `mutableString`; (3) `restyle(lines:)` styled an `NSTextStorage(string:)`
+  copy, whose whole text starts out edited, so the first attribute read fixed fonts for the whole document; it styles a
+  `LineStylingStorage` (`StyleDiff.swift`: an `NSTextStorage` over an `NSMutableAttributedString`, no initial edit, and the text
+  kept as one immutable `NSString`: handing out `backing.string` copied the whole document on every character read through the
+  default `mutableString`; only up to `lineStylingLimit`, 16,384 characters: its attribute reads pay Swift dictionary bridging, and fixing a whole 2,800-line document through one in a debug test grew the process past 39 GB, so a larger restyle takes the plain copy). Per key, CPU ms of `insertText` (release `PerfProbeTests.testKeystroke`, switch on, load 1.3 to 1.8),
+  bench.md before / after: middle 4.70 / 2.48, top – / 2.25, near the end – / 2.04, code block – / 2.61, list item – / 2.15,
+  heading – / 1.78; by size, middle: 453 lines 1.83, 911 lines 2.18, 1,788 lines 2.48, 3,041 lines (bench.md with its first 70 %
+  appended, `DW_PERF_BIG`) 2.65. The 3 ms target is met; 3,041 / 453 is 1.45×, so < 1.3× is not. Glyph generation does not scale
+  (characters whose glyphs a key generates, through a forwarding delegate in the probe: 172 / 155 / 392 / 188 by size, 16 to 392
+  by position). What still scales, 453 → 3,041 lines, ms per edit from a 1 ms sample of a 12 s key loop: ours `StyleChange.between`
+  (+0.16), `CodeHighlighting.prepare` rebuilding every block's line highlights when the code blocks shift (about +0.25), the window
+  and the stitch (about +0.2); AppKit's display invalidation (`_rectArrayForRange`, about +0.25). Handing the stitcher's dirty
+  lines to the restyle was not done: the dirty sets are already small (3 lines for a prose key, 17 in a code block), the time is in
+  `StyleChange`'s whole-array comparison and the highlight rebuild, the next two to take. Guards: `IncrementalRestyleTests`
+  (random edits now with emoji, CJK, ✓ →, combining marks and a skin-tone emoji in the pieces and the mixed document;
+  `testAKeyNextToFallbackFontsWritesOnlyItself`: a key next to them writes only itself, mutation "the copy skips attribute
+  fixing" seen failing; `testAKeystrokeInALongDocumentCostsLittleNextToAFullRestyle` 0.140 of a full restyle), `TypingStability`,
+  `StyleDiffTests`, `StylerTests`. `typingAttributes(at:)` reads the line's look from the last ASCII character before the caret:
+  after an emoji it took the emoji's fallback font, and the key was written a second time.
 
 ### Behaviour changes
 
+- A change that only renormalises the text (2026-11-28, `fix(editor)`). Before: typing or pasting `e` + U+0301 over `é` (or U+00C5
+  over U+212B, the same length) never reached the document binding, so the document was not marked edited and the new bytes were
+  not saved; a file changed on disk only so was not reloaded. Swift's `==` is canonical equivalence. Now `EditorCoordinator.sameUnits`
+  (UTF-16 units) decides in `textDidChange`, `update(text:)` and `checkForExternalChange`, with the switch on or off.
 - Fallback fonts (2026-11-28, `fix(styler)`). Before: AppKit's font fixing reuses, within one call, the fallback font it last
   picked, so a character's font depended on the text styled before it in the same pass: in `" C\n`m`🟽\n## party emoji 🎉"` the
   heading's 🎉 was drawn at 15.3 pt (the font picked for the lone skin-tone modifier in the code span) after a full restyle and at
   26.35 pt after a restyle of its own line. Now `MarkdownStyler.fixFallbackFonts` fixes the fonts of every paragraph that has a
   non-ASCII character on its own before the storage's pass, in `styleAll` and `style(lines:)`, so the heading's emoji is 26.35 pt
   either way. Open and full restyle cost unchanged within noise (bench.md and plain.md A/B, item 4).
-- A change that only renormalises the text (2026-11-28, `fix(editor)`). Before: typing or pasting `e` + U+0301 over `é` (or U+00C5
-  over U+212B, the same length) never reached the document binding, so the document was not marked edited and the new bytes were
-  not saved; a file changed on disk only so was not reloaded. Swift's `==` is canonical equivalence. Now `EditorCoordinator.sameUnits`
-  (UTF-16 units) decides in `textDidChange`, `update(text:)` and `checkForExternalChange`, with the switch on or off.
 - Text right above a table's header row (2026-11-28, `fix(analyzer)`). Before: in `Title line\n\nSome **bold** intro\nsecond `code`
   line\n| a | b |\n| - | - |\n| 1 | 2 |` the editor styled the word "line" of the title as code (cmark-gfm places the inline nodes of
   the text it splits off above a header from the top of the text, and its first line not at all, so "bold" was plain), and the

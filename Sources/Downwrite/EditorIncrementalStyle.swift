@@ -188,7 +188,12 @@ extension EditorCoordinator {
             let to = last + 1 < analysis.lines.count ? analysis.lines[last + 1].range.location : storage.length
             if to > from { regions.append(NSRange(location: from, length: to - from)) }
         }
-        let copy = NSTextStorage(string: storage.string)
+        // A few lines: a `LineStylingStorage` (one copy of the text, and only what is written gets fixed). Its attribute reads go
+        // through Swift dictionary bridging, which is fine for a few lines and was not for a whole document (a debug test process
+        // fixing every line of a 2,800-line document through it grew past 39 GB), so a large restyle takes the plain copy.
+        let written = regions.reduce(0) { $0 + $1.length }
+        let copy: NSTextStorage = written <= Self.lineStylingLimit ? LineStylingStorage(text: storage.mutableString.copy() as! NSString)
+            : NSTextStorage(string: storage.string)
         copy.beginEditing()
         for r in regions { copy.setAttributes(styler.baseAttributes(), range: r) }
         copy.endEditing()
@@ -211,6 +216,12 @@ extension EditorCoordinator {
         let text = storage.mutableString
         func isBreak(_ i: Int) -> Bool { let c = text.character(at: i); return c == 10 || c == 13 }
         var i = selection.location - 1
+        // (Past an emoji, a CJK character or a ✓ back to an ASCII one: those hold the fallback font AppKit gave them when it fixed
+        // the attributes, not the line's, and a key typed with it was restyled in a second edit. Every font the styler uses has
+        // ASCII. None before the caret in this line: the old rule.)
+        var j = i
+        while j >= 0, !isBreak(j), text.character(at: j) >= 0x80 { j -= 1 }
+        if j >= 0, !isBreak(j) { i = j }
         if i < 0 || isBreak(i) { i = selection.location }            // (the start of a line: its first character)
         guard i >= 0, i < storage.length, !isBreak(i) else { return base }
         let attributes = storage.attributes(at: i, effectiveRange: nil)
@@ -221,5 +232,7 @@ extension EditorCoordinator {
         return out
     }
 
+    /// The most characters `restyle(lines:)` styles through a `LineStylingStorage` (about 200 lines of prose).
+    static let lineStylingLimit = 16_384
     static let lineAttributes: [NSAttributedString.Key] = [.paragraphStyle, .dwBlockBackground, .dwQuoteDepth, .dwQuoteBarColor, .dwCalloutBar]
 }

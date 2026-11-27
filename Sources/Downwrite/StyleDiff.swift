@@ -66,3 +66,42 @@ enum StyleDiff {
         return writes.count
     }
 }
+
+/// A text storage for styling a few lines of a copy of the document (`EditorCoordinator.restyle(lines:)`), okooo5km(十里): it starts
+/// with the text and no edit, so attribute fixing (the font fallback for characters a font cannot draw, which scans every character)
+/// runs only over what is then written, as in the editor's own storage. A plain `NSTextStorage(string:)` marks the whole text as
+/// unfixed, and the first attribute read fixed the whole document, about a millisecond a key on an 1,800-line one.
+final class LineStylingStorage: NSTextStorage {
+    private let backing: NSMutableAttributedString
+    /// The text as one immutable `NSString`, handed out by `string`: the default `mutableString` of an `NSTextStorage` subclass reads
+    /// characters through `string`, and `backing.string` bridged a mutable string, a copy of the whole document per call (every
+    /// `paragraphRange` or `substring` the styler asked of the copy cost a document copy).
+    private var text: NSString
+
+    /// `text` must not change while the storage lives (pass a copy: `storage.mutableString.copy() as! NSString`).
+    init(text: NSString) {
+        self.text = text
+        backing = NSMutableAttributedString(string: text as String)
+        super.init()
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+    required init?(pasteboardPropertyList propertyList: Any, ofType type: NSPasteboard.PasteboardType) { fatalError("not used") }
+
+    override var string: String { text as String }
+
+    override func attributes(at location: Int, effectiveRange range: NSRangePointer?) -> [NSAttributedString.Key: Any] {
+        backing.attributes(at: location, effectiveRange: range)
+    }
+
+    override func replaceCharacters(in range: NSRange, with str: String) {
+        backing.replaceCharacters(in: range, with: str)
+        text = NSString(string: backing.string)
+        edited(.editedCharacters, range: range, changeInLength: (str as NSString).length - range.length)
+    }
+
+    override func setAttributes(_ attrs: [NSAttributedString.Key: Any]?, range: NSRange) {
+        backing.setAttributes(attrs, range: range)
+        edited(.editedAttributes, range: range, changeInLength: 0)
+    }
+}

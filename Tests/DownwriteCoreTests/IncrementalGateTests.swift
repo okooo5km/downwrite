@@ -118,7 +118,7 @@ final class IncrementalGateTests: XCTestCase {
             var at = r.int(2) == 0 ? l.contentEnd : l.range.location + r.int(l.contentEnd - l.range.location + 1)
             if at > 0, at < text.length { at = text.rangeOfComposedCharacterSequence(at: at).location }
             if r.int(6) == 0, at > l.range.location { return (text.rangeOfComposedCharacterSequence(at: at - 1), "") }
-            return (NSRange(location: at, length: 0), ["a", "e", "t", " ", ",", ".", "s", "x"].randomPick(&r))
+            return (NSRange(location: at, length: 0), ["a", "e", "t", " ", ",", ".", "s", "x", "中", "🎉", "é", "e\u{301}", "✓"].randomPick(&r))
         }
         return nil
     }
@@ -190,6 +190,12 @@ final class IncrementalGateTests: XCTestCase {
         let defs = (0..<30).map { "[ref\($0)]: https://example.com/\($0)" }.joined(separator: "\n") + "\n[Docs]: <https://docs.example.com> \"Docs\"\n"
         docs += [("refs-at-end", article + "\n" + defs), ("refs-at-top", defs + "\n" + article),
                  ("refs-in-middle", article.replacingOccurrences(of: "## Section 15\n", with: defs + "\n## Section 15\n"))]
+        // Lines the fonts cannot draw alone (emoji, CJK, ✓ →, combining marks, a skin-tone emoji), in prose, headings, lists and code.
+        let wide = (0..<40).map { i in
+            ["## 第\(i)节 🎉 heading", "Prose with 中文字符 and ✓ done → next, a\u{308}o\u{308}, cafe\u{301} [^n\(i % 3)] and 👍🏽 here.",
+             "- item ✓ 中 :tada:", "```\nlet s = \"🎉 中\" // ✓\n```", "> quote → 日本語 $x^2$"][i % 5]
+        }.joined(separator: "\n\n") + "\n\n[^n0]: Note 一.\n[^n1]: Note 二 🎉.\n[^n2]: Note ✓.\n"
+        docs.append(("wide-chars", wide))
         if let path = ProcessInfo.processInfo.environment["DW_PERF_DOC"] { docs.append(("bench", try String(contentsOfFile: path, encoding: .utf8))) }
         return docs
     }

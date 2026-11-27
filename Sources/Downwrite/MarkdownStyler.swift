@@ -521,7 +521,9 @@ final class MarkdownStyler {
     private func keepLineMetrics(_ storage: NSTextStorage, at index: Int, font: NSFont, advance: CGFloat) {
         guard index >= 0, index < storage.length else { return }
         let range = NSRange(location: index, length: 1)
-        let width = (storage.attributedSubstring(from: range).string as NSString).size(withAttributes: [.font: font]).width
+        // (The character from the storage's own string: an attributed substring would first fix the attributes of everything edited
+        // so far in the copy being styled, the font fallback of a whole document's worth of text, on every key with an emoji on its line.)
+        let width = (storage.mutableString.substring(with: range) as NSString).size(withAttributes: [.font: font]).width
         storage.addAttributes([.font: font, .kern: advance - width], range: range)
     }
 
@@ -629,7 +631,7 @@ final class MarkdownStyler {
                 prefixRange.length = max(0, min(prefixRange.length, tp.location - line.range.location))
                 extra = checkboxColumn(look.size)
             }
-            let prefix = storage.attributedSubstring(from: prefixRange).string.replacingOccurrences(of: "\t", with: "    ")
+            let prefix = storage.mutableString.substring(with: prefixRange).replacingOccurrences(of: "\t", with: "    ")
             let width = (prefix as NSString).size(withAttributes: [.font: typography.font(size: look.size, bold: look.bold)]).width
             p.headIndent += width + extra
             p.paragraphSpacing = typography.size * 0.12
