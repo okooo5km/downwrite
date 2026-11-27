@@ -243,3 +243,18 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   once survives and is equivalent, since `TableGridView.apply` keeps cell views by index). `TOCCardTests.testCardListsTheHeadings…`
   now waits for the card's placement before checking it is in the text view. Not done: building a grid's cell views only when it is
   first near the screen (needs a measurer without views; the cell views are most of what is left before the first screen).
+- Stage 6 (memory). In the real app (release, `bench.md`, the window closed with `performClose:` from an injected dylib: AppleScript's
+  `close window 1` does not close a SwiftUI document window, so the earlier "nothing returned" probe never closed it) and in a test
+  window: every grid, card and CSV card view still in the window when it closed stayed alive (a notification block that
+  `-[NSView _commonAwake]` registers holds such a view strongly; views with accessibility properties set, as ours all have; macOS
+  27.2), and the text storage and layout manager of every cell text view that was never in a window outlived the cell (207–211 of
+  1,060). Taken: `EditorCoordinator.windowWillClose` (on the window's `willCloseNotification`) takes every grid and card out of the
+  text view and stops the file check, nothing is put back after it, and `TableGridView`'s `deinit` takes each cell's text system
+  apart; the coordinator's `deinit` also removes its storage, close and activation observers. Guard: `EditorLifetimeTests` (weak
+  references to the coordinator, text view, storage, layout manager, container, styler, four overlays, scroll view, window, every
+  grid, card and cell text system; mutations: views left in the window at close, cell text systems left: each fails). Measured, not
+  kept: `malloc_zone_pressure_relief` after a close returned nothing (the dirty pages are fragmented: 66 MB of small-zone pages hold
+  24 MB of live allocations after closing `bench.md`). Caches checked, none unbounded: `DiagramRenderer` (shared, 64 entries / 8 MB),
+  `DataTableSyntax` (shared, 1,024 entries / 16 MB of code), `HighlightCache`, `MathCache` and the math overlay's cache (per editor,
+  freed with it), `embeddedImages` (per editor, 64), the CSV card view pool (per editor, 6); `Emoji.table`, `DiagramFonts`,
+  `InterWidths` are fixed tables.

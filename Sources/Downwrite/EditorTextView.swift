@@ -212,6 +212,7 @@ final class EditorTextView: NSTextView {
         super.viewDidMoveToWindow()
         coordinator?.appearanceDidChange()
         coordinator?.applyChrome()                 // (the window may only exist now)
+        coordinator?.watchForClosing(window)
     }
 
     // MARK: Scrolling

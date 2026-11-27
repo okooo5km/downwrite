@@ -203,7 +203,10 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     }
 
     deinit {
-        if let observer = imageCloseObserver { NotificationCenter.default.removeObserver(observer) }
+        for observer in [imageCloseObserver, closeObserver, storageEditObserver, activationObserver].compactMap({ $0 }) {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        fileTimer?.invalidate()
         footnoteHoverTimer?.invalidate()
         for observer in [footnoteResignObserver, footnoteScrollObserver].compactMap({ $0 }) { NotificationCenter.default.removeObserver(observer) }
         if let monitor = footnoteKeyMonitor { NSEvent.removeMonitor(monitor) }
@@ -239,6 +242,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         applyChrome()
         reanalyze()
         startWatchingFile()
+        watchForClosing(tv.window)                 // (when the view is already in its window; otherwise `viewDidMoveToWindow` does it)
     }
 
     private func applySettings(_ s: EditorSettings) {
@@ -550,13 +554,38 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     /// for its place), every one while VoiceOver runs (a view out of the hierarchy is out of the accessibility tree), and HTML cards
     /// always. Runs after each overlay places its cards and whenever the grids' attachment is updated (scrolling, VoiceOver).
     func updateCardAttachment() {
-        guard let tv = textView, overlay != nil, mathOverlay != nil, tocOverlay != nil, tableOverlay != nil else { return }
+        guard !isClosed, let tv = textView, overlay != nil, mathOverlay != nil, tocOverlay != nil, tableOverlay != nil else { return }
         let near = tv.nearVisibleRect
         let all = tableOverlay.keepsEveryGridAttached
         func wanted(_ v: NSView) -> Bool { all || (!v.isParked && !v.frame.isEmpty && v.frame.intersects(near)) }
         for (v, always) in overlay.attachableViews { tv.setCard(v, attached: always || wanted(v)) }
         for v in mathOverlay.cards { tv.setCard(v, attached: wanted(v)) }
         for v in tocOverlay.cards { tv.setCard(v, attached: wanted(v)) }
+    }
+
+    /// True once the editor's window has closed: nothing is put back into it.
+    private(set) var isClosed = false
+    private var closeObserver: NSObjectProtocol?
+
+    func watchForClosing(_ window: NSWindow?) {
+        guard closeObserver == nil, let window else { return }
+        closeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.windowWillClose() }
+        }
+    }
+
+    /// The window is closing: every grid and card leaves the text view, and the file check stops. A view that is still in a window when
+    /// it closes is kept alive by AppKit (a notification block that `-[NSView _commonAwake]` registers holds it strongly, for views with
+    /// accessibility properties set, as all of ours have: measured on macOS 27.2), so without this a closed document kept every grid,
+    /// cell and card it had near the screen.
+    func windowWillClose() {
+        guard !isClosed, let tv = textView else { return }
+        isClosed = true
+        fileTimer?.invalidate()
+        fileTimer = nil
+        if tableOverlay.hasFocus { tv.window?.makeFirstResponder(tv) }
+        let views: [NSView] = overlay.diagramViews + mathOverlay.cards + tocOverlay.cards + tableOverlay.grids + overlay.tableCardViews
+        for v in views where v.superview != nil { v.removeFromSuperview() }
     }
 
     func scheduleReposition() {

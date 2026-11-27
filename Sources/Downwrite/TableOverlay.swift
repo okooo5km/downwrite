@@ -182,7 +182,7 @@ final class TableOverlay {
     /// geometry notifications for it: the largest cost of resizing a document with many tables, and the window-move stalls. The
     /// frames are still kept up to date by `reposition` (from the layout, not from the view), so a grid comes back in place.
     func updateAttachment() {
-        guard let tv = textView else { return }
+        guard let tv = textView, !coordinator.isClosed else { return }
         let near = tv.nearVisibleRect
         let all = keepsEveryGridAttached
         for grid in grids {

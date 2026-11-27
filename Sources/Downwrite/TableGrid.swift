@@ -378,6 +378,14 @@ final class TableGridView: NSView {
 
     required init?(coder: NSCoder) { fatalError("not supported") }
 
+    /// Each cell's own text system (`TableCellView.make`) is taken apart with the grid: a cell text view that was never in a window
+    /// leaves its text storage and layout manager alive after it is gone (211 of 1,060 cells' on `bench.md`, measured in
+    /// `EditorLifetimeTests`), and a grid far from the screen is never in one.
+    deinit {
+        let systems = cells.joined().compactMap { cell in cell.layoutManager.map { (cell.textStorage, $0) } }
+        for (storage, layout) in systems { storage?.removeLayoutManager(layout) }
+    }
+
     override var isFlipped: Bool { true }
 
     // MARK: Model → views
