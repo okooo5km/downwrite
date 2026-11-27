@@ -500,6 +500,15 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         scheduleReposition()
     }
 
+    /// Shows every card parked during a live resize (`NSView.isParked`) again, at once, whether or not the reposition that follows
+    /// can place it: each overlay's `reposition` returns early while the analysis is stale (text typed or reloaded during the drag, a
+    /// big document's debounced analysis pending), and a card must never stay invisible until some later reposition happens to run.
+    func unparkAllCards() {
+        guard overlay != nil, mathOverlay != nil, tableOverlay != nil, tocOverlay != nil else { return }
+        let views: [NSView] = overlay.diagramViews + mathOverlay.cards + tableOverlay.grids + tocOverlay.cards
+        for view in views where view.isParked { view.isParked = false }
+    }
+
     func scheduleReposition() {
         guard !repositionScheduled else { return }
         repositionScheduled = true

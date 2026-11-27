@@ -227,6 +227,34 @@ final class LiveResizeTests: XCTestCase {
                        "character \(index) moved on screen at the end of the resize by \(after.lazy - during.lazy) pt, before this rule by \(after.eager - during.eager) pt")
     }
 
+    /// The cards parked during a live resize show again when it ends even when the reposition that follows cannot place them (the
+    /// overlays return early while the analysis is stale: text changed during the drag), and everything is in place once the text is
+    /// analysed again.
+    func testCardsParkedDuringALiveResizeShowAgainWhenItEndsWithTheAnalysisStale() async throws {
+        let h = harness(Self.mixedDocument(), backgroundLayout: false)
+        await settle(h)
+        func parked() -> Int {
+            let c = h.coordinator
+            let views: [NSView] = c.overlay.diagramViews + c.mathOverlay.cards + c.tableOverlay.grids + c.tocOverlay.cards
+            return views.filter(\.isParked).count
+        }
+        h.textView.viewWillStartLiveResize()
+        setWidth(h, 760)
+        await pump(tracking: true)
+        XCTAssertGreaterThan(parked(), 20)
+        // The storage changes behind the analysis's back (as a reload or a debounced edit would leave it for a moment).
+        h.storage.replaceCharacters(in: NSRange(location: h.storage.length, length: 0), with: "\nmore")
+        XCTAssertNotEqual(h.coordinator.analysis.length, h.storage.length)
+        h.textView.viewDidEndLiveResize()
+        await pump(10)
+        XCTAssertEqual(parked(), 0, "cards still out of sight after the resize ended")
+        h.box.value = h.storage.string
+        h.coordinator.reanalyze()
+        await pump(10)
+        XCTAssertEqual(parked(), 0)
+        XCTAssertTrue(problems(h).isEmpty, problems(h).joined(separator: "\n"))
+    }
+
     // MARK: Restyles during a resize
 
     /// A width that re-wraps the grids changes their room, and the restyle that reserves it writes only the lines whose room changed,

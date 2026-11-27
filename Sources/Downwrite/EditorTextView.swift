@@ -99,8 +99,9 @@ final class EditorTextView: NSTextView {
     override func viewDidEndLiveResize() {
         super.viewDidEndLiveResize()
         isLiveResizing = false
-        // Cards past `liveResizeReach` were left where they were (and parked out of sight) during the drag: place everything now,
-        // through the same path as any other width change.
+        // Cards past `liveResizeReach` were left where they were (and parked out of sight) during the drag: show them, and place
+        // everything through the same path as any other width change.
+        coordinator?.unparkAllCards()
         coordinator?.scheduleReposition()
     }
 
