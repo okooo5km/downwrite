@@ -145,3 +145,79 @@ title bar; scroll fast through the tables. The same file in the previous release
 - Find what allocates the transient on window open.
 - Guard `offset(_:)` in the self-test against `NSNotFound`.
 - `ImageIntake.prepare`: concurrent writers can race on creating the `assets` folder (`assetsIsNotAFolder`).
+
+---
+
+# Review addendum: stage 7, a keystroke proportional to the edit (2026-11-28)
+
+Branch `claude/perf-pass-939d5f` on top of `main` 3a80d3f. Not merged. The `incrementalAnalysis` switch is OFF by default.
+
+## What it is
+
+A key used to analyse the whole document (two cmark parses, the formula finder twice, the walk: 19–21 ms on 1,788 lines).
+`IncrementalAnalysis` (Core) analyses a window around the edit, cut at clean top-level block boundaries with a guard block
+on each side and a sentinel line, and stitches it between the records before (kept) and after (moved through the edit,
+`Relocatable`). The result must equal `MarkdownAnalyzer.analyze` of the new text, array for array; anything not proven
+runs the full analysis. When typing pauses (0.3 s) one full analysis runs off the main thread and is compared with what the
+editor shows; a difference is adopted through the ordinary diffed restyle, counted and logged by field name only.
+
+## Numbers (release test build, thread CPU per key, switch ON, load 1.3–2.0)
+
+| lines | 453 | 911 | 1,788 | 3,041 |
+|---|---|---|---|---|
+| per key | 1.83 ms | 2.18 ms | 2.48 ms | 2.65 ms |
+
+With the switch OFF: 23–24 ms at 1,788 lines. Target ≤ 3 ms: met. Target "under 1.3× from 453 to 1,800 lines": not met
+(1.45× to 3,041). What still grows is measured: the highlight line table rebuilt per key (+0.25 ms), `StyleChange`
+(+0.16 ms), AppKit's display invalidation (+0.25 ms). Glyph generation does not grow.
+
+**Not measured: the real app.** The typing check with synthesised keys (switch ON against OFF, frame log) was held back
+because the maintainer was using the machine. The per-key cost of SwiftUI's document binding shows only there.
+
+## The gate
+
+Two runs of 500,000 chained random edits (seeds 15 and 16) over 14 corpora and 7 generated document kinds, uniform,
+biased, window-edge and typing edits: 0 mismatches in both; 58 % of edits took the window; typing in `bench.md` 89.7 % and
+90.1 %, in long prose 93 %. Largest refusals: a link reference definition anywhere in the document (111,000 of 500,000),
+a footnote definition in the window (36,000), formulas that did not settle (17,000).
+
+Checks switched off one at a time, 200,000 focused edits each: `mathConvergence` 11 mismatches (necessary; pinned by two
+edit chains, not reproducible from a fresh state); `guards` and `cutDashEquals` 0 (kept as defence in depth, said so in
+the code); `footnoteWindow` and `refWindow` reached the window in only 0.1–0.2 % of edits, so those runs prove nothing.
+
+## Found on the way (each its own commit; they change behaviour with the switch off too)
+
+| Commit | What was wrong |
+|---|---|
+| 4b4b939 | `a\n:---\nb` read `b` as a table row only when the document had no `|` anywhere else; now text in both cases (the DW-025 rule). |
+| efd5a53 | Text right above a table's header row was styled near the top of the document (the word "line" of a title drawn as code because of a table two paragraphs down), and its footnote references, emoji, sup/sub and formulas were missed; such a table now starts at its header row. |
+| 9023d3b | An emoji's fallback font depended on the text above it (a small 🎉 in a heading). |
+| 48bcd5c | A change that only renormalises the text (é as e + U+0301) did not reach the document binding, and a reload differing only so was not applied. |
+| 5a4d7b3 | The self-test trapped on `NSNotFound + 3`. |
+
+## Findings of the review
+
+| # | Severity | Finding | Status |
+|---|---|---|---|
+| 1 | Important | The first version left 2 mismatches in 200,000 edits (a paragraph cmark-gfm splits off above a table header has no position). | fixed at the root, efd5a53 |
+| 2 | Important | A behaviour change (table tails) was folded into a performance commit. | split out, 4b4b939, with the before/after document and an export parity test |
+| 3 | Important | Windows in documents with link reference definitions (asked for by the reviewer) failed its gate twice: 8 and 9 mismatches, then broken rate guards. | reverted, 79c34ae; cases kept for a later attempt |
+| 4 | Important | A copy used for line styling returned a bridged mutable string: a document-sized copy per character read. | fixed, 30dfe4f |
+| 5 | Nit | The binding fix was behind the performance switch. | made unconditional, 48bcd5c |
+| 6 | Nit | The gate harness itself grew to 8 GB (worker threads never drained autorelease pools). | fixed, 46ab459; every long run now has an RSS watchdog |
+
+## Open, stated plainly
+
+- A document with any link reference definition (`[label]: url`) stays on the full analysis: 20+ ms per key at this size.
+  The sound way is to take the definition set from cmark's own tree at the full analysis, not from a text scan.
+- Soundness rests on the fuzz (evidence, not proof), the pinned cases, and the idle reconciliation. Two checks are not
+  exercised by their focused runs.
+- A debug test process reached 39 GB during development (an uncommitted design: whole-document attribute fixing through a
+  Swift `NSTextStorage` subclass). Committed code uses that subclass only for restyles of at most 16,384 characters; that
+  this bounds memory in every case is argued, not proven.
+- No `ci-local` run and no real-app typing measurement on this branch head yet.
+
+## Recommendation
+
+Merge with the switch OFF only after `ci-local --no-e2e` on the head; turn the switch ON by default only after the
+real-app typing check and a hand test by the maintainer (`defaults write <bundle id> incrementalAnalysis -bool true`).
