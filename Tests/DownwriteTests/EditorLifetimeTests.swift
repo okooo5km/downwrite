@@ -13,8 +13,13 @@ final class EditorLifetimeTests: XCTestCase {
     func testClosingAnEditorReleasesEverythingItHeld() async throws {
         var refs: [Weak] = []
         do {
-            let h = EditorHarness(text: OpeningTests.document(), size: NSSize(width: 960, height: 700))
-            h.coordinator.tableOverlay.voiceOverOverride = false
+            // (In its own pool: what is autoreleased before the first `await` goes into the pool around the whole test, which is
+            // drained only after it, and a cell's text storage sometimes is.)
+            let h = autoreleasepool { () -> EditorHarness in
+                let h = EditorHarness(text: OpeningTests.document(), size: NSSize(width: 960, height: 700))
+                h.coordinator.tableOverlay.voiceOverOverride = false
+                return h
+            }
             let tv = h.textView, lm = tv.layoutManager!
             lm.ensureLayout(for: tv.textContainer!)
             _ = await waitUntil(timeout: 10) { !tv.awaitsFullLayout }
@@ -33,6 +38,7 @@ final class EditorLifetimeTests: XCTestCase {
             refs += c.overlay.diagramViews.map { Weak($0, "DiagramView attached=\($0.superview != nil) parked=\($0.isParked)") }
             for grid in c.tableOverlay.grids { for cell in grid.cells.joined() {
                 refs.append(Weak(cell.textStorage, "cell NSTextStorage attached=\(grid.superview != nil)"))
+                refs.append(Weak(cell, "TableCellView attached=\(grid.superview != nil)"))
                 refs.append(Weak(cell.layoutManager, "cell layout manager attached=\(grid.superview != nil)"))
             } }
             refs += c.mathOverlay.cards.map { Weak($0, "MathCardView attached=\($0.superview != nil) parked=\($0.isParked)") }
