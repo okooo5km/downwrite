@@ -47,6 +47,7 @@ final class TOCCardTests: XCTestCase {
         XCTAssertFalse(c.isHidden)
         XCTAssertEqual(c.rows.map(\.title), ["One", "Two", "Three"])
         XCTAssertEqual(c.rows.map(\.depth), [0, 1, 2])
+        _ = await settled(h)                       // (a card is in the text view once it is placed near the screen: stage 5)
         XCTAssertEqual(c.superview, h.textView)
         XCTAssertEqual(c.accessibilityLabel(), "Table of contents")
         let line = h.coordinator.analysis.tocBlocks[0].line

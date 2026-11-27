@@ -234,6 +234,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         mathOverlay.onReservedHeightsChanged = { [weak self] in self?.reservedHeightsChanged() }
         tocOverlay = TOCCardOverlay(coordinator: self, textView: tv)
         tv.string = initialText
+        tv.beginAwaitingFullLayout()               // (cards far below wait for TextKit's first full layout: `placementReach`)
         observeStorageEdits()
         applyChrome()
         reanalyze()
@@ -545,6 +546,19 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         for view in views where view.isParked { view.isParked = false }
     }
 
+    /// Keeps in the text view only the card views near the screen (`EditorTextView.setCard`), placed ones only (a parked card waits
+    /// for its place), every one while VoiceOver runs (a view out of the hierarchy is out of the accessibility tree), and HTML cards
+    /// always. Runs after each overlay places its cards and whenever the grids' attachment is updated (scrolling, VoiceOver).
+    func updateCardAttachment() {
+        guard let tv = textView, overlay != nil, mathOverlay != nil, tocOverlay != nil, tableOverlay != nil else { return }
+        let near = tv.nearVisibleRect
+        let all = tableOverlay.keepsEveryGridAttached
+        func wanted(_ v: NSView) -> Bool { all || (!v.isParked && !v.frame.isEmpty && v.frame.intersects(near)) }
+        for (v, always) in overlay.attachableViews { tv.setCard(v, attached: always || wanted(v)) }
+        for v in mathOverlay.cards { tv.setCard(v, attached: wanted(v)) }
+        for v in tocOverlay.cards { tv.setCard(v, attached: wanted(v)) }
+    }
+
     func scheduleReposition() {
         guard !repositionScheduled else { return }
         repositionScheduled = true
@@ -678,7 +692,11 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     // MARK: NSLayoutManagerDelegate
 
     nonisolated func layoutManager(_ layoutManager: NSLayoutManager, didCompleteLayoutFor textContainer: NSTextContainer?, atEnd layoutFinishedFlag: Bool) {
-        Task { @MainActor in self.scheduleReposition() }
+        Task { @MainActor in
+            // The first full layout after opening: the cards past `placementReach` waited for it, and are placed now.
+            if layoutFinishedFlag { _ = self.textView?.endAwaitingFullLayout() }
+            self.scheduleReposition()
+        }
     }
 
     /// Draws `-`/`*`/`+` list markers as a real bullet glyph while the Markdown character stays in the text.

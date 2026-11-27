@@ -202,7 +202,7 @@ final class TOCCardOverlay {
                     guard let self, let card else { return }
                     self.placeCaret(onLine: card.line)
                 }
-                tv.addSubview(card)
+                card.isParked = true                   // (in the text view once placed near the screen: `updateCardAttachment`)
                 cards.append(card)
             }
             card.line = block.line
@@ -257,7 +257,7 @@ final class TOCCardOverlay {
         guard total > 0, analysis.length == total, blocks.count == cards.count else { return }
         updateVisibility()
         let origin = tv.textContainerOrigin
-        let reach = cards.isEmpty ? nil : tv.liveResizeReach()        // (during a live resize, the cards past it wait for its end)
+        let reach = cards.isEmpty ? nil : tv.placementReach()        // (during a live resize, the cards past it wait for its end)
         for (k, block) in blocks.enumerated() where !cards[k].isHidden {
             if let reach, block.line < analysis.lines.count, analysis.lines[block.line].range.location > reach {
                 cards[k].isParked = true
@@ -268,6 +268,7 @@ final class TOCCardOverlay {
             let frame = NSRect(x: origin.x, y: bottom + origin.y + 4, width: availableWidth, height: cards[k].cardHeight)
             if cards[k].frame != frame { cards[k].frame = frame }
         }
+        tv.coordinator?.updateCardAttachment()
     }
 
     /// Every way a shown card disagrees with the text around it (empty means consistent): not directly under its line, not as

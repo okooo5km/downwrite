@@ -59,10 +59,7 @@ final class TableOverlay {
     /// (None in the source view, which shows every table as plain Markdown.)
     var gridBlocks: [TableBlock] { coordinator.sourceMode ? [] : analysis.tables.filter(\.isGrid) }
 
-    private var availableWidth: CGFloat {
-        guard let tv = textView else { return 600 }
-        return max(200, tv.bounds.width - tv.textContainerInset.width * 2)
-    }
+    private var availableWidth: CGFloat { textView?.expectedColumnWidth ?? 600 }
 
     /// True while the keyboard focus is inside any grid.
     var hasFocus: Bool { grids.contains { $0.hasFocus } }
@@ -94,8 +91,10 @@ final class TableOverlay {
             if k < grids.count {
                 grid = grids[k]
             } else {
+                // Not in the text view until it is placed near the screen (`updateAttachment`): a grid in the window is drawn into its own
+                // backing store at the next display wherever it is, and drawing all 25 grids of `bench.md` at once on opening was a
+                // 225 MB peak of surfaces.
                 grid = TableGridView(overlay: self, model: model)
-                tv.addSubview(grid)
                 grids.append(grid)
                 created = true
             }
@@ -152,7 +151,7 @@ final class TableOverlay {
         let width = availableWidth
         // During a live resize the grids past the reach are neither measured nor placed (that would lay the text out that far) until
         // it ends; they keep the room they reserve (`isHidden` is not touched) and are parked out of sight meanwhile.
-        let reach = grids.isEmpty ? nil : tv.liveResizeReach()
+        let reach = grids.isEmpty ? nil : tv.placementReach()
         var heightChanged = false
         for (k, block) in blocks.enumerated() {
             let grid = grids[k]
@@ -184,14 +183,15 @@ final class TableOverlay {
     /// frames are still kept up to date by `reposition` (from the layout, not from the view), so a grid comes back in place.
     func updateAttachment() {
         guard let tv = textView else { return }
-        let visible = tv.visibleRect
-        let near = visible.insetBy(dx: 0, dy: -max(visible.height, 200))
+        let near = tv.nearVisibleRect
         let all = keepsEveryGridAttached
         for grid in grids {
-            let wanted = all || grid.hasFocus || grid.frame.intersects(near)
+            // (A grid never placed has an empty frame at the origin, which `intersects` counts as inside.)
+            let wanted = all || grid.hasFocus || (!grid.isParked && !grid.frame.isEmpty && grid.frame.intersects(near))
             if wanted, grid.superview == nil { tv.addSubview(grid) }
             else if !wanted, grid.superview != nil { grid.removeFromSuperview() }
         }
+        coordinator.updateCardAttachment()          // (the other cards follow the same rule: scrolling and VoiceOver reach them here)
     }
 
     /// Puts `grid` back into the text view at once (it is about to take the keyboard).

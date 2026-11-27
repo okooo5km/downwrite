@@ -223,3 +223,23 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   lines) with a note on each saying what covers it. `codeBlocks` gets the info-word and placement case
   (`testRenamingAFencesLanguageRecoloursTheWholeBlock`, `testRenamingAFencesLanguageRestylesTheWholeBlock`), which the `.codeBlock`
   span also decides: the record's range is that span's range by construction.
+- Stage 5 (opening). Measured at 581c2b5 (release, real app, `bench.md`, 5 runs; "first screen" = the first display-link tick on
+  the main run loop at which the window is up and the laid-out text reaches the bottom of the visible rect, logged by an injected
+  dylib that also logs the tick gaps and the footprint): two modes. In 4 runs of 5 every table grid was drawn at the first display,
+  wherever it was (a grid was added to the text view when it was made, and the first `updateAttachment` came after that display:
+  25 grid backing stores, 225 MB of IOSurfaces, peak footprint 444 MB, 2.5 s of CPU); in the other the whole-document layout forced
+  by the first reposition (cards placed up to the last one) blocked the main thread for 400 ms right after the first screen. Taken:
+  (1) a new grid is not in the view hierarchy until `updateAttachment` puts it there (placed, not parked, non-empty frame near the
+  screen), and diagram, image and formula cards and the `[TOC]` card follow the same rule (`EditorCoordinator.updateCardAttachment`,
+  run after each overlay places its cards and on scrolling; every card while VoiceOver runs; HTML cards always, their web view
+  measures the page); (2) until TextKit reports the end of its first full layout (`didCompleteLayoutFor…atEnd:`), the overlays place
+  only what is within `placementReach` (the live-resize reach, renamed from `liveResizeReach`), and TextKit's background layout lays
+  the rest out in slices; (3) grids and CSV cards are measured for `EditorTextView.expectedColumnWidth`, the readable width until the
+  view is in a window: they were measured at the initial 600 pt view width and all measured again for the real column at the first
+  reposition, which also changed the room they reserve under the first screen and re-laid out the document from the first grid down;
+  (4) a grid cell sets its accessibility names and selection colour only when they change (a quarter of building the grids).
+  Guards: `OpeningTests` (five tests; mutations: the reach ignoring the first layout, grids added when made, every card attached, the
+  end of layout not ending the wait, measuring at the view's width, the selection colour set once: each fails; setting the names only
+  once survives and is equivalent, since `TableGridView.apply` keeps cell views by index). `TOCCardTests.testCardListsTheHeadings…`
+  now waits for the card's placement before checking it is in the text view. Not done: building a grid's cell views only when it is
+  first near the screen (needs a measurer without views; the cell views are most of what is left before the first screen).

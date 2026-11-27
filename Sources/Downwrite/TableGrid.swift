@@ -115,9 +115,14 @@ final class TableCellView: NSTextView, NSTextViewDelegate {
 
     /// Brings the view in line with the model. Text the user is typing is left alone when it already means the same.
     func configure(position p: TableCellPosition, text: String, header: Bool, alignment: TableModel.Alignment, force: Bool = false) {
+        // (Set only when they change: each call formats its string and goes through AppKit's accessibility attribute machinery, about a
+        // quarter of building the grids of a document with many tables. A cell view keeps its row and column, `TableGridView.apply`
+        // keeps views by index, so in practice they are set once, when the view is new.)
+        if p != position || header != isHeader || accessibilityIdentifier().isEmpty {
+            setAccessibilityIdentifier("table-cell-\(p.row)-\(p.column)")
+            setAccessibilityLabel(header ? "Table header, column \(p.column + 1)" : "Table cell, row \(p.row), column \(p.column + 1)")
+        }
         position = p
-        setAccessibilityIdentifier("table-cell-\(p.row)-\(p.column)")
-        setAccessibilityLabel(header ? "Table header, column \(p.column + 1)" : "Table cell, row \(p.row), column \(p.column + 1)")
         var restyle = force
         if TableModel.normalize(string) != text {
             string = text
@@ -150,8 +155,10 @@ final class TableCellView: NSTextView, NSTextViewDelegate {
         let markersMoved = hidden != lastHidden
         lastHidden = hidden
         typingAttributes = styler.cellBaseAttributes(header: isHeader, alignment: textAlignment)
-        insertionPointColor = styler.palette.accent.nsColor
-        selectedTextAttributes = [.backgroundColor: styler.palette.selection.nsColor]
+        let accent = styler.palette.accent.nsColor, selection = styler.palette.selection.nsColor
+        if insertionPointColor != accent { insertionPointColor = accent }
+        // (Setting the selection attributes asks for a redisplay of the selection, which lays the cell out: only when they change.)
+        if (selectedTextAttributes[.backgroundColor] as? NSColor) != selection { selectedTextAttributes = [.backgroundColor: selection] }
         needsDisplay = true
         // Showing or hiding `**` changes how wide the text is, so the column has to follow.
         if markersMoved { grid?.cellMetricsChanged() }

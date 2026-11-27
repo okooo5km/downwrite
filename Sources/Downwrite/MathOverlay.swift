@@ -204,7 +204,7 @@ final class MathOverlay {
                 view = e.view
             } else {
                 view = MathCardView(frame: NSRect(x: column.x, y: 0, width: width, height: 1))
-                tv.addSubview(view)
+                view.isParked = true                   // (in the text view once placed near the screen: `updateCardAttachment`)
             }
             view.isHidden = hiddenLines.contains(line)
             if let note {
@@ -226,7 +226,7 @@ final class MathOverlay {
         guard let tv = textView, let lm = tv.layoutManager, let analysis, let storage = tv.textStorage,
               storage.length > 0, analysis.length == storage.length else { return }
         let col = column
-        let reach = entries.isEmpty ? nil : tv.liveResizeReach()      // (during a live resize, the cards past it wait for its end)
+        let reach = entries.isEmpty ? nil : tv.placementReach()      // (during a live resize, the cards past it wait for its end)
         var changed = false
         for block in analysis.previewBlocks {
             guard case .math = block.kind, var e = entries[block.firstLine],
@@ -246,6 +246,7 @@ final class MathOverlay {
                                width: col.width, height: reserved - Self.gap)
             if e.view.frame != frame { e.view.frame = frame; e.view.needsDisplay = true }
         }
+        tv.coordinator?.updateCardAttachment()
         if changed { onReservedHeightsChanged?() }
     }
 
