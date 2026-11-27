@@ -30,7 +30,8 @@ final class EditorTextView: NSTextView {
         let layout = DWLayoutManager()
         storage.addLayoutManager(layout)
         let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
-        container.widthTracksTextView = true
+        // The container's width is set by `updateInsets`, not by AppKit tracking the view: see there.
+        container.widthTracksTextView = false
         container.lineFragmentPadding = 0
         layout.addTextContainer(container)
 
@@ -61,6 +62,9 @@ final class EditorTextView: NSTextView {
 
         let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
         scroll.documentView = tv
+        // The container's width (it does not track the view, see `updateInsets`), once the view is in the flipped clip view: a text
+        // view resized to fit its text before that keeps its top edge in unflipped coordinates and ends up below the clip's origin.
+        tv.updateInsets()
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = false
         scroll.autohidesScrollers = true
@@ -129,12 +133,28 @@ final class EditorTextView: NSTextView {
         lm.ensureLayout(for: container)
     }
 
+    /// Centres the column: the side inset, and the container's width (the view's width less both insets), set here only when it
+    /// changes. With the container tracking the view, every width step set its size twice (AppKit with the old inset, then the new
+    /// inset), and setting it threw the whole layout away even when the width came out the same; and a whole-point inset made the
+    /// column 719 pt in every window an odd number of points wide, so a wide window re-wrapped the document on every other step of a
+    /// resize. The inset is rounded to the backing pixel instead (half points on a Retina screen), so the column stays exactly the
+    /// maximum width once the window is wider than it, and a width step there lays out nothing again.
     func updateInsets() {
         let width = bounds.width
         guard width > 0 else { return }
-        let side = max(minSideInset, ((width - maxContentWidth) / 2).rounded())
+        let scale = max(1, window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1)
+        let side = max(minSideInset, (((width - maxContentWidth) / 2) * scale).rounded() / scale)
         let inset = NSSize(width: side, height: 28)
         if textContainerInset != inset { textContainerInset = inset }
+        if let container = textContainer {
+            let column = max(0, width - 2 * side)
+            if abs(container.size.width - column) > 0.001 { container.size = NSSize(width: column, height: container.size.height) }
+        }
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        updateInsets()                             // (the inset is rounded to the backing pixel: a 1× or 2× screen)
     }
 
     override func viewDidChangeEffectiveAppearance() {

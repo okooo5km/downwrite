@@ -151,3 +151,11 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   resize while the text past the reach is not laid out made the next width step regenerate most of the document's glyphs
   (0.7 s a step, rule on only); after such a restyle the rest is laid out at once (`finishLayoutAfterLiveResizeEdit`, about
   15 ms). Guards in `LiveResizeTests`.
+- Item B (not a stage of the original plan; found in stage 1): the text container no longer tracks the view. With
+  `widthTracksTextView` every width step set the container's size twice and threw the whole layout away even when the width
+  came out the same, and the whole-point side inset made the column 719 pt in every window an odd number of points wide.
+  `EditorTextView.updateInsets` now rounds the inset to the backing pixel and sets the container's width itself, only when it
+  changes, so a window wider than the column lays out nothing on a width step (sidebar animation included). The view's first
+  `updateInsets` runs after it is the scroll view's document view (before that, sizing it to its text left it 330 pt below the
+  clip's origin). Guard: `ColumnWidthTests`; `LiveResizeTests`' first test now steps only through widths that change the column,
+  and its CPU-ratio limit is 3.0 (the plain control got cheaper: 4–6 ms against 15–17 ms).
