@@ -172,3 +172,13 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   `ensureLayout` from the start of the text, and a restyle during the drag lays out the rest (item A), so the saving needs a
   lower bound on the placement reach, ranged layout in all four overlays and a new answer to item A's TextKit behaviour under
   non-contiguous layout, with the first visible line held at both switches. Stopped there; the measured floor is above.
+- Stage 3, VoiceOver (maintainer's addition): a grid out of the view hierarchy is out of the accessibility tree, so while VoiceOver
+  is on (`NSWorkspace.shared.isVoiceOverEnabled`, observed by KVO so turning it on or off takes effect at once) every grid stays
+  attached, as before stage 3. With VoiceOver on, resizing and moving a window with many tables costs what it did before, by choice.
+  Cards parked during a live resize stay in the tree (alpha 0) and need nothing. Seam `TableOverlay.voiceOverOverride`; guard
+  `GridAttachmentTests.testWithVoiceOverOnEveryGridStaysInTheWindow`.
+- Item V (scrolling after stage 3, measured, no change): real app, continuous pixel scroll at 2,400 pt/s down 6 s and back up, median
+  of 3. At 52b6158 (before stage 3) `bench.md` scrolled at 26.7 ms median, 90 % of intervals over 1.5× the budget, 37 fps, and
+  `bench-tables.md` at 22.0 ms, 95 %, 40 fps; at stage 3 both run at 8.3 ms median, 0 % over, 117–120 fps (worst 17.3 / 12.0 ms),
+  like `plain.md` (8.3 ms, worst 13.3 ms). The title-bar move of `plain.md` has the same 11.5 ms cadence as `bench-tables.md`'s
+  (median 11.5 / 11.6 ms): it is the drag's own pace, not the tables.

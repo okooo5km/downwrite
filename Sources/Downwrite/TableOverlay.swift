@@ -20,6 +20,15 @@ final class TableOverlay {
     private(set) var hiddenLines = FoldedLines()
 
     private var scrollObserver: NSObjectProtocol?
+    private var voiceOverObservation: NSKeyValueObservation?
+
+    /// Test seam for "VoiceOver is on" (nil: ask the system). Setting it acts like VoiceOver being turned on or off.
+    var voiceOverOverride: Bool? { didSet { voiceOverChanged() } }
+
+    /// While VoiceOver runs every grid stays in the view hierarchy: a grid taken out of it is out of the accessibility tree too, so
+    /// VoiceOver could not reach the tables off screen. With VoiceOver on, resizing and moving a window with many tables costs what it
+    /// did before grids were detached, by choice.
+    var keepsEveryGridAttached: Bool { voiceOverOverride ?? NSWorkspace.shared.isVoiceOverEnabled }
 
     init(coordinator: EditorCoordinator, textView: EditorTextView) {
         self.coordinator = coordinator
@@ -31,7 +40,13 @@ final class TableOverlay {
                 MainActor.assumeIsolated { self?.updateAttachment() }
             }
         }
+        // Turning VoiceOver on or off takes effect at once, without a relaunch.
+        voiceOverObservation = NSWorkspace.shared.observe(\.isVoiceOverEnabled) { [weak self] _, _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.voiceOverChanged() } }
+        }
     }
+
+    private func voiceOverChanged() { updateAttachment() }
 
     deinit {
         if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
@@ -171,8 +186,9 @@ final class TableOverlay {
         guard let tv = textView else { return }
         let visible = tv.visibleRect
         let near = visible.insetBy(dx: 0, dy: -max(visible.height, 200))
+        let all = keepsEveryGridAttached
         for grid in grids {
-            let wanted = grid.hasFocus || grid.frame.intersects(near)
+            let wanted = all || grid.hasFocus || grid.frame.intersects(near)
             if wanted, grid.superview == nil { tv.addSubview(grid) }
             else if !wanted, grid.superview != nil { grid.removeFromSuperview() }
         }

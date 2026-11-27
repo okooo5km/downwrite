@@ -24,6 +24,7 @@ final class GridAttachmentTests: XCTestCase {
         let h = EditorHarness(text: Self.document(), size: NSSize(width: 960, height: 700))
         closeWhenDone(h)
         h.pinColumnWidth()
+        h.coordinator.tableOverlay.voiceOverOverride = false   // whatever the Mac running the tests has
         h.window.makeFirstResponder(h.textView)
         settle(h)
         return h
@@ -86,5 +87,24 @@ final class GridAttachmentTests: XCTestCase {
         // A grid that has the keyboard stays in the window wherever the view scrolls.
         scroll(h, toY: 0)
         XCTAssertTrue(far.superview === h.textView)
+    }
+
+    /// With VoiceOver on every grid stays in the window (a grid out of the view hierarchy is out of the accessibility tree), turning it
+    /// on brings the far ones back at once, and turning it off lets them go again on the next update.
+    func testWithVoiceOverOnEveryGridStaysInTheWindow() {
+        let h = harness()
+        let overlay = h.coordinator.tableOverlay!
+        overlay.voiceOverOverride = false
+        XCTAssertLessThan(overlay.attachedGrids.count, 12)
+        overlay.voiceOverOverride = true
+        XCTAssertEqual(overlay.attachedGrids.count, 40, "turning VoiceOver on puts every grid back at once")
+        settle(h)
+        scroll(h, toY: overlay.grids[20].frame.minY)
+        XCTAssertEqual(overlay.attachedGrids.count, 40, "scrolling or placing keeps every grid while VoiceOver is on")
+        XCTAssertTrue(overlay.layoutProblems().isEmpty, overlay.layoutProblems().joined(separator: "\n"))
+        overlay.voiceOverOverride = false
+        overlay.updateAttachment()
+        XCTAssertLessThan(overlay.attachedGrids.count, 12, "with VoiceOver off the far grids leave again")
+        XCTAssertNil(overlay.grids[0].superview)
     }
 }
