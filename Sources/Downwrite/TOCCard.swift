@@ -273,7 +273,8 @@ final class TOCCardOverlay {
 
     /// Every way a shown card disagrees with the text around it (empty means consistent): not directly under its line, not as
     /// wide as the column, the text reserving another height, or overlapping the line below. Never changes anything.
-    func layoutProblems() -> [String] {
+    /// `lines`: only the blocks whose last line is in it (what is in view; nil checks every block).
+    func layoutProblems(lines: ClosedRange<Int>? = nil) -> [String] {
         guard let tv = textView, let lm = tv.layoutManager, let storage = tv.textStorage else { return ["no text view"] }
         let total = storage.length
         guard total > 0, analysis.length == total else { return ["analysis is stale (\(analysis.length) vs \(total) characters)"] }
@@ -281,6 +282,7 @@ final class TOCCardOverlay {
         var out: [String] = []
         func f(_ v: CGFloat) -> String { String(format: "%.1f", Double(v)) }
         for (k, block) in blocks.enumerated() where !cards[k].isHidden {
+            if let lines, !lines.contains(block.line) { continue }
             guard let bottom = lineBottom(of: block, in: tv, layout: lm, total: total) else { out.append("card \(k) has no line"); continue }
             let card = cards[k]
             let expectedY = bottom + tv.textContainerOrigin.y + 4

@@ -33,11 +33,17 @@ final class TableOverlay {
     init(coordinator: EditorCoordinator, textView: EditorTextView) {
         self.coordinator = coordinator
         self.textView = textView
-        // Grids are in the view hierarchy only near what is on screen (`updateAttachment`), so scrolling decides which ones are.
+        // Grids are in the view hierarchy only near what is on screen (`updateAttachment`), so scrolling decides which ones are. While
+        // only the cards near the screen are placed (opening, a live resize), the ones a scroll brings near it are parked and only a
+        // reposition places them, so a scroll then schedules one (coalesced).
         if let clip = textView.enclosingScrollView?.contentView {
             clip.postsBoundsChangedNotifications = true
             scrollObserver = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.updateAttachment() }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if self.textView?.placesOnlyNearCards == true { self.coordinator.scheduleReposition() }
+                    self.updateAttachment()
+                }
             }
         }
         // Turning VoiceOver on or off takes effect at once, without a relaunch.
@@ -205,7 +211,8 @@ final class TableOverlay {
     /// Every way a visible grid disagrees with the text around it (empty means consistent): wrong column width, not
     /// lined up with the text column, wrong reserved height, or overlapping the paragraph below. Used by tests and the
     /// end-to-end run; it never changes anything.
-    func layoutProblems() -> [String] {
+    /// `lines`: only the blocks whose last line is in it (what is in view; nil checks every block).
+    func layoutProblems(lines: ClosedRange<Int>? = nil) -> [String] {
         guard let tv = textView, let lm = tv.layoutManager, let storage = tv.textStorage else { return ["no text view"] }
         let total = storage.length
         guard total > 0, analysis.length == total else { return ["analysis is stale (\(analysis.length) vs \(total) characters)"] }
@@ -217,6 +224,7 @@ final class TableOverlay {
         for (k, block) in blocks.enumerated() {
             let grid = grids[k]
             guard !grid.isHidden, block.lastLine < analysis.lines.count else { continue }
+            if let lines, !lines.contains(block.lastLine) { continue }
             let line = analysis.lines[block.lastLine]
             lm.ensureLayout(forCharacterRange: NSRange(location: 0, length: min(total, NSMaxRange(line.range))))
             let glyph = lm.glyphIndexForCharacter(at: min(max(0, line.range.location), total - 1))

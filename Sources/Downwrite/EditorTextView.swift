@@ -120,7 +120,21 @@ final class EditorTextView: NSTextView {
     /// Test seam: false places every card at once when a document opens, as before this rule.
     var placesNearCardsOnlyUntilLaidOut = true
 
-    func beginAwaitingFullLayout() { awaitsFullLayout = placesNearCardsOnlyUntilLaidOut && (textStorage?.length ?? 0) > 0 }
+    /// The longest the wait lasts: past it everything is placed whether or not TextKit reported the end of its layout (background layout
+    /// can pause, in an inactive or covered window for one, and then the end never comes on its own).
+    var fullLayoutWaitLimit: TimeInterval = 5
+    private var awaitGeneration = 0
+
+    func beginAwaitingFullLayout() {
+        awaitsFullLayout = placesNearCardsOnlyUntilLaidOut && (textStorage?.length ?? 0) > 0
+        guard awaitsFullLayout else { return }
+        awaitGeneration += 1
+        let generation = awaitGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + fullLayoutWaitLimit) { [weak self] in
+            guard let self, self.awaitGeneration == generation, self.endAwaitingFullLayout() else { return }
+            self.coordinator?.scheduleReposition()
+        }
+    }
 
     /// Ends the wait; true when it was waiting (the caller then places everything).
     func endAwaitingFullLayout() -> Bool {
@@ -129,15 +143,25 @@ final class EditorTextView: NSTextView {
         return true
     }
 
+    /// True while the overlays place only the cards near the screen (a live resize, or the wait for the first full layout). Scrolling
+    /// then schedules a reposition (`TableOverlay`'s bounds observer): the cards a scroll brings into reach were parked, and only a
+    /// reposition places them.
+    var placesOnlyNearCards: Bool { (isLiveResizing && placesNearCardsOnlyDuringLiveResize) || awaitsFullLayout }
+
     /// How far the overlays place cards during a live resize and until the first full layout: the last character of the text a screen's
     /// height below the visible rect, the same reach as the CSV/TSV card views (`DiagramOverlay.updateTableViews`). Every width step
     /// throws the text's layout away, and placing a card asks for layout up to it; with contiguous layout (DW-024) placing the last card
     /// laid out the whole document on every step (5 fps on a long document with cards), and before the first screen of a document that
     /// opens. Text past this reach does not move what is on screen, so its cards wait (parked) for the end of the resize or of the first
-    /// layout. Nil otherwise: everything is placed. Asking lays the text out that far.
+    /// layout. Nil otherwise: everything is placed. Asking lays the text out that far. The wait for the first full layout also ends
+    /// here once the whole text is found laid out, with or without TextKit's end-of-layout callback (anything that lays the text out
+    /// itself, `scrollTarget` or `layoutProblems`, completes it without one).
     func placementReach() -> Int? {
-        let limited = (isLiveResizing && placesNearCardsOnlyDuringLiveResize) || awaitsFullLayout
-        guard limited, let lm = layoutManager, let container = textContainer, let length = textStorage?.length else { return nil }
+        guard placesOnlyNearCards, let lm = layoutManager, let container = textContainer, let length = textStorage?.length else { return nil }
+        if awaitsFullLayout, lm.firstUnlaidCharacterIndex() >= length {
+            awaitsFullLayout = false
+            if !placesOnlyNearCards { return nil }
+        }
         let near = nearVisibleRect
         let origin = textContainerOrigin
         let glyphs = lm.glyphRange(forBoundingRect: near.offsetBy(dx: -origin.x, dy: -origin.y), in: container)

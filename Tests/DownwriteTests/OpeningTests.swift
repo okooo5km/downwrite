@@ -115,6 +115,113 @@ final class OpeningTests: XCTestCase {
         XCTAssertTrue(cards.allSatisfy { $0.superview === tv }, "with VoiceOver every card is in the window")
     }
 
+    /// The document's lines on screen.
+    private func linesInView(_ h: EditorHarness) -> ClosedRange<Int> {
+        let tv = h.textView, lm = tv.layoutManager!, o = tv.textContainerOrigin
+        let glyphs = lm.glyphRange(forBoundingRect: tv.visibleRect.offsetBy(dx: -o.x, dy: -o.y), in: tv.textContainer!)
+        let chars = lm.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        let lines = h.coordinator.analysis.lines
+        let first = lines.firstIndex { NSMaxRange($0.range) >= chars.location } ?? 0
+        let last = lines.lastIndex { $0.range.location <= NSMaxRange(chars) } ?? first
+        return first...max(first, last)
+    }
+
+    /// What is on screen is placed: every overlay agrees with the text for the blocks in view (there is one), and every card that
+    /// shows there is in the text view and not parked.
+    private func assertPlacedInView(_ h: EditorHarness, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        let c = h.coordinator, tv = h.textView
+        let lines = linesInView(h)
+        let blocks = c.analysis.previewBlocks.filter { lines.contains($0.lastLine) }
+        XCTAssertFalse(blocks.isEmpty && !c.analysis.tables.contains { lines.contains($0.lastLine) }, "\(what): a block is in view", file: file, line: line)
+        let problems = c.tableOverlay.layoutProblems(lines: lines) + c.overlay.layoutProblems(analysis: c.analysis, lines: lines)
+            + c.mathOverlay.layoutProblems(analysis: c.analysis, lines: lines) + c.tocOverlay.layoutProblems(lines: lines)
+        XCTAssertTrue(problems.isEmpty, "\(what): " + problems.joined(separator: "\n"), file: file, line: line)
+        let views: [NSView] = c.tableOverlay.grids + c.overlay.diagramViews + c.mathOverlay.cards + c.tocOverlay.cards
+        let shown = views.filter { !$0.isHidden && !$0.frame.isEmpty && $0.frame.intersects(tv.visibleRect) }
+        XCTAssertFalse(shown.isEmpty, "\(what): cards show in view", file: file, line: line)
+        XCTAssertTrue(shown.allSatisfy { $0.superview === tv && !$0.isParked },
+                      "\(what): \(shown.filter { $0.superview !== tv || $0.isParked }.map { "\(type(of: $0)) \($0.frame)" })", file: file, line: line)
+    }
+
+    private func scroll(_ h: EditorHarness, toY y: CGFloat) {
+        let clip = h.scroll.contentView
+        clip.scroll(to: NSPoint(x: 0, y: max(0, min(y, h.textView.frame.height - clip.bounds.height))))
+        h.scroll.reflectScrolledClipView(clip)
+    }
+
+    /// Scrolled into text that is laid out before TextKit reports the end of its layout (background layout off, so the end never comes
+    /// by itself), the cards there are placed at once: the scroll schedules a reposition while only the cards near the screen are placed.
+    func testScrollingIntoLaidOutTextPlacesItsCardsBeforeTheLayoutEnds() {
+        let h = harness()
+        let tv = h.textView, lm = tv.layoutManager!
+        lm.backgroundLayoutEnabled = false
+        tv.fullLayoutWaitLimit = 3600                                    // (the limit would end the wait and place everything)
+        tv.beginAwaitingFullLayout()
+        reposition(h)
+        let target = h.index(of: "## Part 20")
+        // Every diagram renders and takes its room first (a new room restyles and repositions, which would place what is in view
+        // whatever the scroll does), then the text is laid out past where the scroll goes, and the slices' callbacks reposition.
+        for _ in 0..<20 { pump(0.1) }
+        lm.ensureLayout(forCharacterRange: NSRange(location: 0, length: h.index(of: "## Part 26")))
+        pump(0.2)
+        XCTAssertTrue(tv.awaitsFullLayout, "the layout has not reached the end")
+        let y = lm.lineFragmentRect(forGlyphAt: lm.glyphIndexForCharacter(at: target), effectiveRange: nil).minY + tv.textContainerOrigin.y
+        scroll(h, toY: y)
+        pump(0.1)
+        XCTAssertTrue(tv.awaitsFullLayout, "still waiting for the end")
+        assertPlacedInView(h, "scrolled to part 20")
+        // A little further: the formula of the same part.
+        let formula = h.index(of: "x_{20}")
+        scroll(h, toY: lm.lineFragmentRect(forGlyphAt: lm.glyphIndexForCharacter(at: formula), effectiveRange: nil).minY + tv.textContainerOrigin.y - 100)
+        pump(0.1)
+        XCTAssertTrue(tv.awaitsFullLayout, "still waiting for the end")
+        let lines = linesInView(h)
+        XCTAssertTrue(h.coordinator.analysis.previewBlocks.contains { lines.contains($0.lastLine) && { if case .math = $0.kind { return true }; return false }($0) },
+                      "a formula block is in view")
+        assertPlacedInView(h, "scrolled to its formula")
+    }
+
+    /// Once the whole text is laid out the wait ends at the next placement, even when TextKit's end-of-layout callback never came.
+    func testTheWaitEndsWhenTheTextIsFoundLaidOutWithoutTheCallback() {
+        let h = harness()
+        let tv = h.textView, lm = tv.layoutManager!
+        lm.backgroundLayoutEnabled = false
+        tv.fullLayoutWaitLimit = 3600                                    // (the limit would end the wait and place everything)
+        tv.beginAwaitingFullLayout()
+        reposition(h)
+        let delegate = lm.delegate
+        lm.delegate = nil                                                // (no callback: nothing but the check can end the wait)
+        lm.ensureLayout(for: tv.textContainer!)
+        lm.delegate = delegate
+        XCTAssertTrue(tv.awaitsFullLayout)
+        reposition(h)
+        XCTAssertFalse(tv.awaitsFullLayout, "the placement found the text laid out and ended the wait")
+        XCTAssertTrue(h.coordinator.tableOverlay.grids.allSatisfy { !$0.isParked }, "every grid has its place")
+        scroll(h, toY: .greatestFiniteMagnitude)
+        pump(0.1)
+        let c = h.coordinator
+        let lines = linesInView(h)
+        let problems = c.tableOverlay.layoutProblems(lines: lines) + c.overlay.layoutProblems(analysis: c.analysis, lines: lines)
+            + c.mathOverlay.layoutProblems(analysis: c.analysis, lines: lines) + c.tocOverlay.layoutProblems(lines: lines)
+        XCTAssertTrue(problems.isEmpty, "at the end: " + problems.joined(separator: "\n"))
+    }
+
+    /// The wait cannot last for ever: past its limit everything is placed, though the layout's end never came.
+    func testTheWaitEndsAfterItsLimitWithoutTheLayoutsEnd() async {
+        let h = harness()
+        let tv = h.textView, lm = tv.layoutManager!
+        lm.backgroundLayoutEnabled = false
+        tv.fullLayoutWaitLimit = 0.3
+        tv.beginAwaitingFullLayout()
+        reposition(h)
+        XCTAssertTrue(tv.awaitsFullLayout)
+        XCTAssertTrue(h.coordinator.tableOverlay.grids.last!.isParked)
+        let ended = await waitUntil(timeout: 5) { !tv.awaitsFullLayout }
+        XCTAssertTrue(ended, "the wait ended at its limit")
+        _ = await waitUntil(timeout: 5) { h.coordinator.tableOverlay.grids.allSatisfy { !$0.isParked } }
+        XCTAssertTrue(h.coordinator.tableOverlay.grids.allSatisfy { !$0.isParked }, "and everything was placed")
+    }
+
     /// Analysed before its view is in a window (as SwiftUI does), a document's grids and CSV cards are measured for the readable width,
     /// the column of any window wider than it, and the first window wider than that measures nothing again.
     func testGridsAndCSVCardsAreMeasuredForTheColumnBeforeThereIsAWindow() {

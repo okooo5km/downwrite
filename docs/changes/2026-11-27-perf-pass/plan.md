@@ -258,3 +258,20 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   `DataTableSyntax` (shared, 1,024 entries / 16 MB of code), `HighlightCache`, `MathCache` and the math overlay's cache (per editor,
   freed with it), `embeddedImages` (per editor, 64), the CSV card view pool (per editor, 6); `Emoji.table`, `DiagramFonts`,
   `InterWidths` are fixed tables.
+- Review follow-ups to stages 5 and 6. (1) The opening rule had a hole: while waiting for the first full layout a card past the reach
+  was placed only by a reposition, and scrolling ran only the attachment, which skips parked cards, so a scroll (or a contents click,
+  a `#fragment` jump, Find) into text laid out before TextKit's end-of-layout callback left the cards there invisible until the end
+  came, or for good if it never did (background layout paused). Now, while `placesOnlyNearCards` (the wait or a live resize), the
+  clip view's bounds change also schedules a reposition (coalesced); `placementReach` ends the wait itself when it finds
+  `firstUnlaidCharacterIndex() >= length`; and the wait ends after `fullLayoutWaitLimit` (5 s) whatever happens. Guards: three
+  `OpeningTests` with background layout off (scrolled into laid-out text, both screens placed and the four `layoutProblems`, now
+  able to check only the lines in view, empty; the text laid out with the layout manager's delegate removed, so no callback; the
+  limit at 0.3 s); each fails under its mutation. (2) Re-showing a closed editor: the app has one `DocumentGroup` scene per
+  document, no window controller, never re-shows or re-closes a window and sets no `isReleasedWhenClosed`; AppKit posts
+  `willCloseNotification` only from `close()`, which tabbing (merge, move to a new window) and full screen do not call, and state
+  restoration makes new scenes and views. So no path is known, but the editor now recovers if its view is put in a window again:
+  `viewDidMoveToWindow` → `watchForClosing` reopens it (file check restarted, cards unparked, reposition) and watches the new
+  window. A window closed and then shown again *as the same window* is not covered (the view does not move); nothing does that.
+  Guard: `EditorLifetimeTests.testAnEditorShownInAWindowAgainAfterItsWindowClosedComesBack`. The close test is now synchronous
+  and spins the run loop in a pool of its own each turn: in an async test what the run loop autoreleases while the test waits
+  is drained only after the test, and `leaks --traceTree` showed the "leaked" cell storages held by autorelease pool pages only.

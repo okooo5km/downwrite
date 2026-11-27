@@ -815,12 +815,14 @@ final class DiagramOverlay {
 
     /// Disagreements between the cards and the text they belong to — a card that is not directly under its block's last line,
     /// an HTML card that is not as wide as the column, cards that overlap. Empty when everything is in place.
-    func layoutProblems(analysis: MarkdownAnalysis) -> [String] {
+    /// `lines`: only the blocks whose last line is in it (what is in view; nil checks every block).
+    func layoutProblems(analysis: MarkdownAnalysis, lines: ClosedRange<Int>? = nil) -> [String] {
         guard let tv = textView, let lm = tv.layoutManager, let storage = tv.textStorage, storage.length > 0,
               analysis.length == storage.length else { return [] }
         var out: [String] = []
         var previousBottom = -CGFloat.infinity
         for block in analysis.previewBlocks {
+            if let lines, !lines.contains(block.lastLine) { continue }
             if case .dataTable = block.kind {
                 // A CSV/TSV card is checked while it has a view (near the screen): under its block, as wide as the column, tall
                 // enough for its rows, and inside the room its block reserves.

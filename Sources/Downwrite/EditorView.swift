@@ -310,6 +310,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     /// whenever the app comes back to the front, and reloads it.
     private func startWatchingFile() {
         guard fileTimer == nil else { return }
+        if let activationObserver { NotificationCenter.default.removeObserver(activationObserver) }   // (a reopened editor)
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
                 guard let self, self.textView != nil else { timer.invalidate(); return }
@@ -567,11 +568,32 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     private(set) var isClosed = false
     private var closeObserver: NSObjectProtocol?
 
+    private weak var watchedWindow: NSWindow?
+
+    /// Watches the window the text view is in for closing, and reopens the editor if its view is shown in a window again after one
+    /// closed. Nothing in the app does that (one `DocumentGroup` scene per document, no window controller, no re-shown window;
+    /// tabbing and full screen keep the same window and post no close), but if AppKit or SwiftUI ever puts the view in a window again
+    /// the cards and the file check come back instead of staying stripped for good.
     func watchForClosing(_ window: NSWindow?) {
-        guard closeObserver == nil, let window else { return }
+        guard let window else { return }
+        if isClosed { reopen() }
+        guard window !== watchedWindow || closeObserver == nil else { return }
+        if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
+        watchedWindow = window
         closeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.windowWillClose() }
         }
+    }
+
+    /// True while the once-a-second check for changes on disk runs.
+    var isWatchingFile: Bool { fileTimer != nil }
+
+    /// The view is in a window again after its window closed: the file check restarts and the cards are placed and attached again.
+    private func reopen() {
+        isClosed = false
+        startWatchingFile()
+        unparkAllCards()
+        scheduleReposition()
     }
 
     /// The window is closing: every grid and card leaves the text view, and the file check stops. A view that is still in a window when
