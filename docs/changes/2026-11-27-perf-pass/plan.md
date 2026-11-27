@@ -320,6 +320,21 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
 
 ### Behaviour changes
 
+- Text right above a table's header row (2026-11-28, `fix(analyzer)`). Before: in `Title line\n\nSome **bold** intro\nsecond `code`
+  line\n| a | b |\n| - | - |\n| 1 | 2 |` the editor styled the word "line" of the title as code (cmark-gfm places the inline nodes of
+  the text it splits off above a header from the top of the text, and its first line not at all, so "bold" was plain), and the
+  table's lines started on that text: "Some **bold** intro" was the table's header line, "second `code` line" its delimiter row and
+  the real header and delimiter rows were table rows, so no grid. Footnote references, emoji, sub/superscripts and `$…$` in that text
+  were not found (the export left `:tada:` and `x^2^` as typed there). Now: `TableTails.splitAboveHeaders` gives that text a
+  paragraph with real positions (only where that reads the same, see CLAUDE.md *Where a table ends*), so it is styled where it is,
+  the table starts at its header row (a top-level one is a grid), and the editor and the export find the references, emoji,
+  sub/superscripts and formulas in it. In the export a list item holding such text and its table stays tight, as cmark has it (it
+  was decided by ranges, and the split-off paragraph had none: an item with a blank line above such text came out tight, now loose,
+  as in GFM). Where the split would change the reading (a lazy header line, a reference definition at the start of the text, `\|`
+  in a code span in it) cmark's parse is kept and the text is left unstyled instead of styled elsewhere. Guards:
+  `TextAboveTableTests`, `TableTailsTests` (the two text-above-header cases now start the table at the header),
+  `StylerTests.testTextRightAboveATableIsStyledWhereItIs`; mutations: no split and no unstyled fall-back (cmark's placement) fails
+  the corpus property test and the app test; no split alone fails the records-on-the-right-characters tests.
 - `TableTails` (DW-025) no longer skips its rule for a text without any `|` (2026-11-28, found by the incremental analysis' oracle).
   Plainly: `a\n:---\nb` alone used to read `b` as a table row; now it is text, as it already was whenever the document held a `|`
   anywhere.

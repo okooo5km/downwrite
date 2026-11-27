@@ -65,7 +65,8 @@ public enum DocumentHTML {
         // Through `TableTails`, as the editor's analysis is: a table ends at its last row, and the renderer reads the text that was parsed.
         let parsed = TableTails.parse(markdown, options: [.disableSmartOpts])
         let renderer = DocumentRenderer(headingIDs: ids, headingAttributes: attributes, tocRows: TableOfContents(headings: analysis.headings).rows,
-                                        source: SourceText(parsed.text), ledger: FootnoteLedger(footnotes), math: math.slots)
+                                        source: SourceText(parsed.text), ledger: FootnoteLedger(footnotes), math: math.slots,
+                                        splitLines: parsed.split)
         renderer.render(parsed.document)
         renderer.renderNotes(footnotes, emoji: analysis.emoji) {
             Footnotes.exportMarkdown(of: $0, table: footnotes, emoji: analysis.emoji, replacements: math.notes[$0.number] ?? [])

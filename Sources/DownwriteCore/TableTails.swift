@@ -70,6 +70,10 @@ extension TableTails {
         let inserted: [Int]
         /// How many times the text was parsed (1 when nothing had to be inserted).
         let passes: Int
+        /// The inserted lines (a subset of `inserted`) that split the text above a table's header row off from the table (see
+        /// `splitAboveHeaders`): cmark-gfm made a paragraph of that text and the table touch, so these lines separate nothing (a list
+        /// is not made loose by one).
+        var split: [Int] = []
 
         func isInserted(_ parsedLine: Int) -> Bool {
             let i = firstIndex(notBelow: parsedLine)
@@ -145,7 +149,95 @@ extension TableTails {
             document = Document(parsing: current, options: options)
             passes += 1
         }
-        return Parsed(document: document, text: current, inserted: inserted, passes: passes)
+        var parsed = Parsed(document: document, text: current, inserted: inserted, passes: passes)
+        splitAboveHeaders(&parsed, options: options)
+        return parsed
+    }
+
+    /// When a paragraph's last line is a table header, cmark-gfm's table extension (`try_inserting_table_header_paragraph`) moves the
+    /// lines above it into a NEW paragraph node that has no source position (line 0, column 0), and parses its inline content with
+    /// positions counted from the first line of the whole text, not from the paragraph: everything in it (emphasis, code, links, HTML,
+    /// footnote references, emoji) would be placed near the top of the document, its first line not at all, and the table's range
+    /// would start on that text. Parsing the text again with a blank line (carrying the header line's own container prefix) before the
+    /// header line gives the same blocks, with the text a paragraph of its own that has real positions. It is kept only when it is the
+    /// same document: the top-level block it is in must read the same (the trees without positions equal), which refuses every case where the two readings differ (the header
+    /// line read afresh as indented code, an ordered list not starting at 1 or an HTML block; a lazy header line, which the blank line
+    /// would take out of its container; a link reference definition at the start of the text, which cmark never resolves there; a `\|`
+    /// in a code span, which cmark unescapes in the split-off text). A refused split keeps cmark's own parse.
+    static func splitAboveHeaders(_ parsed: inout Parsed, options: ParseOptions) {
+        var tables: [Table] = []
+        collectTables(in: parsed.document, into: &tables)
+        guard !tables.isEmpty else { return }
+        let source = SourceText(parsed.text)
+        var lines = Set(tables.compactMap { splitLine(of: $0, in: source) }).sorted()
+        guard !lines.isEmpty else { return }
+        // The old top-level blocks, by their lines: a split can only change the reading of the block it is in (the text around it is
+        // unchanged and starts afresh after that block, and a reference definition the split would make is a change of that block).
+        let old = Array(parsed.document.children)
+        let oldLines = old.map { blockLines($0) }
+        func containing(_ line: Int) -> Int? { oldLines.firstIndex { $0.map { $0.contains(line) } ?? false } }
+        // A block with the position-less paragraphs cmark put before it at the top level (they read as part of its lines).
+        func described(_ b: Int) -> String {
+            var first = b
+            while first > 0, oldLines[first - 1] == nil, old[first - 1] is Paragraph { first -= 1 }
+            return old[first...b].map { $0.debugDescription() }.joined(separator: "\n")
+        }
+        while !lines.isEmpty {
+            var units: [UInt16] = []
+            units.reserveCapacity(source.units.count + 4 * lines.count)
+            var copied = 0
+            for line in lines {
+                let start = source.lineStarts[line]
+                units += source.units[copied..<start]
+                units += source.units[start..<contentStart(source.units, from: start, end: source.lineContentEnds[line])]
+                units.append(10)
+                copied = start
+            }
+            units += source.units[copied...]
+            let text = String(decoding: units, as: UTF16.self)
+            let document = Document(parsing: text, options: options)
+            let moved = { (old: Int) in old + lines.lazy.filter { $0 <= old }.count }
+            let new = Array(document.children)
+            let newLines = new.map { blockLines($0) }
+            // Every block a split is in must read the same: the new blocks covering exactly its (moved) lines, without positions.
+            var refused: Set<Int> = []
+            for b in Set(lines.compactMap(containing)) {
+                guard let r = oldLines[b] else { refused.insert(b); continue }
+                let from = moved(r.lowerBound), to = moved(r.upperBound)
+                let cover = new.indices.filter { newLines[$0].map { $0.upperBound >= from && $0.lowerBound <= to } ?? false }
+                guard let f = cover.first, let l = cover.last, newLines[f]?.lowerBound == from, newLines[l]?.upperBound == to,
+                      cover.map({ new[$0].debugDescription() }).joined(separator: "\n") == described(b)
+                else { refused.insert(b); continue }
+            }
+            let kept = lines.filter { l in containing(l).map { !refused.contains($0) } ?? false }
+            if kept.count == lines.count {
+                let added = lines.enumerated().map { $0.element + $0.offset }
+                parsed = Parsed(document: document, text: text, inserted: (parsed.inserted.map(moved) + added).sorted(),
+                                passes: parsed.passes + 1, split: (parsed.split.map(moved) + added).sorted())
+                return
+            }
+            lines = kept
+        }
+    }
+
+    /// The lines (0-based) a block occupies, its last one the last with content (cmark ends a block that a blank line follows at the
+    /// start of the next line).
+    private static func blockLines(_ block: Markup) -> ClosedRange<Int>? {
+        guard let r = block.range, r.lowerBound.line >= 1 else { return nil }
+        let last = r.upperBound.column == 1 && r.upperBound.line > r.lowerBound.line ? r.upperBound.line - 1 : r.upperBound.line
+        return (r.lowerBound.line - 1)...max(r.lowerBound.line - 1, last - 1)
+    }
+
+    /// The line (0-based) of `table`'s header row when cmark started the table's range on text above it, or nil.
+    private static func splitLine(of table: Table, in source: SourceText) -> Int? {
+        guard let range = table.range else { return nil }
+        let first = range.lowerBound.line - 1
+        let last = (range.upperBound.column == 1 && range.upperBound.line > range.lowerBound.line ? range.upperBound.line - 1 : range.upperBound.line) - 1
+        // The delimiter row is the line above the first body row, or the table's last line when it has none.
+        let delimiter = table.body.child(at: 0)?.range.map { $0.lowerBound.line - 2 } ?? last
+        let header = delimiter - 1
+        guard first >= 0, header > first, header < source.lineCount else { return nil }
+        return header
     }
 
     /// Every table in the block containers, at any depth. Paragraphs, headings, code and HTML hold none, so they are not entered.

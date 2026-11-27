@@ -95,8 +95,10 @@ final class TableTailsTests: XCTestCase {
     func testAChainOfStackedTablesStopsAtTheLimitInsteadOfParsingOnceForEach() {
         let chain = (0..<60).map { "| a | b |\n| - | - |\n| \($0) | 2 |\ntail \($0)\n" }.joined()
         let p = TableTails.parse(chain)
-        XCTAssertEqual(p.passes, TableTails.maxPasses)
-        XCTAssertEqual(p.inserted.count, TableTails.maxPasses - 1, "every pass but the last found one tail")
+        // (Each tail line found is then right above the next table's header, which one more parse splits off: `splitAboveHeaders`.)
+        XCTAssertEqual(p.passes, TableTails.maxPasses + 1)
+        XCTAssertEqual(p.inserted.count - p.split.count, TableTails.maxPasses - 1, "every pass but the last found one tail")
+        XCTAssertEqual(p.split.count, TableTails.maxPasses - 1)
         let a = MarkdownAnalyzer.analyze(chain)
         XCTAssertEqual(a.length, chain.utf16.count)
         XCTAssertEqual(a.tables.first.map { $0.lastLine }, 2, "the tails that were found are text")
@@ -300,18 +302,27 @@ final class TableTailsTests: XCTestCase {
             "in a list item": "- | a |\n  | - |\n  | 1 |\n\n  more\n",
             "ended by a rule": "| a |\n| - |\n| 1 |\n***\n",
             "ended by a list": "| a |\n| - |\n| 1 |\n- item\n",
-            "a text line above a piped header, delimiter without a pipe": "note\n| a | b |\n--- | --- |\n1 | 2 |\n",
-            "a text line above a header, no outer pipes": "note\na | b\n--- | ---\n1 | 2\n",
         ]
         for (name, text) in corpus.sorted(by: { $0.key < $1.key }) {
             XCTAssertEqual(spans(MarkdownAnalyzer.analyze(text)), cmarkTables(text), name)
         }
+        // cmark starts a table's range on a text line directly above its header; Downwrite splits that text off
+        // (`TableTails.splitAboveHeaders`), so the table starts at its header, a line later than cmark says.
+        let above = [
+            "a text line above a piped header, delimiter without a pipe": "note\n| a | b |\n--- | --- |\n1 | 2 |\n",
+            "a text line above a header, no outer pipes": "note\na | b\n--- | ---\n1 | 2\n",
+        ]
+        for (name, text) in above.sorted(by: { $0.key < $1.key }) {
+            XCTAssertEqual(cmarkTables(text), ["0-3"], name)
+            XCTAssertEqual(spans(MarkdownAnalyzer.analyze(text)), ["1-3"], name)
+        }
     }
 
-    /// cmark reports a table's range from a text line directly above its header, so the delimiter row is found from the header, not from the range's start.
+    /// cmark reports a table's range from a text line directly above its header, so the delimiter row is found from the header, not
+    /// from the range's start (and the text above is split off: the table starts at its header).
     func testTheDelimiterRowIsFoundFromTheHeaderWhenATextLineSitsAboveIt() {
         let text = "note\na | b\n| - | - |\n| 1 | 2 |\nx | y\n"
-        XCTAssertEqual(spans(MarkdownAnalyzer.analyze(text)), ["0-3"], "a pipeless line under a pipe-led delimiter is text, with or without the note above")
+        XCTAssertEqual(spans(MarkdownAnalyzer.analyze(text)), ["1-3"], "a pipeless line under a pipe-led delimiter is text, with or without the note above")
         XCTAssertEqual(spans(MarkdownAnalyzer.analyze("a | b\n| - | - |\n| 1 | 2 |\nx | y\n")), ["0-2"])
     }
 

@@ -879,6 +879,10 @@ extension Builder {
     }
 
     private mutating func paragraph(_ p: Paragraph, _ ctx: Context) {
+        // A paragraph without a position is text cmark-gfm split off above a table's header row that `TableTails.splitAboveHeaders`
+        // could not give a position (the split would have changed the reading). cmark places its inline nodes from the first line of
+        // the parsed text, not from the paragraph, so they would be styled somewhere else entirely: it is left plain.
+        guard p.range != nil else { return }
         // A paragraph that is just `[TOC]`: the editor puts the table of contents there (the text stays what it is). Never in a table
         // cell or a footnote's body (`subMode`), which are not the document's top level.
         if !cellMode, !subMode, ctx.quoteDepth == 0, ctx.listDepth == 0, TOCPlaceholder.isPlaceholder(p, in: parsedSrc), let r = range(of: p) {
