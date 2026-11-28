@@ -507,8 +507,14 @@ extension PerfProbeTests {
         h.scroll.reflectScrolledClipView(clip)
         for _ in 0..<60 { RunLoop.current.run(until: Date().addingTimeInterval(0.02)); await Task.yield() }
         let base = EditorSettings(font: .avenirNext, size: 17, lineHeight: 1.45, width: 720)
+        // (`DW_PERF_NO_COLOUR_EDITS`: colour-only edits handed to TextKit as before E2b, the "before" of the layout column.)
+        DWLayoutManager.keepsLayoutOnColourEdits = ProcessInfo.processInfo.environment["DW_PERF_NO_COLOUR_EDITS"] == nil
+        defer { DWLayoutManager.keepsLayoutOnColourEdits = true }
+        let lm = h.textView.layoutManager!, container = h.textView.textContainer!
         func run(_ name: String, _ steps: [() -> Void]) async {
             var cpu: [Double] = []
+            var layout: [Double] = []                               // the layout the next draw would pay for: to the bottom of the view
+            var unlaid = 0
             var note = ""
             for round in 0..<7 {
                 for step in steps {
@@ -516,6 +522,10 @@ extension PerfProbeTests {
                     let t0 = threadCPUSeconds()
                     step()
                     let dt = threadCPUSeconds() - t0
+                    unlaid = lm.firstUnlaidCharacterIndex()
+                    let t1 = threadCPUSeconds()
+                    lm.ensureLayout(forBoundingRect: h.textView.visibleRect, in: container)
+                    if round >= 1 { layout.append(threadCPUSeconds() - t1) }
                     let after = c.tableOverlay.counts
                     note = "analyses=\(c.fullAnalyses + c.incrementalAnalyses - analyses) gridMeasures=\(after.asleepMeasures - counts.asleepMeasures)+\(after.awakeMeasures - counts.awakeMeasures) asleepStylings=\(after.asleepStylings - counts.asleepStylings) cellStylings=\(after.cellStylings - counts.cellStylings) cellAnalyses=\(after.cellAnalyses - counts.cellAnalyses)"
                     if round >= 1 { cpu.append(dt) }
@@ -523,7 +533,8 @@ extension PerfProbeTests {
                 }
             }
             let s = cpu.sorted()
-            print(String(format: "PROBE: %@ cpu_ms median=%.1f min=%.1f max=%.1f n=%d | last step: %@", name, s[s.count / 2] * 1000, s[0] * 1000, s[s.count - 1] * 1000, s.count, note))
+            let l = layout.sorted()
+            print(String(format: "PROBE: %@ cpu_ms median=%.1f min=%.1f max=%.1f n=%d | layout after: median=%.1f max=%.1f firstUnlaid=%d of %d | last step: %@", name, s[s.count / 2] * 1000, s[0] * 1000, s[s.count - 1] * 1000, s.count, l[l.count / 2] * 1000, l[l.count - 1] * 1000, unlaid, h.textView.textStorage!.length, note))
         }
         print("PROBE: grids=\(c.tableOverlay.grids.count) awake=\(c.tableOverlay.grids.filter { !$0.isAsleep }.count) lines=\(c.analysis.lines.count)")
         func settings(_ change: (inout EditorSettings) -> Void) -> EditorSettings { var s = base; change(&s); return s }

@@ -250,6 +250,86 @@ style changes" now changes the appearance for real (calling `setPalette()` with 
 | source view on | 128 | 39 | 38 | |
 | source view off | 333 | 253 | 251 | (E3a) |
 
+#### E2b as built (spike, kept)
+
+**The facts first** (a plain `NSTextStorage` / `NSLayoutManager` pair, contiguous layout, 1,500 lines, a scratch program). An
+`.editedAttributes` edit throws the layout of its range away whatever attribute was written: after adding `.foregroundColor`,
+`.backgroundColor`, `.underlineColor`, a made-up key or `.font` to 2,000 characters in the middle, `firstUnlaidCharacterIndex()` is
+the start of that range each time; a foreground colour over the whole text leaves it at 0 and laying out again costs 44 ms of the 57
+the first layout did. TextKit does not look at what changed. So the cause is not ours: a palette change really does change the
+colour of nearly every run, `StyleDiff` already writes only the runs that differ, and there is nothing less to write (the marks
+compare by value, the paragraph styles are equal, `fixFallbackFonts` writes nothing).
+
+**What it does now.** `StyleDiff.apply` classifies each differing piece as it finds it (`ColourOnly.differ`): the two attribute
+dictionaries have the same keys, and every value that differs is one of TextKit's four colour attributes (`.foregroundColor`,
+`.backgroundColor`, `.underlineColor`, `.strikethroughColor`), one of the editor's own `dw.…` attributes holding an `NSColor` on
+both sides, or a drawn mark whose geometry is the same (`ColourBlindComparable.sameGeometry`: `FoldMark`, `CheckboxMark`,
+`CalloutMark`, `FootnoteMark`, and `MathMark` with its width, ascent and descent, which the line-growth delegate reads). A font, a
+paragraph style, a kern, a baseline offset, an attachment, a key on one side only, an `EmojiMark`: not a colour difference. When
+every write of the diff is a colour difference it sets `DWLayoutManager.editChangesColoursOnly` around its one
+begin/endEditing, and `processEditing(for:edited:range:changeInLength:invalidatedRange:)`, for an edit that is `.editedAttributes`
+alone with no change in length, marks the text view for display and does not call `super`. One difference of any other kind
+anywhere in the diff and the whole edit goes to TextKit as before. All three callers of the diff get it (`styleAll`, `styleSource`,
+the incremental restyle); `style(lines:)` on a caret move writes the storage directly and is untouched. Seams:
+`DWLayoutManager.colourOnlyEdits` (counter), `keepsLayoutOnColourEdits` (static, off = before).
+
+**Criteria.**
+
+1. Layout and pixels equal a fresh editor's: pass. `ColourEditTests`, seven documents (`callouts.md`, `fold-demo.md`,
+   `export-demo.md`, `README.md`, `highlight-demo.md`, `math.md`, and a document of tables, fenced code, formulas, callouts, tasks
+   and footnotes), window widths 960, 700 and 560 pt, light → dark and back, and Downwrite → Latte: every line fragment rectangle,
+   used rectangle, glyph range and glyph location equal the fresh editor's and the ones before the change, the attributes equal,
+   the text view's frame equal, and the whole text view drawn into a bitmap is byte for byte the fresh editor's (two renderings
+   compared with each other, 0 differing pixels).
+2. A real edit right after: pass. With nothing between the colour edit and the edit (no layout asked for, no draw): a character
+   typed, seven lines put in at once (a table, code, a formula), two undos, a caret move with a delete; each followed by a
+   comparison with a fresh editor of the resulting text, all seven documents at 960 and 560 pt. Two things the comparison had to
+   allow, both there with the change switched off too (`DW_E2B_CONTROL=1`): positions equal to 0.001 pt (a line laid out alone sums
+   its advances in another order: 83.229609375 against 83.22960937500001), and the extra line fragment's *used* rectangle, which
+   starts at the indent of the typing attributes at layout time.
+3. `TypingStabilityTests` 17, `IncrementalRestyleTests` 7, `StyleDiffTests` 6, `StylerTests` 49, `DrawingTests` 32,
+   `SettingsChangeTests` 11, `PaletteChangeTests` 6, `HighlightEditorTests` 15, `MathEditorTests` 18: pass, but for
+   `DrawingTests.testCopyControlIsDrawnInEveryBuiltInTheme` (radix-light's tick; the known failure of this machine).
+4. No assertion or exception in those runs; `textLayoutManager` is not touched.
+5. Never taken for a colour change: pass, after the first test written for it turned out not to test it. A change of size, line
+   height, font or column width through the settings passes whatever is classified (the settings path lays the text out again for
+   its own reasons), and so does a caret move into hidden syntax (not through the diff). What only the classification decides is a
+   restyle that changes fonts with no setting changed on lines no key touched: the source view on and off, and a fence opened
+   above the whole text. `testTheSourceViewAndAFenceOpenedAboveAreNeverTakenForAColourChange` is that; the settings test stays as a
+   check of the outcome.
+6. The gain: pass. Probe (`PerfProbeTests.testLookChanges`, `bench.md`, view in the middle, debug build, CPU ms; "layout after" is
+   `ensureLayout(forBoundingRect: visibleRect)` right after the change, what the next draw paid):
+
+   | change | the change itself | layout after, before | layout after, now | first unlaid character after the change |
+   |---|---|---|---|---|
+   | appearance | 64.9 → 67.7 (noise) | 29.8 | 0.0 | 0 → 86,258 of 86,258 |
+   | theme | 64.7 → 66.5 | 29.9 | 0.0 | 0 → 86,258 |
+   | font size | 135.2 → 134.6 | 29.9 | 29.8 | 0 → 0 (not a colour edit, as it should be) |
+   | line height | 65.4 → 65.2 | 30.0 | 29.6 | 31 → 31 |
+
+   Not measured in the real app (one probe per spike): the 60–90 ms of an appearance switch there is this layout, and it should
+   go, but that figure is owed.
+
+**Mutations, run and seen to fail:**
+
+- everything is a colour difference (`ColourOnly.differ` returns true): the source-view-and-fence test, 32 assertions (line
+  fragment 0 already differs), the edit-after test (frames, line fragments), 12 assertions of `testWhatCountsAsAColourDifference`,
+  and "a font among the colours". The settings test passes, see 5;
+- every edit handed to TextKit (`keepsLayoutOnColourEdits` false): "the edit was one of colour alone" in the edit-after test (and
+  the layout-is-kept assertions read the same counter and `firstUnlaidCharacterIndex`);
+- no redraw asked for (`needsDisplay` removed from `processEditing`): "the text is drawn again in its new colours". As first
+  written this assertion read the view's `needsDisplay`, which is false on a layer-backed view whatever was asked, and then counted
+  `draw` calls after `window.displayIfNeeded()`, which draws nothing in the harness: it failed on the unmutated code both times. It
+  now asks the layer (`layer.needsDisplay()`);
+- a checkbox of another size is "the same" (`CheckboxMark.sameGeometry` returns true): 2 assertions of
+  `testWhatCountsAsAColourDifference`.
+
+**Not sure of.** That nothing inside `NSLayoutManager` keeps a colour between an attribute edit and the next draw rests on the
+pixel comparison (text, underlines, marks, code cards, selection not included) and on reading no documentation: it is private
+behaviour. Temporary attributes are not used by the editor. A colour-only restyle after a keystroke (a `/*` typed above code turns
+the lines under it comment-coloured) now also keeps those lines' layout and redraws through the `needsDisplay` above; the tests
+cover the mechanism, not that sequence by name.
+
 ### E3. Tables are measured only when their own text or the font changed (cause 2; source view off, paste, undo)
 
 (a) Leaving the source view: grids hidden for the source view keep their models and sizes (awake or asleep), and coming back

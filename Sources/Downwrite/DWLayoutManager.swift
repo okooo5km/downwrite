@@ -30,6 +30,26 @@ struct CopyControlStyle: Equatable {
 /// Draws what plain text attributes cannot: rounded code-block cards, inline "pills" (code, highlight),
 /// block-quote bars and horizontal rules. Everything is drawn *behind* the glyphs.
 final class DWLayoutManager: NSLayoutManager {
+    /// Set by `StyleDiff.apply` around an edit whose every change is one of colour (`ColourOnly`): the glyphs and the layout are
+    /// kept and the text is only drawn again. `NSLayoutManager` itself throws away the layout of every character whose attributes
+    /// were written, whatever was written, and with contiguous layout the next draw laid the text out again from the start of the
+    /// document to the bottom of the view: most of what an appearance switch cost.
+    var editChangesColoursOnly = false
+    /// Edits kept out of `NSLayoutManager`'s hands this way (tests, the probe).
+    private(set) var colourOnlyEdits = 0
+    /// Tests: every attribute edit is handed on as before.
+    static var keepsLayoutOnColourEdits = true
+
+    override func processEditing(for textStorage: NSTextStorage, edited editMask: NSTextStorageEditActions, range newCharRange: NSRange,
+                                 changeInLength delta: Int, invalidatedRange invalidatedCharRange: NSRange) {
+        if editChangesColoursOnly, Self.keepsLayoutOnColourEdits, editMask == .editedAttributes, delta == 0 {
+            colourOnlyEdits += 1
+            for container in textContainers { container.textView?.needsDisplay = true }
+            return
+        }
+        super.processEditing(for: textStorage, edited: editMask, range: newCharRange, changeInLength: delta, invalidatedRange: invalidatedCharRange)
+    }
+
     override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
         // Our cards, pills and bars go down first and the system's own background (which includes the selection
         // highlight) last, so a selection inside a code block or inline code stays visible instead of being painted over.

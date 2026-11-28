@@ -320,3 +320,33 @@ final class FootnoteMark: NSObject {
         return h.finalize()
     }
 }
+
+// MARK: The same mark in other colours (`ColourOnly`)
+
+extension FoldMark: ColourBlindComparable {
+    func sameGeometry(as other: Any) -> Bool {
+        guard let o = other as? FoldMark else { return false }
+        return folded == o.folded && covered == o.covered
+    }
+}
+
+extension CheckboxMark: ColourBlindComparable {
+    func sameGeometry(as other: Any) -> Bool {
+        guard let o = other as? CheckboxMark else { return false }
+        return checked == o.checked && side == o.side && centerAboveBaseline == o.centerAboveBaseline
+    }
+}
+
+extension CalloutMark: ColourBlindComparable {
+    func sameGeometry(as other: Any) -> Bool {
+        guard let o = other as? CalloutMark else { return false }
+        return kind == o.kind && font == o.font && iconSide == o.iconSide && gap == o.gap && nameWidth == o.nameWidth && titleGap == o.titleGap
+    }
+}
+
+extension FootnoteMark: ColourBlindComparable {
+    func sameGeometry(as other: Any) -> Bool {
+        guard let o = other as? FootnoteMark else { return false }
+        return text == o.text && font == o.font && raise == o.raise && width == o.width && advance == o.advance
+    }
+}

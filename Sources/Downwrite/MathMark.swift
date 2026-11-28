@@ -45,3 +45,12 @@ final class MathMark: NSObject {
         return h.finalize()
     }
 }
+
+extension MathMark: ColourBlindComparable {
+    /// The same formula in another colour: the line it is on grows by its ascent and descent (`MathLineGrowth`), so those count.
+    func sameGeometry(as other: Any) -> Bool {
+        guard let o = other as? MathMark else { return false }
+        return source == o.source && display == o.display && size == o.size && scale == o.scale
+            && width == o.width && ascent == o.ascent && descent == o.descent
+    }
+}
