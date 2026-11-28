@@ -261,6 +261,20 @@ Each was applied, run with `--filter GridSleepTests`, and restored.
 Find which view owns the 1278×1147 px surface (view/layer dump of the running copy). Remove it only if it is ours and not needed;
 otherwise record what it is.
 
+Result (72f927a, bench.md, 12 s after launch, no events). With bench.md open the IOSurface total is 32.8 MB: the window's drawable
+(1880×1376 px, 19.8 MB) and a second `CA Whippet Drawable` of 1458×1147 px, 12.9 MB, both RGhA (8 bytes per pixel, half-float,
+shared with WindowServer). Removing the `[TOC]` line drops the total 33.5 → 19.9 MB, and moving it to the end of the document does
+too, so the second surface belongs to the card. Experiment: `TOCCardView` set `layer.contentsFormat = .RGBA8Uint` once in a window
+(`viewDidMoveToWindow`), built with `scripts/build-app.sh` and run twice. Nothing changed: IOSurface 32.8 MB, the card's surface
+still 1458×1147 RGhA 12.9 MB, footprint 102–106 MB against 106 MB for the unchanged copy. A debug log from the card's `draw` showed
+why: every layer in the chain (the card, the text view, the clip and scroll views, the hosting views, the theme frame) already
+reports `RGBA8` by default, so the property was a no-op. The card's own layer is 720×1756 pt (one row per heading) and the surface is
+about the size of its visible part (729×573 pt: the card starts at y = 119 in a 688 pt window), so it is Core Animation's drawable
+for a layer too large to keep whole, in the render server's pixel format, which `contentsFormat` does not reach. The change was
+reverted, and the test for it with it. Not done: the other cards were not changed, and what would shrink the surface (a card made of
+row-sized pieces that CA can back at 4 bytes per pixel, or a card whose layer is never taller than the screen) was not tried: it is a
+design change, not a one-line property.
+
 ## B. Contents sidebar
 
 Measured (three open/close cycles, top and middle, both documents): median 8.33 ms, P95 8.3–14 ms, 2–7 % of intervals over 12.5 ms;
