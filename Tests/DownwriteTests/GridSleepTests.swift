@@ -240,6 +240,147 @@ final class GridSleepTests: XCTestCase {
         }
     }
 
+    // MARK: 1b. A width step on a sleeping grid (A1c)
+
+    /// The widths of a window dragged narrower and wider again, in the steps a drag makes.
+    private static let dragWidths: [CGFloat] = stride(from: CGFloat(720), through: 300, by: -20).map { $0 } + stride(from: CGFloat(310), through: 730, by: 30).map { $0 }
+
+    /// The tables far from the screen in `h` (asleep), each with the same table of `twin`, where every grid is awake.
+    private func sleepingPairs(_ h: EditorHarness, _ twin: EditorHarness) -> [(k: Int, asleep: TableGridView, awake: TableGridView)] {
+        let a = h.coordinator.tableOverlay!, b = twin.coordinator.tableOverlay!
+        XCTAssertEqual(a.grids.count, b.grids.count)
+        return a.grids.enumerated().compactMap { k, g in
+            guard g.isAsleep, k < b.grids.count, !b.grids[k].isAsleep else { return nil }
+            return (k, g, b.grids[k])
+        }
+    }
+
+    /// Two editors on the same text: the first as it opens (far grids asleep), the second with every grid awake.
+    private func twins(_ text: String) -> (EditorHarness, EditorHarness) {
+        let h = harness(text), twin = harness(text)
+        twin.coordinator.tableOverlay.voiceOverOverride = true
+        settle(twin)
+        return (h, twin)
+    }
+
+    /// A change of the column width alone analyses and styles no cell of a sleeping grid: over a whole drag each cell is styled once
+    /// (the full measure before it), a cell whose column keeps its width or whose one line still fits is not even laid out, and at
+    /// every step the sizes are what the same table's own cells measure. Then the model, the style and the units of a text change.
+    func testWidthStepsOnSleepingGridsStyleNoCellAgain() {
+        // (The variety tables last, so that they are far from the screen: wrapped cells, empty ones, twelve columns.)
+        let text = Self.document(tables: 20) + "\n" + Self.variety
+        let (h, twin) = twins(text)
+        let overlay = h.coordinator.tableOverlay!
+        let pairs = sleepingPairs(h, twin)
+        XCTAssertGreaterThanOrEqual(pairs.count, 20)
+        XCTAssertGreaterThanOrEqual(pairs.filter { $0.k >= 20 }.count, 5, "the variety tables are asleep")
+        let cells = pairs.reduce(0) { $0 + $1.asleep.model.rowCount * $1.asleep.model.columnCount }
+        let empty = pairs.reduce(0) { $0 + $1.asleep.model.rows.joined().filter(\.isEmpty).count }
+        XCTAssertGreaterThan(empty, 5)
+
+        func drag(_ what: String) -> (stylings: Int, layouts: Int, wrapped: Int) {
+            var wrapped = 0
+            let minLine = h.coordinator.styler.cellLineHeight
+            XCTAssertEqual(minLine, twin.coordinator.styler.cellLineHeight)
+            let before = overlay.counts
+            for width in Self.dragWidths {
+                for pair in pairs {
+                    pair.asleep.relayout(maxTableWidth: width)
+                    pair.awake.relayout(maxTableWidth: width)
+                    XCTAssertTrue(pair.asleep.isAsleep)
+                    XCTAssertFalse(pair.awake.isAsleep)
+                    assertSame(sizes(pair.asleep), sizes(pair.awake), "\(what): grid \(pair.k) at width \(width), asleep and awake")
+                    if pair.awake.rowHeights.contains(where: { $0 > 2 * minLine + 2 * GridMetrics.padY - 1 }) { wrapped += 1 }
+                }
+            }
+            return (overlay.counts.asleepStylings - before.asleepStylings, overlay.counts.asleepLayouts - before.asleepLayouts, wrapped)
+        }
+
+        // A full measure first (as when the table or the style changed), then the drag.
+        for pair in pairs { pair.asleep.apply(model: pair.asleep.model, forceRestyle: true) }
+        let steps = Self.dragWidths.count
+        let first = drag("first drag")
+        // (An empty cell is configured a second time for its height, once; so is a cell the first time its line no longer fits.)
+        XCTAssertGreaterThanOrEqual(first.stylings, cells + empty)
+        XCTAssertLessThanOrEqual(first.stylings, 2 * cells, "a cell of a sleeping grid is analysed and styled at most twice for the whole drag, not once a step (\(steps) steps, \(cells) cells)")
+        let keptTexts = pairs.reduce(0) { $0 + $1.asleep.keptSleepingTexts }
+        XCTAssertGreaterThan(keptTexts, 0, "the cells that wrapped keep their styled text")
+        XCTAssertLessThan(keptTexts, cells / 2, "the cells that never wrapped keep none")
+        XCTAssertGreaterThan(first.wrapped, 20, "some tables wrapped on the way: the heights compared are not all one line")
+        XCTAssertLessThan(first.layouts, steps * cells / 4, "a cell that fits on its line is not laid out at every step")
+        // Measured once, a second drag styles nothing at all.
+        let second = drag("second drag")
+        XCTAssertEqual(second.stylings, 0, "nothing was analysed or styled when only the width changed")
+        XCTAssertGreaterThan(second.layouts, 0, "the wrapped cells are laid out again at each width")
+        // A table whose columns never change (it fits at every width) is not laid out either.
+        let small = pairs.first { $0.k == 15 }!
+        let layoutsBefore = overlay.counts.asleepLayouts
+        for width in Self.dragWidths where width >= 400 { small.asleep.relayout(maxTableWidth: width) }
+        XCTAssertEqual(overlay.counts.asleepLayouts, layoutsBefore, "a table that fits lays out no cell on a width step")
+        print("TIMING: a drag of \(steps) width steps over \(pairs.count) sleeping grids (\(cells) cells): first \(first.stylings) stylings and \(first.layouts) layouts, again \(second.stylings) and \(second.layouts); \(keptTexts) styled texts kept")
+
+        // The style changes while they sleep: measured again in full, once, and equal to awake cells at every width.
+        for hh in [h, twin] {
+            hh.coordinator.update(text: text, settings: EditorSettings(font: .avenirNext, size: 22, lineHeight: 1.45, width: 720))
+            settle(hh)
+        }
+        XCTAssertEqual(sleepingPairs(h, twin).map(\.k), pairs.map(\.k))
+        XCTAssertLessThanOrEqual(drag("larger font").stylings, cells, "at most the first wrap of each cell")
+        XCTAssertEqual(drag("larger font again").stylings, 0)
+
+        // A far table's text changes, then changes to a canonically equivalent one (other UTF-16 units, the same `String`).
+        func reload(_ new: String) {
+            for hh in [h, twin] {
+                hh.coordinator.update(text: new, settings: EditorSettings(font: .avenirNext, size: 22, lineHeight: 1.45, width: 720))
+                settle(hh)
+            }
+        }
+        let long = String(repeating: "a much longer note ", count: 9)
+        let changed = text.replacingOccurrences(of: "| last 15 | 0 |", with: "| last 15 \(long)| 0 |")
+        XCTAssertNotEqual(Array(changed.utf16), Array(text.utf16))
+        let beforeChange = overlay.counts.asleepStylings
+        reload(changed)
+        _ = drag("a changed table")
+        XCTAssertGreaterThanOrEqual(overlay.counts.asleepStylings - beforeChange, Self.cellsPerTable, "the changed table was measured again")
+        XCTAssertLessThanOrEqual(overlay.counts.asleepStylings - beforeChange, 2 * Self.cellsPerTable, "and only it")
+        XCTAssertGreaterThan(pairs.first { $0.k == 15 }!.asleep.keptSleepingTexts, 0, "its long cell wraps")
+        let nfd = changed.replacingOccurrences(of: "| caf", with: "| \u{212B} caf").replacingOccurrences(of: "ééé", with: "e\u{301}e\u{301}\u{E9}")
+        XCTAssertNotEqual(Array(nfd.utf16), Array(changed.utf16))
+        reload(nfd)
+        XCTAssertTrue(h.textView.string.contains("e\u{301}e\u{301}\u{E9}") || Array(h.textView.string.utf16) == Array(nfd.utf16))
+        _ = drag("canonically equivalent texts")
+        // And each sleeping grid's sizes at the end are what its own cells measure once it wakes.
+        for pair in pairs {
+            let asleep = sizes(pair.asleep)
+            XCTAssertFalse(pair.asleep.wake(), "grid \(pair.k)")
+            assertSame(asleep, sizes(pair.asleep), "grid \(pair.k), woken")
+        }
+    }
+
+    /// A width step over sleeping grids costs about what it costs the same tables awake: measured in the same run, in CPU time.
+    /// (Before the measurements were kept it was 14 times an awake step: every cell analysed and styled at every step.)
+    func testAWidthStepOnSleepingGridsCostsAboutWhatItCostsAwakeOnes() {
+        let text = Self.document(tables: 40) + "\n" + Self.variety
+        let (h, twin) = twins(text)
+        let pairs = sleepingPairs(h, twin)
+        XCTAssertGreaterThanOrEqual(pairs.count, 35)
+        let cells = pairs.reduce(0) { $0 + $1.asleep.model.rowCount * $1.asleep.model.columnCount }
+        func drag(_ grids: [TableGridView]) -> Double {
+            cpuSeconds { for width in Self.dragWidths { for grid in grids { grid.relayout(maxTableWidth: width) } } }.seconds
+        }
+        let asleepGrids = pairs.map(\.asleep), awakeGrids = pairs.map(\.awake)
+        _ = drag(asleepGrids); _ = drag(awakeGrids)
+        var asleep: [Double] = [], awake: [Double] = []
+        for _ in 0..<5 { asleep.append(drag(asleepGrids)); awake.append(drag(awakeGrids)) }
+        XCTAssertTrue(asleepGrids.allSatisfy(\.isAsleep))
+        XCTAssertTrue(awakeGrids.allSatisfy { !$0.isAsleep })
+        let a = asleep.sorted()[2], b = awake.sorted()[2]
+        let ratio = a / max(b, 1e-9)
+        print(String(format: "TIMING: %d width steps over %d grids (%d cells): asleep %.2f ms, awake %.2f ms, ratio %.2f (limit 2)",
+                     Self.dragWidths.count, pairs.count, cells, a * 1000, b * 1000, ratio))
+        XCTAssertLessThan(ratio, 2, "a width step on sleeping grids costs more than twice what it costs awake ones")
+    }
+
     // MARK: 2. Which grids sleep
 
     func testFarGridsHaveNoCellsAndNearOnesDo() {
@@ -665,6 +806,98 @@ final class GridSleepTests: XCTestCase {
         XCTAssertGreaterThan(compared, 50)
         fresh.takeTextSystemApart()
         XCTAssertTrue(problems(h).isEmpty, problems(h))
+    }
+
+    /// Typing, Tab and undo in cell views that came from the pool: the top table sleeps while the view is at the end, wakes with
+    /// reused views, and then behaves as a table of new ones. With near grids woken at once and over time (`warmStep`).
+    func testTypingTabAndUndoInCellViewsThatWereReused() {
+        for overTime in [false, true] {
+            let what = overTime ? "woken over time" : "woken at once"
+            let h = harness(Self.document())
+            let overlay = h.coordinator.tableOverlay!
+            overlay.wakesNearGridsOverTime = overTime
+            /// Lets the timer steps run until none is due.
+            func run() {
+                for _ in 0..<400 where overlay.isWarming { tick(0.01) }
+                tick()
+                XCTAssertFalse(overlay.isWarming, what)
+                XCTAssertTrue(overlay.retired.isEmpty, what)
+            }
+            run()
+            let original = h.textView.string
+            let grid = overlay.grids[0]
+            XCTAssertFalse(grid.isAsleep, what)
+            let step = h.scroll.contentView.bounds.height
+            var y: CGFloat = 0
+            while y < maxScrollY(h) { scroll(h, toY: y); if overTime { tick(0.02) }; y += step }
+            scroll(h, toY: maxScrollY(h))
+            run()
+            XCTAssertTrue(grid.isAsleep, "\(what): the top table sleeps while the view is at the end")
+            XCTAssertTrue(grid.cells.isEmpty, what)
+            XCTAssertGreaterThanOrEqual(overlay.pool.count, Self.cellsPerTable, what)
+            let pooled = Set(overlay.pool.map { ObjectIdentifier($0) })
+            let reusedBefore = overlay.counts.cellsReused, madeBefore = overlay.counts.cellsMade
+            scroll(h, toY: 0)
+            XCTAssertFalse(grid.isAsleep, "\(what): on the screen again, awake in the same call")
+            XCTAssertTrue(grid.superview === h.textView, what)
+            run()
+            settle(h)
+            XCTAssertGreaterThanOrEqual(overlay.counts.cellsReused - reusedBefore, Self.cellsPerTable, what)
+            XCTAssertEqual(cellCount(grid), Self.cellsPerTable, what)
+            XCTAssertTrue(grid.cells.joined().allSatisfy { pooled.contains(ObjectIdentifier($0)) },
+                          "\(what): the top table's cells are views that were in the pool (\(overlay.counts.cellsMade - madeBefore) made)")
+
+            // Focus, type, Tab, type.
+            grid.focus(TableCellPosition(row: 1, column: 0), atEnd: true)
+            let cell = grid.cells[1][0]
+            XCTAssertTrue(pooled.contains(ObjectIdentifier(cell)), what)
+            XCTAssertTrue(h.window.firstResponder === cell, "\(what): the reused cell has the keyboard")
+            XCTAssertEqual(cell.string, "item 0", what)
+            XCTAssertEqual(cell.selectedRange(), NSRange(location: 6, length: 0), what)
+            cell.insertText("kiwi", replacementRange: cell.selectedRange())
+            XCTAssertEqual(documentModel(h, 0)?.cell(1, 0), "item 0kiwi", "\(what): typing reached the document")
+            tick()
+            XCTAssertTrue(grid.cells[1][0] === cell, what)
+            cell.insertTab(nil)
+            tick()
+            let next = grid.cells[1][1]
+            XCTAssertTrue(pooled.contains(ObjectIdentifier(next)), what)
+            XCTAssertTrue(h.window.firstResponder === next, "\(what): Tab moved to the next cell")
+            XCTAssertEqual(next.selectedRange(), NSRange(location: 0, length: 1), "\(what): its text is selected")
+            next.insertText("plum", replacementRange: next.selectedRange())
+            tick()
+            XCTAssertEqual(documentModel(h, 0)?.cell(1, 0), "item 0kiwi", what)
+            XCTAssertEqual(documentModel(h, 0)?.cell(1, 1), "plum", what)
+            XCTAssertEqual(grid.cells[1][0].string, "item 0kiwi", what)
+            XCTAssertEqual(grid.cells[1][1].string, "plum", what)
+            XCTAssertTrue(problems(h).isEmpty, "\(what):\n\(problems(h))")
+            let typed = h.textView.string
+
+            // Undo until the document is the original one, then redo once.
+            var undos = 0
+            while h.textView.string != original, undos < 8, h.textView.undoManager?.canUndo == true {
+                h.textView.undoManager?.undo()
+                undos += 1
+                tick()
+            }
+            XCTAssertEqual(Array(h.textView.string.utf16), Array(original.utf16), "\(what): undo brought the document back")
+            XCTAssertEqual(undos, 2, "\(what): one undo for each cell typed in")
+            XCTAssertEqual(grid.cells[1][0].string, "item 0", what)
+            XCTAssertEqual(grid.cells[1][1].string, "0", what)
+            XCTAssertFalse(grid.isAsleep, what)
+            h.textView.undoManager?.redo()
+            tick()
+            XCTAssertEqual(documentModel(h, 0)?.cell(1, 0), "item 0kiwi", "\(what): redo typed the first cell again")
+            XCTAssertEqual(documentModel(h, 0)?.cell(1, 1), "0", what)
+            XCTAssertEqual(grid.cells[1][0].string, "item 0kiwi", what)
+            XCTAssertNotEqual(h.textView.string, typed, what)
+            XCTAssertNotEqual(h.textView.string, original, what)
+            XCTAssertTrue(grid.cells.joined().allSatisfy { pooled.contains(ObjectIdentifier($0)) },
+                          "\(what): still the reused views: \(grid.cells.joined().filter { !pooled.contains(ObjectIdentifier($0)) }.count) are not, asleep \(grid.isAsleep), same grid \(overlay.grids[0] === grid), counts \(overlay.counts), scroll \(h.scroll.contentView.bounds.origin.y)")
+            XCTAssertTrue(problems(h).isEmpty, "\(what):\n\(problems(h))")
+            h.window.makeFirstResponder(h.textView)
+            h.window.close()
+        }
     }
 
     // MARK: 8. Closing (see also `EditorLifetimeTests`)

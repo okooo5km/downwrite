@@ -69,6 +69,9 @@ final class TableOverlay {
         var cellsMade = 0, cellsReused = 0, asleepMeasures = 0, awakeMeasures = 0, wakes = 0, sleeps = 0
         /// Times the measuring cell was configured (analysed and styled) for a cell of a sleeping grid.
         var asleepStylings = 0
+        /// Times the measuring cell laid a cell of a sleeping grid out for its height. A cell whose column kept its width, or whose
+        /// one line still fits, is not laid out again.
+        var asleepLayouts = 0
     }
     var counts = Counts()
 

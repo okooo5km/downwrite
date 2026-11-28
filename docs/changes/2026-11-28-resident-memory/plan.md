@@ -171,6 +171,91 @@ Each was applied, run with `--filter GridWarmTests`, and restored.
 | N10 | a step resets every cell given back | `testAScrollStepWakesOnlyWhatIsOnScreen…` | `("32") is greater than ("6") - step 13: cells given back are reset a few at a time` |
 | N11 | `releaseCells` leaves `retired` | `testClosingWhileGridsWait…` (2 failures) | `("32") is not equal to ("0")` |
 
+### A1c. A width step on a sleeping grid; accessibility names; reused cells under the keyboard
+
+**Sampled in the real app** (release build, bench.md: 25 tables, 1,060 cells) after A1 and A1b:
+
+- Live resize with the document scrolled to the middle: worst frame 216/275 ms against 150/176 ms before grids slept. Main-thread
+  time in `TableOverlay.reposition` 399 ms against 170 ms, all of the extra in `TableGridView.relayout` (327 against 31):
+  `TableCellView.configure` 276 → `restyleCell` 200 → `analyzeTableCell` 102 (with `MathSyntax.parse`, `TableTails.parse`),
+  `height(forColumnWidth:` 35, and 64 ms of `setSelectedRanges` from the measurer's `replaceCharacters`. Cause: a sleeping grid kept
+  its natural widths but not its styled texts, so on every pass after the first each cell's height went through `configure`
+  (analysis and styling) again, for every cell at every width step. An awake grid only lays its own cells out.
+- 34–40 ms of about 100 ms of `warmStep` per 12 s scroll was `NSAccessibilitySetObjectValueForAttribute` formatting a string, from
+  `resetForReuse` (`setAccessibilityIdentifier("")`, `setAccessibilityLabel(nil)`); `configure` paid a similar share.
+
+**Measured in process before** (temporary probe, debug build, thread CPU time; 61 sleeping grids, 966 cells, 15 widths from 720
+to 280 pt): asleep 1,690 ms, the same tables awake 122 ms, ratio 13.9. `configure` 0.39–0.41 ms a cell (new view, first style),
+`resetForReuse` 0.107 ms a cell. The accessibility setters cost 0.021 ms a call **whatever the value** (`""`, `nil`, a name, on a
+named or an unnamed view): it is not an error path for nil, every call pays it, so "skip when unchanged" would not help a reset.
+
+**Design, width step.** A sleeping grid keeps per cell (`sleepingCells`, replacing `sleepingNaturals`, same lifetime) its natural
+width and its last layout: the column width, the used height, and the line's width when the text was all on one line
+(`TableCellView.fit(forColumnWidth:)`, the same container size, `ensureLayout` and `usedRect` as `height(forColumnWidth:minLine:)`).
+The height is known without a layout when the column kept its width (the same input) or when the text was on one line and the new
+container is at least that line's width, rounded up, plus a point (a line is as tall whatever room is beside it; closer than a
+point, it is laid out). `TableLayout.columnWidths` leaves a table that fits untouched by the window's width, so most tables lay
+out nothing on a step. A cell that has wrapped, or that had to be styled again for a layout (a one-line cell whose column became
+too narrow), keeps its styled text and is laid out from it at later widths; an empty cell is laid out once (width 0 fits
+everywhere). The minimum line height is applied when the height is read, not stored.
+
+Departures from the candidates in the task:
+
+- Styled texts are not kept for every cell (candidate a alone). Measured: 966 styled texts held +2.37 MB of malloc memory, about
+  2.45 KB a cell (a paragraph style and attribute runs each; the texts are 5 characters on average), which would be 2.6 MB on
+  bench.md, over the 2 MB mark. Kept only for cells that wrap: 71 of 363 cells in the test document after a drag down to 300 pt,
+  none at the widths a table fits at. A sleeping cell otherwise costs one 48-byte record.
+- Consequence: a one-line cell is styled a second time the first time its column gets too narrow for it; after that never. So "at
+  most once in total" is "at most twice, and not at all on a second drag" (asserted).
+- "A natural width that fits the column is one line" is not used. The rule reads the line's width from the layout itself, not
+  from `NSAttributedString.size()`, so it does not depend on the two agreeing.
+- A text that ends in a line break (not a `<br>`; a cell cannot normally hold one) is still configured at every layout.
+- Not done: the measurer's `setAttributedString` per wrapped cell per step (the `setSelectedRanges` churn in the sample) remains
+  for wrapped cells. With the height record removed and only the texts kept, a step costs 3.3 times an awake one (mutation MC), so
+  a document whose sleeping tables are mostly squeezed and wrapped pays up to that; with both, the test document is at 0.3.
+- Canonically equivalent texts: nothing here is looked up by a `String`. The record belongs to the grid's model, position by
+  position, and is dropped whenever `apply` takes a model. (`TableOverlay.sync` compares models with `==`, so a reload that only
+  renormalises a cell reaches neither a sleeping grid nor an awake one's cells; both keep showing the units they had. Unchanged.)
+
+**Design, accessibility names.** `TableCellView` overrides `accessibilityIdentifier()` and `accessibilityLabel()` and computes the
+same strings from `position` and `isHeader` while `isNamed` (set by `configure`, never on the measurer, cleared by
+`resetForReuse`); otherwise `super`. No setter is called. The strings and when a view has them are as before (`OpeningTests`,
+`GridSleepTests` read them unchanged).
+
+**After** (same probe, same run conditions):
+
+| | before | after |
+|---|---|---|
+| 15 width steps over 61 sleeping grids (966 cells), CPU | 1,690 ms | 39–67 ms (the higher figure includes the first wraps) |
+| the same tables awake | 122 ms | 131 ms |
+| stylings in those 15 steps | 14,490 | 0 once measured (350 first wraps) |
+| `resetForReuse`, a cell | 0.107 ms | 0.061–0.065 ms |
+| `configure`, a cell (new view, first style) | 0.39–0.41 ms | 0.36–0.37 ms |
+
+Not measured: the real app (frame log, `sample`) with this change.
+
+**Tests** (`GridSleepTests`): `testWidthStepsOnSleepingGridsStyleNoCellAgain` (a drag of 37 widths, 720 → 300 → 730, over the 23
+sleeping grids of a document with the variety tables, against a twin editor whose grids are all awake: sizes equal at every step;
+stylings between cells + empty cells and 2 × cells for the first drag, 0 for the second; fewer than a quarter of steps × cells laid
+out; a table that fits lays out none; then a font size change, a changed far table (only it measured again), a canonically
+equivalent reload, and every grid woken at the end); `testAWidthStepOnSleepingGridsCostsAboutWhatItCostsAwakeOnes` (CPU time of the
+drag over 43 sleeping grids against the same tables awake in the same run, median of 5, limit 2; measured 0.28–0.30);
+`testTypingTabAndUndoInCellViewsThatWereReused` (the top table sleeps at the end of the document and wakes with views that were in
+the pool, by identity; focus, type, Tab, type, document checked; two undos back to the original; one redo; with
+`wakesNearGridsOverTime` false and true).
+
+#### Mutations run (A1c)
+
+Each was applied, run with `--filter GridSleepTests`, and restored.
+
+| # | mutation | failing test | assertion |
+|---|---|---|---|
+| MA | `relayout` forgets `sleepingCells` on every call (the cache dropped: the code before) | both new tests (8 failures) | ratio `16.54` is not less than `2.0`; `13764` stylings is greater than `726`; `13764` is not equal to `0` "nothing was analysed or styled when only the width changed" |
+| MB | a one-line cell's height is taken as known at any width (no fit check) | `testSizesAreTheSameAsleepAndAwake` | "waking changed the height", "asleep then awake" at 300 and 480 pt, both font sizes |
+| MC | `knownUsedHeight` never answers (texts kept, heights not) | both new tests (9 failures) | ratio `3.34`; `13431` layouts is not less than `3357`; `354` kept texts is not less than `181`; "a table that fits lays out no cell on a width step" |
+| MD | `resetForReuse` leaves `isNamed` | `testAReusedCellViewCarriesNothingOver` | `("table-cell-0-0") is not equal to ("")`; label `"Table cell, row 0, column 1"` is not nil |
+| ME | `apply` on a sleeping grid keeps `sleepingCells` | `testSizesAreTheSameAsleepAndAwake`, `testWidthStepsOnSleepingGridsStyleNoCellAgain` | "asleep then awake" at size 24; `("57") is less than ("372")`; "larger font: grid N at width 720.0, asleep and awake" |
+
 ### A2. The extra surface
 
 Find which view owns the 1278×1147 px surface (view/layer dump of the running copy). Remove it only if it is ours and not needed;
