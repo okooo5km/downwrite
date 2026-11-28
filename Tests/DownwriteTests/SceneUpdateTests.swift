@@ -55,7 +55,7 @@ final class SceneUpdateTests: XCTestCase {
     func testTypingRunsNoBodyOfTheWindow() {
         let (store, _, tv) = make(longPlainDocument(paragraphs: 200))
         let counts = RenderCounts.shared
-        let scene = counts.editorScene, updates = counts.editorUpdates, pill = counts.statusPill
+        let scene = counts.editorScene, updates = counts.editorUpdates, pill = counts.statusPill, models = counts.windowModels
         tv.setSelectedRange(NSRange(location: 40, length: 0))
         for c in "typed into the window " {
             tv.insertText(String(c), replacementRange: NSRange(location: NSNotFound, length: 0))
@@ -65,11 +65,22 @@ final class SceneUpdateTests: XCTestCase {
         XCTAssertEqual(counts.editorScene, scene, "no key ran EditorScene.body")
         XCTAssertEqual(counts.editorUpdates, updates, "no key called the editor's updateNSView")
         XCTAssertEqual(counts.statusPill, pill, "no key ran the pill's body")
+        print("WINDOW-MODELS: \(models) made by the time the window opened, \(counts.windowModels - models) during 22 keys")
+        XCTAssertEqual(counts.windowModels, models, "no key made a window model (DocumentGroup builds the scene again on every key)")
         // The count after the pause redraws the pill, and only the pill.
         XCTAssertTrue(spin { counts.statusPill > pill })
         spin(for: 0.1)
         XCTAssertEqual(counts.editorScene, scene, "the word count did not run the scene's body")
         XCTAssertEqual(counts.editorUpdates, updates)
+    }
+
+    /// `DocumentGroup` builds the scene's value again on every key: building it makes none of the window's models.
+    func testBuildingTheSceneMakesNoModel() {
+        var doc = MarkdownDocument(text: "x")
+        let b = Binding(get: { doc }, set: { doc = $0 })
+        let before = RenderCounts.shared.windowModels
+        for _ in 0..<10 { _ = EditorScene.window(for: b, fileURL: nil) }
+        XCTAssertEqual(RenderCounts.shared.windowModels - before, 0)
     }
 
     func testANewLoadOfTheDocumentReachesTheEditor() {

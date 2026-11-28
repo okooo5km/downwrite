@@ -11,6 +11,8 @@ final class FootnoteMenuState: ObservableObject {
     @Published private(set) var canGoToFootnote = false
     @Published private(set) var canGoBack = false
 
+    init() { noteRender(\.windowModels) }
+
     func set(goTo: Bool, back: Bool) {
         if canGoToFootnote != goTo { canGoToFootnote = goTo }
         if canGoBack != back { canGoBack = back }

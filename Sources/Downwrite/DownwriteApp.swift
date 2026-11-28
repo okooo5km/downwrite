@@ -46,12 +46,29 @@ struct DocumentHandle: Equatable {
     static func == (a: DocumentHandle, b: DocumentHandle) -> Bool { a.load == b.load }
 }
 
+/// One window's models, made once: `@StateObject` takes its value as an autoclosure, so building `EditorScene` again (which
+/// `DocumentGroup` does on every key) makes nothing; a `@State` default is an ordinary argument, made on every build by the language's
+/// rules (this toolchain happens to defer it, `SceneUpdateTests` checks either way). The holder publishes nothing, so holding it as a
+/// `@StateObject` subscribes the scene to no change: the sidebar, the pill and the menus observe the models themselves, and a word
+/// count or a caret move between sections does not run the scene's body.
+@MainActor final class WindowModels: ObservableObject {
+    let toc = TOCModel()
+    /// The status pill's word count, fed by the editor off the key path (`EditorStats.swift`).
+    let stats = DocumentStatsModel()
+    /// Whether Go to Footnote / Back to Footnote Reference have something to act on in this window.
+    let footnoteMenu = FootnoteMenuState()
+    /// Print…, Export as PDF… and Export as HTML… for this window (see `DocumentOutput.swift`).
+    let output = DocumentOutputController()
+}
+
 /// How often the window's views ran their bodies or updated the editor: a test seam (`SceneUpdateTests`), counted in debug builds only.
 @MainActor final class RenderCounts {
     static let shared = RenderCounts()
     var editorScene = 0
     var editorUpdates = 0
     var statusPill = 0
+    /// Instances made of the window's four models (`TOCModel`, `DocumentStatsModel`, `FootnoteMenuState`, `DocumentOutputController`).
+    var windowModels = 0
 }
 
 /// Notes one run of a view's body (or of the editor's `updateNSView`) in debug builds; nothing in release.
@@ -82,16 +99,12 @@ struct EditorScene: View, Equatable {
     @AppStorage(Prefs.lightTheme) private var lightTheme = ThemeCatalog.defaultLightID
     @AppStorage(Prefs.darkTheme) private var darkTheme = ThemeCatalog.defaultDarkID
     @AppStorage(Prefs.showTOC) private var showTOC = false
-    // The window's models are `@State`, not `@StateObject`: this body reads none of their published values (the sidebar, the pill and
-    // the menus observe them themselves), and a `@StateObject` subscribes the whole scene, so every word count or caret move between
-    // sections ran this body and compared the editor's text binding again.
-    @State private var toc = TOCModel()
-    /// The status pill's word count, fed by the editor off the key path (`EditorStats.swift`).
-    @State private var stats = DocumentStatsModel()
-    /// Whether Go to Footnote / Back to Footnote Reference have something to act on in this window.
-    @State private var footnoteMenu = FootnoteMenuState()
-    /// Print…, Export as PDF… and Export as HTML… for this window (see `DocumentOutput.swift`).
-    @State private var output = DocumentOutputController()
+    /// The window's four models, made once per window (`WindowModels`).
+    @StateObject private var models = WindowModels()
+    private var toc: TOCModel { models.toc }
+    private var stats: DocumentStatsModel { models.stats }
+    private var footnoteMenu: FootnoteMenuState { models.footnoteMenu }
+    private var output: DocumentOutputController { models.output }
     @ObservedObject private var themeStore = ThemeStore.shared
     /// The source view is per window and starts off.
     @State private var sourceMode = false

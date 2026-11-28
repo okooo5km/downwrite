@@ -451,6 +451,18 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   `footnotes.notes` or `footnotes.references` fails nothing, shrunk or at the old sizes (whole `IncrementalRestyleTests` +
   `StyleChangeTests`): the stage-4 note that they are caught no longer holds at this head, and the shrink did not change that.
 
+- Stage 8, closing item 1 (2026-11-28): the window's models. `DocumentGroup` builds the `EditorScene` value on every key (only the
+  body is skipped), and a `@State` default is by the language's rules an ordinary argument evaluated at each build, so the four
+  `@State` models could have been made and thrown away on every key. Their initialisers are trivial and side-effect free
+  (`DocumentOutputController.init` sets three closures; its window observer and registry entry come only with `attach(window:)`),
+  and on this toolchain (Swift 6.4.2) the count was 0 per key anyway: 10 scene values built in a test made no model. Still, that is
+  the toolchain's choice, not a guarantee, so the models now live in one `WindowModels` holder held as a `@StateObject` (an
+  autoclosure: made once per window) that publishes nothing (no subscription: a word count still runs only the pill). Per key
+  before/after: 0 / 0 models measured here (4 by the language's rules before). Guards in `SceneUpdateTests` (debug counter
+  `RenderCounts.windowModels`): 22 keys make no model, 10 scene values make none. Mutations seen failing: a model as an eager stored
+  default of the scene (10 for 10 values; 22 during 22 keys, which also shows the scene value is built on every key), the holder
+  forwarding the pill model's publish (one extra scene body at the count).
+
 ### Behaviour changes
 
 - The status pill's word count (2026-11-28, stage 8 item 1). Before: updated with every key. Now: 200 ms after typing pauses (plus the

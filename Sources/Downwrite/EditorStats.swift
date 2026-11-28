@@ -16,6 +16,8 @@ final class DocumentStatsModel: ObservableObject {
     /// nil until the first count arrives (the pill shows nothing until then, as for an empty document).
     @Published private(set) var stats: DocumentStats?
 
+    init() { noteRender(\.windowModels) }
+
     func publish(_ new: DocumentStats) {
         if stats != new { stats = new }
     }
