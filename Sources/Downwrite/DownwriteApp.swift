@@ -41,6 +41,8 @@ struct EditorScene: View {
     @AppStorage(Prefs.darkTheme) private var darkTheme = ThemeCatalog.defaultDarkID
     @AppStorage(Prefs.showTOC) private var showTOC = false
     @StateObject private var toc = TOCModel()
+    /// The status pill's word count, fed by the editor off the key path (`EditorStats.swift`).
+    @StateObject private var stats = DocumentStatsModel()
     /// Whether Go to Footnote / Back to Footnote Reference have something to act on in this window.
     @StateObject private var footnoteMenu = FootnoteMenuState()
     /// Print…, Export as PDF… and Export as HTML… for this window (see `DocumentOutput.swift`).
@@ -57,12 +59,12 @@ struct EditorScene: View {
     }
 
     var body: some View {
-        EditorView(text: $document.text, settings: settings, fileURL: fileURL, toc: toc, footnoteMenu: footnoteMenu, sourceMode: sourceMode)
+        EditorView(text: $document.text, settings: settings, fileURL: fileURL, toc: toc, stats: stats, footnoteMenu: footnoteMenu, sourceMode: sourceMode)
             // The editor starts *below* the toolbar/tab bar. The title bar is transparent (so the page colour runs behind the
             // toolbar), which means anything scrolled under it would show straight through.
             .ignoresSafeArea(.container, edges: [.leading, .trailing, .bottom])
             .overlay(alignment: .bottomTrailing) {
-                StatusPill(text: document.text)
+                StatusPill(model: stats)
                     .padding(16)
                     .allowsHitTesting(false)
             }
@@ -128,29 +130,6 @@ extension FocusedValues {
     var sourceMode: Binding<Bool>? {
         get { self[SourceModeKey.self] }
         set { self[SourceModeKey.self] = newValue }
-    }
-}
-
-/// Floating word count in a Liquid Glass capsule.
-struct StatusPill: View {
-    let text: String
-
-    var body: some View {
-        let stats = text.utf16.count < 2_000_000 ? DocumentStats(text) : DocumentStats("")
-        HStack(spacing: 6) {
-            Text("\(stats.words) \(stats.words == 1 ? "word" : "words")")
-            if stats.readingMinutes > 0 {
-                Text("·").foregroundStyle(.tertiary)
-                Text("\(stats.readingMinutes) min")
-            }
-        }
-        .font(.system(size: 11, weight: .medium))
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .glassEffect(.regular, in: .capsule)
-        .accessibilityIdentifier("status-pill")
-        .opacity(stats.words == 0 ? 0 : 1)
     }
 }
 

@@ -398,6 +398,20 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   always hold a definition), so neither is shown unnecessary; `guards` and `cutDashEquals` 0 (defence in depth, noted at the checks).
   The CPU-ratio guard `testAKeystrokeCostsLittleNextToAFullAnalysis` fails when every analysis falls back (ratio 1.06, limit 0.25).
 
+- Stage 8, item 1 (2026-11-28): the status pill. A real-app typing run (release, bench.md, 300 keys at 15/s) found the largest
+  main-thread cost outside every in-process probe: `StatusPill(text: document.text)` built `DocumentStats` of the whole document in
+  its `body` on every key (4,341 of 6,309 busy main-thread samples with the switch on, about 14 ms a key: a grapheme walk for the
+  characters, another for the lines, a scalar walk for the words), and SwiftUI compared the old and the new text to see that the pill
+  changed. The pill shows words and reading minutes only, and nobody reads them within a keystroke's frame, so the count is derived
+  data made off the key path: `DocumentStatsModel` (an `ObservableObject` like `TOCModel`) fed by the coordinator (`EditorStats.swift`)
+  200 ms after the last edit, counted on a background queue from an immutable copy, published only when no edit came meanwhile
+  (generation counter); opening and a reload count at once. An incremental word count (exact from the edit) was not chosen: the
+  debounced full count is exact by construction, costs the main thread one copy per pause, and needs no oracle. Guards
+  `StatsTests` (opening counts at once without a key, 37 keys 20 ms apart start no count and one after the pause equal to
+  `DocumentStats` of the text, a count overtaken by an edit is never shown, a reload counts at once); mutations, each seen failing:
+  no debounce (counts 2…13 during typing), counting on the key path, no generation check (3 words shown for 4), no count at attach,
+  no count at reload.
+
 ### Behaviour changes
 
 - A change that only renormalises the text (2026-11-28, `fix(editor)`). Before: typing or pasting `e` + U+0301 over `é` (or U+00C5

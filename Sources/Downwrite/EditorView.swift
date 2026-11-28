@@ -22,6 +22,8 @@ struct EditorView: NSViewRepresentable {
     var fileURL: URL?
     /// Feeds the table-of-contents sidebar.
     var toc: TOCModel?
+    /// Feeds the status pill's word count.
+    var stats: DocumentStatsModel?
     /// Whether the footnote commands of the Edit menu have something to act on; nil when no menu is attached.
     var footnoteMenu: FootnoteMenuState?
     /// Shows the raw Markdown like a plain text editor (nothing hidden, no tables, diagrams or checkboxes drawn).
@@ -32,6 +34,7 @@ struct EditorView: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let (scroll, textView) = EditorTextView.make()
         context.coordinator.toc = toc
+        context.coordinator.statsModel = stats
         context.coordinator.footnoteMenu = footnoteMenu
         context.coordinator.attach(scroll: scroll, textView: textView, settings: settings, initialText: text, sourceMode: sourceMode)
         context.coordinator.fileURL = fileURL
@@ -42,6 +45,7 @@ struct EditorView: NSViewRepresentable {
         context.coordinator.text = $text
         context.coordinator.fileURL = fileURL
         context.coordinator.toc = toc
+        context.coordinator.statsModel = stats
         context.coordinator.footnoteMenu = footnoteMenu
         context.coordinator.update(text: text, settings: settings, sourceMode: sourceMode)
     }
@@ -89,6 +93,18 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
             scheduleTOCPublish()
         }
     }
+
+    /// The status pill's model (`EditorStats.swift`); nil when no pill is attached. A new one is counted for at once.
+    var statsModel: DocumentStatsModel? {
+        didSet { if statsModel !== oldValue { scheduleStatsCount(after: 0) } }
+    }
+    /// How long typing must pause before the document is counted again, the pending count, the generation that tells a count made
+    /// before the last edit from a current one, how the text is counted (a seam: tests count the calls) and how many counts started.
+    var statsDelay: TimeInterval = 0.2
+    var statsTimer: DispatchWorkItem?
+    var statsGeneration = 0
+    var statsCount: @Sendable (String) -> DocumentStats = { EditorCoordinator.countStats($0) }
+    var statsCountsStarted = 0
 
     /// The source view: raw Markdown in a plain monospaced style, nothing hidden and no overlays (see `setSourceMode`).
     private(set) var sourceMode = false
@@ -265,6 +281,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         observeStorageEdits()
         applyChrome()
         reanalyze()
+        scheduleStatsCount(after: 0)               // (the pill is right when the window opens, before any key)
         startWatchingFile()
         watchForClosing(tv.window)                 // (when the view is already in its window; otherwise `viewDidMoveToWindow` does it)
     }
@@ -323,6 +340,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         tv.undoManager?.removeAllActions()
         tv.setSelectedRange(TextDiff.map(selection, through: edit))
         isStyling = false
+        scheduleStatsCount(after: 0)               // (a reload is one change, not typing: count it at once)
     }
 
     private static func modificationDate(of url: URL?) -> Date? {
@@ -690,6 +708,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         guard !isStyling, let tv = textView else { return }
         let s = tv.string
         if !Self.sameUnits(text.wrappedValue, s) { text.wrappedValue = s }
+        scheduleStatsCount(after: statsDelay)      // (off the key path: once typing pauses, on a background queue)
         if tv.hasMarkedText() { return }
         debounce?.cancel()
         debounce = nil
