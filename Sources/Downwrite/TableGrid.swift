@@ -410,6 +410,10 @@ final class TableGridView: NSView {
     /// it goes back to sleep far from the screen (`TableOverlay.updateAttachment`). Never asleep while it has the keyboard or is in
     /// the view hierarchy.
     private(set) var isAsleep = true
+    /// Cell views made ahead for a sleeping grid that has come near the screen (`warm`), row by row in one list, each configured for
+    /// `model` and the current style and in no view yet. `wake()` takes them, so what is left for it is to put them in and lay out.
+    /// Dropped when the model or the style changes, when the grid goes far again, and when the window closes.
+    private(set) var warmCells: [TableCellView] = []
     /// While asleep: each cell's natural width as the measurer found it for the current model and style (nil: measure again). Only
     /// a column-width change leaves it valid.
     private var sleepingNaturals: [[CGFloat]]?
@@ -449,7 +453,7 @@ final class TableGridView: NSView {
     /// leaves its text storage and layout manager alive after it is gone (211 of 1,060 cells' on `bench.md`, measured in
     /// `EditorLifetimeTests`), and a grid far from the screen is never in one.
     deinit {
-        let systems = cells.joined().compactMap { cell in cell.layoutManager.map { (cell.textStorage, $0) } }
+        let systems = (cells.joined() + warmCells).compactMap { cell in cell.layoutManager.map { (cell.textStorage, $0) } }
         for (storage, layout) in systems { storage?.removeLayoutManager(layout) }
     }
 
@@ -460,6 +464,7 @@ final class TableGridView: NSView {
     func apply(model new: TableModel, forceRestyle: Bool = false) {
         if isAsleep {
             // No views to bring in line: the sizes are measured again by the next `relayout`.
+            dropWarmCells()
             model = new
             sleepingNaturals = nil
             return
@@ -504,7 +509,7 @@ final class TableGridView: NSView {
     }
 
     func restyleAllCells() {
-        if isAsleep { sleepingNaturals = nil; return }      // (measured again, with the new style, by the next `relayout`)
+        if isAsleep { dropWarmCells(); sleepingNaturals = nil; return }      // (measured again, with the new style, by the next `relayout`)
         for row in cells { for cell in row { cell.restyleCell(reanalyze: false) } }
         needsDisplay = true
     }
@@ -619,8 +624,49 @@ final class TableGridView: NSView {
         isAsleep = false
         sleepingNaturals = nil
         overlay.counts.wakes += 1
+        // The cells made ahead go in first; `apply` makes the ones still missing and finds nothing to do for these.
+        let columns = max(1, columnCount)
+        for (k, cell) in warmCells.enumerated() {
+            if k % columns == 0 { cells.append([]) }
+            addSubview(cell)
+            cell.stopWatchingEveryViewsFrame()
+            cells[cells.count - 1].append(cell)
+        }
+        warmCells = []
         apply(model: model)
         return relayout(maxTableWidth: maxTableWidth)
+    }
+
+    /// Cells this sleeping grid still lacks before `wake()` has none to make.
+    var cellsLeftToWarm: Int { isAsleep ? max(0, rowCount * columnCount - warmCells.count) : 0 }
+
+    /// Makes and configures up to `limit` more of a sleeping grid's cells ahead of its wake, without putting them in a view or
+    /// measuring anything: `TableOverlay` spreads the cost of waking a grid that comes near the screen over several steps this way.
+    /// Returns how many it made.
+    @discardableResult
+    func warm(cells limit: Int) -> Int {
+        guard isAsleep, let overlay, columnCount > 0 else { return 0 }
+        let total = rowCount * columnCount
+        isReconciling = true          // (a cell showing its markers for the first time must not measure the grid: it is asleep)
+        defer { isReconciling = false }
+        var made = 0
+        while made < limit, warmCells.count < total {
+            let r = warmCells.count / columnCount, c = warmCells.count % columnCount
+            let cell = overlay.dequeueCell()
+            cell.grid = self
+            cell.stopWatchingEveryViewsFrame()
+            cell.configure(position: TableCellPosition(row: r, column: c), text: model.cell(r, c), header: r == 0, alignment: model.alignments[c])
+            warmCells.append(cell)
+            made += 1
+        }
+        return made
+    }
+
+    /// Gives the cells made ahead back (the table or the style changed, the grid is far again, or the window is closing).
+    func dropWarmCells() {
+        let views = warmCells
+        warmCells = []
+        for cell in views { if let overlay { overlay.recycle(cell) } else { cell.takeTextSystemApart() } }
     }
 
     /// Gives the cell views back to the overlay's pool. Never while the grid is in a view (it would be drawn without its cells), and

@@ -55,10 +55,14 @@ final class EditorLifetimeTests: XCTestCase {
                 refs.append(Weak(cell, "TableCellView attached=\(grid.superview != nil)"))
                 refs.append(Weak(cell.layoutManager, "cell layout manager attached=\(grid.superview != nil)"))
             } }
-            // The cell views no grid holds: the pool of the grids that sleep, and the one that measures them.
-            XCTAssertFalse(c.tableOverlay.pool.isEmpty, "some grid slept and gave its cells back: \(c.tableOverlay.counts)")
-            XCTAssertTrue(c.tableOverlay.grids.contains(where: \.isAsleep))
-            for (cell, name) in c.tableOverlay.pool.map({ ($0, "pooled") }) + [(c.tableOverlay.measurer, "measuring")] {
+            // The cell views no grid holds: the pool of the grids that sleep (and the ones given back that wait to be reset for it),
+            // the ones made ahead for a grid that waits near the screen, and the one that measures them.
+            let o = c.tableOverlay!
+            XCTAssertFalse(o.pool.isEmpty && o.retired.isEmpty, "some grid slept and gave its cells back: \(o.counts)")
+            XCTAssertTrue(o.grids.contains(where: \.isAsleep))
+            let loose = o.pool.map({ ($0, "pooled") }) + o.retired.map({ ($0, "given back") })
+                + o.grids.flatMap { $0.warmCells.map { ($0, "made ahead") } } + [(o.measurer, "measuring")]
+            for (cell, name) in loose {
                 refs.append(Weak(cell.textStorage, "\(name) cell NSTextStorage"))
                 refs.append(Weak(cell, "\(name) TableCellView"))
                 refs.append(Weak(cell.layoutManager, "\(name) cell layout manager"))

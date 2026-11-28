@@ -56,8 +56,9 @@ final class TableOverlay {
 
     deinit {
         if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
+        if Thread.isMainThread { warmTimer?.invalidate() }
         // (As `TableGridView.deinit` does for its cells: a cell view that was never in a window leaves its text system alive.)
-        let cells = pool + [measuringCell].compactMap { $0 }
+        let cells = pool + retired + [measuringCell].compactMap { $0 }
         if Thread.isMainThread { MainActor.assumeIsolated { for cell in cells { cell.takeTextSystemApart() } } }
     }
 
@@ -94,24 +95,47 @@ final class TableOverlay {
         return TableCellView.make()
     }
 
+    /// Cell views given back and not reset yet. Resetting one costs about what styling it did (its text, its names), and a grid goes
+    /// to sleep inside a scroll step, so its cells wait here and `warmStep` resets a few at a time. In no view and with no grid.
+    private(set) var retired: [TableCellView] = []
+
     func recycle(_ cell: TableCellView) {
+        cell.grid = nil
+        // (A view that will not be used again is not reset.)
+        guard pool.count + retired.count < Self.poolLimit, !coordinator.isClosed else { cell.takeTextSystemApart(); return }
+        if wakesNearGridsOverTime {
+            cell.stopWatchingEveryViewsFrame()      // (it has just left its grid, and AppKit put it back on that list)
+            retired.append(cell)
+            scheduleWarmStep()
+        } else {
+            reset(cell)
+        }
+    }
+
+    private func reset(_ cell: TableCellView) {
         cell.resetForReuse()
         cell.stopWatchingEveryViewsFrame()          // (AppKit registers it again when the superview changes, to none as well)
-        if pool.count < Self.poolLimit, !coordinator.isClosed { pool.append(cell) } else { cell.takeTextSystemApart() }
+        pool.append(cell)
     }
 
     /// Every grid sleeps and the pool and the measurer are taken apart (the window is closing). Grids wake again when the view is
     /// shown in a window again and they are placed near the screen.
     func releaseCells() {
+        warmTimer?.invalidate()
+        warmTimer = nil
+        for grid in grids { grid.dropWarmCells() }
         for grid in grids where grid.superview == nil { grid.sleep(force: true) }
-        for cell in pool { cell.takeTextSystemApart() }
+        for cell in pool + retired { cell.takeTextSystemApart() }
         pool = []
+        retired = []
         measuringCell?.takeTextSystemApart()
         measuringCell = nil
     }
 
     /// Cell views alive in this overlay: in awake grids, in the pool, and the measurer (tests).
-    var liveCellViewCount: Int { grids.reduce(0) { $0 + $1.cells.reduce(0) { $0 + $1.count } } + pool.count + (measuringCell == nil ? 0 : 1) }
+    var liveCellViewCount: Int {
+        grids.reduce(0) { $0 + $1.cells.reduce(0) { $0 + $1.count } + $1.warmCells.count } + pool.count + retired.count + (measuringCell == nil ? 0 : 1)
+    }
 
     var styler: MarkdownStyler { coordinator.styler }
     private var analysis: MarkdownAnalysis { coordinator.analysis }
@@ -241,30 +265,105 @@ final class TableOverlay {
     /// are taken out of the view hierarchy and keep their model, size, frame and room. A grid is woken (cells made) before it goes in,
     /// and one out of the hierarchy that is more than a further screen's height away sleeps (gives its cells back): the screen between
     /// the two distances is the hysteresis, so a grid at the edge of the near rect is attached and detached as the view scrolls by it
-    /// but never made and freed on alternate steps. With VoiceOver on every grid is in and awake. Every grid is a stack of text views (one per
-    /// cell, about 1,100 views for 25 tables), and AppKit walks every view in the window on each step of a resize or move and posts
+    /// but never made and freed on alternate steps. With VoiceOver on every grid is in and awake.
+    /// Waking is the cost (about a quarter of a millisecond a cell, three quarters of it analysing and styling the cell's text: 6 to
+    /// 20 ms for a table of 24 to 50 cells), and this runs inside a scroll step, so only a grid that is on screen or within
+    /// `wakeNowMargin` of it is woken here; one that is only near is made ready a few cells at a time (`warmStep`) and goes in
+    /// when it is. Every grid is a stack of text views (one per cell, about 1,100 views for 25 tables), and AppKit walks every view in the window on each step of a resize or move and posts
     /// geometry notifications for it: the largest cost of resizing a document with many tables, and the window-move stalls. The
     /// frames are still kept up to date by `reposition` (from the layout, not from the view), so a grid comes back in place.
     func updateAttachment() {
         guard let tv = textView, !coordinator.isClosed else { return }
         let near = tv.nearVisibleRect
         let awake = near.insetBy(dx: 0, dy: -max(tv.visibleRect.height, 200))
+        let now = tv.visibleRect.insetBy(dx: 0, dy: -Self.wakeNowMargin)
         let all = keepsEveryGridAttached
-        var heightChanged = false
+        var heightChanged = false, waiting = false
         for grid in grids {
             // (A grid never placed has an empty frame at the origin, which `intersects` counts as inside.)
             let wanted = all || grid.holdsKeyboard || (!grid.isParked && !grid.frame.isEmpty && grid.frame.intersects(near))
             if wanted {
+                // A sleeping grid that is not about to be seen waits for `warmStep`, out of the view (never in it without its cells).
+                if grid.isAsleep, wakesNearGridsOverTime, !all, !grid.holdsKeyboard, !grid.frame.intersects(now) { waiting = true; continue }
                 if grid.wake() { heightChanged = true }
                 if grid.superview == nil { tv.addSubview(grid) }
             } else {
                 if grid.superview != nil { grid.removeFromSuperview() }
-                if !grid.isAsleep, grid.frame.isEmpty || !grid.frame.intersects(awake) { grid.sleep() }
+                if grid.frame.isEmpty || !grid.frame.intersects(awake) {
+                    if grid.isAsleep { grid.dropWarmCells() } else { grid.sleep() }
+                }
             }
         }
+        if waiting { scheduleWarmStep() }
         coordinator.updateCardAttachment()          // (the other cards follow the same rule: scrolling and VoiceOver reach them here)
         // (After the loop: the restyle this asks for must find every grid where this pass left it.)
         if heightChanged { onReservedHeightsChanged?() }
+    }
+
+    // MARK: Waking near grids over time
+
+    /// A sleeping grid this close to what is on screen (above or below) is woken in the same call that finds it there.
+    static let wakeNowMargin: CGFloat = 100
+
+    /// Test seam: false wakes every grid near the screen at once, in `updateAttachment`, and resets a cell view as it is given back.
+    var wakesNearGridsOverTime = true {
+        didSet {
+            guard !wakesNearGridsOverTime else { return }
+            while let cell = retired.popLast() { reset(cell) }
+            updateAttachment()
+        }
+    }
+    /// Cells made per step for the grids that wait near the screen, and the time between two steps. A step is one of: this many
+    /// cells of the nearest waiting grid made and styled (about 2 ms in a debug build), one grid whose cells are all ready put in
+    /// and laid out, or, when no grid waits, this many cells that were given back reset. Steps are paced by a timer, not by run-loop
+    /// turns, which can follow each other inside one frame: at one step per 120 Hz frame a table of 50 cells is in after 10 frames,
+    /// and at 2,400 pt/s a grid enters the near rect 40 frames before the screen.
+    var warmCellsPerStep = 6
+    var warmInterval: TimeInterval = 1.0 / 120
+    private var warmTimer: Timer?
+    /// Steps taken (tests).
+    private(set) var warmSteps = 0
+
+    /// True while a step is due: some grid near the screen was still asleep at the last look.
+    var isWarming: Bool { warmTimer != nil }
+
+    private func scheduleWarmStep() {
+        guard warmTimer == nil, !coordinator.isClosed else { return }
+        let timer = Timer(timeInterval: warmInterval, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.warmTimer = nil
+                self?.warmStep()
+            }
+        }
+        warmTimer = timer
+        RunLoop.main.add(timer, forMode: .common)       // (common modes: it runs while a scroll is tracked)
+    }
+
+    /// One step for the nearest grid that waits near the screen, then another is scheduled while one is left. The grids are looked up
+    /// again every time (the view scrolls and the document changes between steps); nothing is kept from step to step but the cells
+    /// each grid has ready, which the grid drops itself when its table or the style changes.
+    private func warmStep() {
+        guard let tv = textView, !coordinator.isClosed, wakesNearGridsOverTime else { return }
+        // (Not inside a restyle or with a stale analysis: the next reposition or scroll asks again.)
+        guard !coordinator.isStyling, analysis.length == tv.textStorage?.length else { scheduleWarmStep(); return }
+        let near = tv.nearVisibleRect, visible = tv.visibleRect
+        let waiting = grids.filter { $0.isAsleep && !$0.isParked && !$0.frame.isEmpty && $0.frame.intersects(near) }
+        func distance(_ g: TableGridView) -> CGFloat { max(0, g.frame.minY - visible.maxY, visible.minY - g.frame.maxY) }
+        guard let grid = waiting.min(by: { distance($0) < distance($1) }) else {
+            // No grid waits: the cells given back are reset for the next one.
+            guard !retired.isEmpty else { return }
+            warmSteps += 1
+            for _ in 0..<min(retired.count, max(1, warmCellsPerStep)) { reset(retired.removeLast()) }
+            if !retired.isEmpty { scheduleWarmStep() }
+            return
+        }
+        warmSteps += 1
+        if grid.cellsLeftToWarm > 0 {
+            grid.warm(cells: max(1, warmCellsPerStep))
+        } else {
+            attach(grid)
+        }
+        if waiting.count > 1 || grid.isAsleep || !retired.isEmpty { scheduleWarmStep() }
     }
 
     /// Puts `grid` back into the text view at once (it is about to take the keyboard).

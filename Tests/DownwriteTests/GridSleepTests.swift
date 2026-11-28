@@ -72,6 +72,8 @@ final class GridSleepTests: XCTestCase {
         closeWhenDone(h)
         h.pinColumnWidth()
         h.coordinator.tableOverlay.voiceOverOverride = false   // whatever the Mac running the tests has
+        // These tests are about which grids have cells: a grid near the screen wakes at once here (over time: `GridWarmTests`).
+        h.coordinator.tableOverlay.wakesNearGridsOverTime = false
         h.window.makeFirstResponder(h.textView)
         settle(h)
         return h

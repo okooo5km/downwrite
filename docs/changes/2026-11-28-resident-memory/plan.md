@@ -91,6 +91,86 @@ Each was applied, run with `--filter "GridSleepTests|EditorLifetimeTests|GridAtt
 | M8 | no hysteresis (sleep at the near edge) | `testAGridAtTheNearEdgeKeepsItsCells` | "but it keeps its cells"; "no cell view was made, reused or given back, and nothing was measured" |
 | M9 | `stopWatchingEveryViewsFrame` does nothing | `GridAttachmentTests.testTableCellsDoNotWatchEveryViewsFrame` | "table cells are called on every view's frame change" (run to show the changed baseline still catches it) |
 
+### A1b. Waking is paced
+
+Real-app A/B after A1 (bench.md, scroll at 2,400 pt/s on a 120 Hz display): memory 126 → 104 MB, but worst frame 17 → 25–42 ms and
+0–1 → 4–13 intervals over 17 ms per 12 s run.
+
+**Measured in process** (a temporary probe, debug build, bench.md, 25 tables, 1,060 cells; thread CPU time):
+
+- `wake()` is 0.22–0.26 ms a cell: 6 to 20 ms for a table of 24 to 50 cells. Of it: `configure` 73 % (per cell: accessibility
+  names 0.043 ms, analysing the cell 0.065, `string =` 0.024–0.034, styling 0.008, typing attributes and colours the rest), making a
+  cell view 16 % (0.04 ms; a pooled one is free), relayout 6–10 %, adding the cells to the grid 4 %. Adding the grid to the text view
+  (0.1–0.2 ms a grid) and its first display (0.3–0.7 ms) do not matter.
+- `sleep()` costs about as much as a wake: `resetForReuse` is 0.17 ms a cell. A scroll down the document (20 pt steps, 3,449 steps)
+  had 50–51 steps over 2 ms: the 25 wakes and the 25 sleeps, one grid each (never several in one step on this document).
+
+So the inferred cause was right for waking and half the picture: giving the cells back was as slow, in the same handler.
+
+**Design.** `updateAttachment` wakes at once only a grid on the screen or within `wakeNowMargin` (100 pt) of it, one that has the
+keyboard, and every grid with VoiceOver on. A sleeping grid that is only near stays out of the view; `warmStep`, a one-shot timer
+in the common run-loop modes (`warmInterval`, 1/120 s), does one thing per step for the nearest one: `warm(cells:)` makes and
+configures `warmCellsPerStep` (6) cells ahead (`TableGridView.warmCells`: in no view, nothing measured), or, when they are all
+there, puts the grid in (`attach`; `wake()` takes the cells made ahead first, so a grid that reaches the screen half made finishes
+at once with what it has). Cells given back go to `TableOverlay.retired` un-reset and are reset 6 a step when no grid waits; a cell
+the pool has no room for is taken apart without a reset. Cells made ahead are dropped when the table or the style changes, when the
+grid goes far again and at close.
+
+Departures from the starting suggestion:
+
+- A timer, not `DispatchQueue.main.async`: run-loop turns can follow each other inside one frame, so "a bound per turn" bounds
+  nothing per frame.
+- A cell budget inside a grid, not one grid per turn: one grid is already 6 to 20 ms.
+- Sleeping is paced too (the measurement found it).
+- A waiting grid's pool misses are made new rather than taken from `retired` (0.04 ms against 0.17 ms for a reset); the views held
+  outside grids stay bounded by `poolLimit` (pool + retired).
+- Not cut: the per-cell cost itself. The accessibility names (a sixth of a wake) could be set only once a grid is in the view; the
+  measurer's styled text is not kept for the wake (it would hold an attributed string per cell of every sleeping grid).
+- Not tested: a deferred wake that changes the height. It goes through `attach`, which reports to `onReservedHeightsChanged` once,
+  but nothing can make asleep and awake sizes differ to drive it; the test asserts no report and equal heights instead.
+- The step that puts a grid in (cells adopted, `apply` finding nothing to do, relayout) is not split: 2.5 ms median, 4.4 ms at most
+  on bench.md, and it grows with the table.
+
+**After** (same probe, simulated scroll paced at 120 Hz, second pass, debug build; "before" is the same build with
+`wakesNearGridsOverTime = false`, which is A1's behaviour):
+
+| per scroll step (CPU) | before | after |
+|---|---|---|
+| scroll call (bounds change → `updateAttachment`): max | 25.3 ms | 1.7 ms |
+| scroll call: P95 | 0.75 ms | 0.74 ms |
+| scroll call: steps over 2 ms / 4 ms / 8 ms | 51 / 49 / 35 | 0 / 0 / 0 |
+| whole simulated frame (scroll + display + run loop): max | 27.8 ms | 8.7 ms |
+| whole frame: over 8 ms | 42 | 2 |
+| timer steps (after only): making 6–8 cells | | median 2.8 ms, max 5.4 (at 8 a step; the default is now 6) |
+| timer steps: putting a grid in | | median 2.5 ms, max 4.4 |
+| timer steps: resetting cells | | median 1.4 ms, max 2.1 |
+
+Not measured: the real app (frame log) with this change. The remaining two frames over 8 ms had no grid work in them. Every run-loop
+turn of the simulated scroll costs about 2 ms whatever the grids do (before and after); not looked into here.
+
+`GridSleepTests`' harness sets `wakesNearGridsOverTime = false` (those tests are about which grids have cells); `GridWarmTests` run
+the default. `EditorLifetimeTests` also follows the cells in `retired` and `warmCells`. An existing test found a real slip while
+building: a cell given back and not reset yet was back on AppKit's every-view frame watch
+(`GridAttachmentTests.testTableCellsDoNotWatchEveryViewsFrame`, ratio 4.31 against the limit 4), so `recycle` takes it off at once.
+
+#### Mutations run (A1b)
+
+Each was applied, run with `--filter GridWarmTests`, and restored.
+
+| # | mutation | failing test | assertion |
+|---|---|---|---|
+| N1 | `updateAttachment` never lets a near grid wait (wakes all at once, as A1) | `testAScrollStepWakesOnlyWhatIsOnScreen…` (and the half-made case; 9 failures) | "only the grids on the screen woke in the scroll step" (`5` is not `2`); "still waiting"; "0 cells made ahead" |
+| N2 | a step makes every cell of the grid (`warm(cells: .max)`) | `testAScrollStepWakesOnlyWhatIsOnScreen…` (6 failures) | `("16") is greater than ("6") - step 1`, 3, 5…; "16 cells made ahead" |
+| N3 | no wake-at-once for a grid on the screen (every sleeping grid waits) | `testAGridThatComesOntoTheScreenIsAwakeAndInTheViewInTheSameCall` (8 failures) | "a grid on the screen is never without its cells"; `("0") is not equal to ("16")`; "within the margin of the screen". The test process then stopped on the test's own `c.cells[r][col]` (index out of range); the test now returns before reading cells that are not there |
+| N4 | `releaseCells` leaves the timer | `testClosingWhileGridsWait…` | "no step is due after closing" (nothing woke: `warmStep`'s own `isClosed` check held) |
+| N5 | `releaseCells` keeps the cells made ahead | same test (3 failures) | `("12") is not equal to ("0")` "no cell view in a grid, made ahead, given back, in the pool or measuring" |
+| N6 | with VoiceOver on a near grid waits like any other | `testWithVoiceOverOnEveryGridWakesAtOnce` | "with VoiceOver on every grid is in with its cells, in the same call" |
+| N7 | a sleeping grid keeps its cells made ahead when its table changes | `testCellsMadeAheadAreDropped…` | "no cell made for the old text is kept" |
+| N8 | … and when the style changes | same test | "cells styled for the old look are not kept" |
+| N9 | a cell given back is not taken off the every-view frame watch until it is reset (the code as first written) | `GridAttachmentTests.testTableCellsDoNotWatchEveryViewsFrame` | `("4.31") is not less than ("4.0")` |
+| N10 | a step resets every cell given back | `testAScrollStepWakesOnlyWhatIsOnScreen…` | `("32") is greater than ("6") - step 13: cells given back are reset a few at a time` |
+| N11 | `releaseCells` leaves `retired` | `testClosingWhileGridsWait…` (2 failures) | `("32") is not equal to ("0")` |
+
 ### A2. The extra surface
 
 Find which view owns the 1278×1147 px surface (view/layer dump of the running copy). Remove it only if it is ours and not needed;
