@@ -23,6 +23,17 @@ public enum MarkdownAnalyzer {
         return (b.finish(), b.parses)
     }
 
+    /// The analysis and what the incremental path (`IncrementalAnalysis`) needs from the same run. `window`: the text is a stretch of a
+    /// document cut at clean block boundaries (2026-11-28-perf, K2), so a reveal that means "always shown" (a table's source, a formula
+    /// on a table line) is `alwaysLength` long instead of the stretch's length, which a real reveal can also be.
+    static func analyzeParts(_ text: String, window: Bool = false) -> AnalysisParts {
+        var b = Builder(text)
+        b.windowMode = window
+        b.recordsBlockStarts = true
+        b.run()
+        return b.parts()
+    }
+
     static func analyzeReparsingDefinitions(_ text: String) -> MarkdownAnalysis {
         var b = Builder(text)
         b.alwaysReparse = true
@@ -108,6 +119,19 @@ private struct Builder {
     var cellMode = false
     /// Tests only: never walk the first parse when the document has definitions (see `blocksOutsideDefinitions`).
     var alwaysReparse = false
+    /// Analysing a window of a document for the incremental path (see `analyzeParts`).
+    var windowMode = false
+    /// Where the walk's records end and the formulas' begin, where those end and the footnote definitions' begin, and where those end
+    /// and the footnotes' own begin, in `spans` and in `markers` (the order the analyzer writes them, which `IncrementalAnalysis` keeps).
+    private var spanEnds: [Int] = []
+    private var markerEnds: [Int] = []
+    private var candidatesFound: [Footnotes.Candidate] = []
+    private var mathConverged = true
+    /// The incremental path asks for `blockStarts` (always in `windowMode`).
+    var recordsBlockStarts = false
+    /// Lines where a direct child of the walked document starts (cmark's start positions, which are exact; its end positions are not:
+    /// an HTML block ended by its end condition reports its end a line early).
+    private var blockStarts: [Bool] = []
     /// How many times the text was parsed (`MathSyntax`'s passes plus the parse with the definitions blank), for tests.
     private(set) var parses = 0
     /// Analysing the body of a footnote definition (see `analyzeDefinitions`): no front matter, no definitions of its own, nothing that
@@ -161,6 +185,7 @@ private struct Builder {
             if !candidates.isEmpty { mask = Footnotes.mask(for: src.units) }
             for c in candidates { units[c.bracket] = mask }
             hasMasks = !candidates.isEmpty
+            candidatesFound = candidates
         }
         // Math first: `MathSyntax` parses the footnote-masked text and masks each formula's content (R6 of the math spec), so the tree,
         // the definitions decided from it and the references read from `maskedUnits` never see inside a formula: `$a[^1]b$` is math,
@@ -168,6 +193,7 @@ private struct Builder {
         // Smart punctuation off, as in `parse(_:)` and the export: the tree this parse ends on is the one walked (`adopt`).
         let found = MathSyntax.parse(String(decoding: units, as: UTF16.self), options: [.disableSmartOpts])
         parses = found.passes
+        mathConverged = found.converged
         math = found.formulas
         let maskable = math.filter { $0.kind != MathInfo.Kind.block(fenced: true) }
         if !maskable.isEmpty { units = Array(MathSyntax.masked(SourceText(String(decoding: units, as: UTF16.self)), maskable).utf16) }
@@ -212,14 +238,19 @@ private struct Builder {
             if blockLine.isEmpty { blockLine = [Bool](repeating: false, count: src.lineCount) }
             for l in f.firstLine...f.lastLine { blockLine[l] = true }
         }
+        if windowMode || recordsBlockStarts { blockStarts = [Bool](repeating: false, count: src.lineCount) }
         for child in walked {
+            if !blockStarts.isEmpty, let r = range(of: child) { blockStarts[src.lineIndex(containing: r.location)] = true }
             if !blockLine.isEmpty, let r = range(of: child), blockLine[src.lineIndex(containing: r.location)] { continue }
             walk(child, Context())
         }
+        spanEnds = [spans.count]; markerEnds = [markers.count]
         for f in math where f.kind != MathInfo.Kind.block(fenced: true) { addSpan(f.range, .math) }
         addMathMarkers()
+        spanEnds.append(spans.count); markerEnds.append(markers.count)
         guard !definitions.isEmpty else { return }
         analyzeDefinitions()
+        spanEnds.append(spans.count); markerEnds.append(markers.count)
         resolveFootnotes()
     }
 
@@ -436,7 +467,7 @@ private struct Builder {
     /// in a table's source; a cell analysed on its own (the grid) shows the source, so it gets none.
     private mutating func addMathMarkers() {
         guard !cellMode else { return }
-        let always = NSRange(location: 0, length: src.length)
+        let always = NSRange(location: 0, length: windowMode ? Self.alwaysLength : src.length)
         for f in math where !f.isBlock {
             switch lines[f.firstLine].kind {
             case .tableHeader, .tableRow, .tableDelimiter: addMarker(f.range, reveal: always, flags: .math)
@@ -476,15 +507,80 @@ private struct Builder {
     /// one non-blank hidden line. Two items that start on the same line (`- - a`) share an anchor, which is a fold's identity,
     /// so only the outer one is kept.
     private func foldRegions() -> [FoldRegion] {
+        MarkdownAnalyzer.foldRegions(headings: foldHeadings, items: foldItems, lines: lines, isBlank: isBlankLine)
+    }
+
+    /// Whether line `i` holds nothing but spaces and tabs.
+    private func isBlankLine(_ i: Int) -> Bool {
+        var p = src.lineStarts[i]
+        while p < src.lineContentEnds[i] { if !src.isSpaceOrTab(p) { return false }; p += 1 }
+        return true
+    }
+
+    /// The analysis and the run's parts the incremental path needs (`AnalysisParts`).
+    func parts() -> AnalysisParts {
+        var blank = [Bool](repeating: false, count: lines.count)
+        for i in lines.indices { blank[i] = isBlankLine(i) }
+        var spanEnds = spanEnds, markerEnds = markerEnds
+        while spanEnds.count < 3 { spanEnds.append(spans.count) }
+        while markerEnds.count < 3 { markerEnds.append(markers.count) }
+        return AnalysisParts(analysis: finish(), spanEnds: spanEnds, markerEnds: markerEnds,
+                             foldHeadings: foldHeadings.map { FoldHeading(level: $0.level, lines: $0.lines) },
+                             foldItems: foldItems.map { FoldItem(header: $0.header, last: $0.last) }, blank: blank,
+                             startsClean: startsClean(), blockStarts: blockStarts.isEmpty ? [Bool](repeating: false, count: lines.count) : blockStarts, fenceOpen: Footnotes.fenceStates(in: src, from: candidateStartLine),
+                             definitions: definitions, foundReferences: foundReferences, candidates: candidatesFound, converged: mathConverged)
+    }
+
+    /// The first line `Footnotes.candidates` reads (after the front matter), as `run` asks it.
+    private var candidateStartLine: Int { subMode ? 0 : (FrontMatter.endLine(in: src).map { $0 + 1 } ?? 0) }
+
+    /// For each line, whether it can begin a stretch that parses on its own once the line above is blank and closes everything
+    /// (`IncrementalAnalysis.isCut`): it is not blank and starts in the first column with a character that cannot continue or join
+    /// anything above a blank line (no indentation, list marker, digit, `[`, setext or table or definition syntax, `>`).
+    private func startsClean() -> [Bool] {
+        var out = [Bool](repeating: false, count: src.lineCount)
+        for l in 0..<src.lineCount where src.lineStarts[l] < src.lineContentEnds[l] {
+            out[l] = IncrementalAnalysis.startsClean(src.units[src.lineStarts[l]])
+        }
+        return out
+    }
+}
+
+/// A top-level heading and the lines it occupies, and a list item with content after its first paragraph (what fold regions come from).
+struct FoldHeading: Equatable, Sendable { var level: Int; var lines: ClosedRange<Int> }
+struct FoldItem: Equatable, Sendable { var header: ClosedRange<Int>; var last: Int }
+
+/// One run of the analyzer as the incremental path needs it (`IncrementalAnalysis`): the analysis, where each group of records the
+/// analyzer writes in turn ends in `spans` and `markers` (the walk, the formulas, the footnote definitions' bodies; the footnotes' own
+/// records follow), what fold regions are made from, which lines are blank, and the footnote inputs (definitions, every `[^label]`
+/// found, every candidate line), and whether the formulas settled.
+struct AnalysisParts: Sendable {
+    var analysis: MarkdownAnalysis
+    var spanEnds: [Int]
+    var markerEnds: [Int]
+    var foldHeadings: [FoldHeading]
+    var foldItems: [FoldItem]
+    var blank: [Bool]
+    var startsClean: [Bool]
+    /// Whether a direct child of the document starts on each line (cmark's own block structure).
+    var blockStarts: [Bool]
+    /// Whether `Footnotes.candidates`' fence tracker is inside a fence at the start of each line.
+    var fenceOpen: [Bool]
+    var definitions: [FootnoteDefinition]
+    var foundReferences: [Footnotes.FoundReference]
+    var candidates: [Footnotes.Candidate]
+    var converged: Bool
+}
+
+extension MarkdownAnalyzer {
+    /// The regions that can fold (see `Builder.foldRegions`), from the top-level headings and the list items with more than their
+    /// first paragraph.
+    static func foldRegions(headings foldHeadings: [(level: Int, lines: ClosedRange<Int>)], items foldItems: [(header: ClosedRange<Int>, last: Int)],
+                            lines: [LineStyle], isBlank: (Int) -> Bool) -> [FoldRegion] {
         guard !foldHeadings.isEmpty || !foldItems.isEmpty else { return [] }
         // nonBlank[i] = number of non-blank lines before line i, so "any content in a..b" is two lookups.
         var nonBlank = [Int](repeating: 0, count: lines.count + 1)
-        for i in lines.indices {
-            var blank = true
-            var p = src.lineStarts[i]
-            while blank, p < src.lineContentEnds[i] { blank = src.isSpaceOrTab(p); p += 1 }
-            nonBlank[i + 1] = nonBlank[i] + (blank ? 0 : 1)
-        }
+        for i in lines.indices { nonBlank[i + 1] = nonBlank[i] + (isBlank(i) ? 0 : 1) }
         var out: [FoldRegion] = []
         func add(_ kind: FoldRegion.Kind, header: ClosedRange<Int>, through last: Int) {
             guard header.upperBound < last, nonBlank[last + 1] - nonBlank[header.upperBound + 1] > 0 else { return }
@@ -513,6 +609,9 @@ private struct Builder {
         for r in out where unique.last?.anchor != r.anchor { unique.append(r) }
         return unique
     }
+}
+
+extension Builder {
 
     /// Fills in `HeadingInfo.plainTitle`: each heading line minus the marker ranges that fall on it, except that a shortcode's marker
     /// is replaced by its emoji, as the editor shows it (E6). `title`, which anchors come from, keeps the shortcode.
@@ -780,6 +879,10 @@ private struct Builder {
     }
 
     private mutating func paragraph(_ p: Paragraph, _ ctx: Context) {
+        // A paragraph without a position is text cmark-gfm split off above a table's header row that `TableTails.splitAboveHeaders`
+        // could not give a position (the split would have changed the reading). cmark places its inline nodes from the first line of
+        // the parsed text, not from the paragraph, so they would be styled somewhere else entirely: it is left plain.
+        guard p.range != nil else { return }
         // A paragraph that is just `[TOC]`: the editor puts the table of contents there (the text stays what it is). Never in a table
         // cell or a footnote's body (`subMode`), which are not the document's top level.
         if !cellMode, !subMode, ctx.quoteDepth == 0, ctx.listDepth == 0, TOCPlaceholder.isPlaceholder(p, in: parsedSrc), let r = range(of: p) {
@@ -1052,7 +1155,7 @@ private struct Builder {
         for cell in t.head.children { cellContent(cell) }
         for row in t.body.children { for cell in row.children { cellContent(cell) } }
         guard !cellMode else { return }
-        let always = NSRange(location: 0, length: subMode ? Self.alwaysLength : src.length)
+        let always = NSRange(location: 0, length: subMode || windowMode ? Self.alwaysLength : src.length)
         for i in firstMarker..<markers.count { markers[i].reveal = always }
     }
 

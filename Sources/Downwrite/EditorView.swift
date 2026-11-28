@@ -22,6 +22,8 @@ struct EditorView: NSViewRepresentable {
     var fileURL: URL?
     /// Feeds the table-of-contents sidebar.
     var toc: TOCModel?
+    /// Feeds the status pill's word count.
+    var stats: DocumentStatsModel?
     /// Whether the footnote commands of the Edit menu have something to act on; nil when no menu is attached.
     var footnoteMenu: FootnoteMenuState?
     /// Shows the raw Markdown like a plain text editor (nothing hidden, no tables, diagrams or checkboxes drawn).
@@ -32,6 +34,7 @@ struct EditorView: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let (scroll, textView) = EditorTextView.make()
         context.coordinator.toc = toc
+        context.coordinator.statsModel = stats
         context.coordinator.footnoteMenu = footnoteMenu
         context.coordinator.attach(scroll: scroll, textView: textView, settings: settings, initialText: text, sourceMode: sourceMode)
         context.coordinator.fileURL = fileURL
@@ -39,9 +42,11 @@ struct EditorView: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
+        noteRender(\.editorUpdates)
         context.coordinator.text = $text
         context.coordinator.fileURL = fileURL
         context.coordinator.toc = toc
+        context.coordinator.statsModel = stats
         context.coordinator.footnoteMenu = footnoteMenu
         context.coordinator.update(text: text, settings: settings, sourceMode: sourceMode)
     }
@@ -89,6 +94,18 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
             scheduleTOCPublish()
         }
     }
+
+    /// The status pill's model (`EditorStats.swift`); nil when no pill is attached. A new one is counted for at once.
+    var statsModel: DocumentStatsModel? {
+        didSet { if statsModel !== oldValue { scheduleStatsCount(after: 0) } }
+    }
+    /// How long typing must pause before the document is counted again, the pending count, the generation that tells a count made
+    /// before the last edit from a current one, how the text is counted (a seam: tests count the calls) and how many counts started.
+    var statsDelay: TimeInterval = 0.2
+    var statsTimer: DispatchWorkItem?
+    var statsGeneration = 0
+    var statsCount: @Sendable (String) -> DocumentStats = { EditorCoordinator.countStats($0) }
+    var statsCountsStarted = 0
 
     /// The source view: raw Markdown in a plain monospaced style, nothing hidden and no overlays (see `setSourceMode`).
     private(set) var sourceMode = false
@@ -178,6 +195,30 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     var lastDirtyLines: IndexSet?
     /// The characters edited in the storage since `analyzedText` was read (EditorIncrementalStyle.swift).
     var editedSinceStyle = EditTracker()
+    /// The incremental analysis (EditorIncrementalAnalysis.swift): the switch (from the defaults, read once), the state the next edit
+    /// starts from, and for tests which path each analysis took, why the last one was full, and a check of every incremental result
+    /// against a full analysis (`verifyIncrementalAnalysis`, never on in the app).
+    var incrementalAnalysisEnabled = EditorCoordinator.incrementalAnalysisDefault
+    var analysisState: AnalysisState?
+    var incrementalAnalyses = 0
+    var fullAnalyses = 0
+    var lastAnalysisFallback: String?
+    var verifyIncrementalAnalysis = false
+    var onIncrementalAnalysisMismatch: ((String, TextEdit) -> Void)?
+    /// The safety net (EditorReconcile.swift): a full analysis off the main thread once typing pauses after an incremental one.
+    var reconcileDelay: TimeInterval = 0.3
+    var reconcileAnalyze: @Sendable (String) -> AnalysisState = { IncrementalAnalysis.analyzeFully($0) }
+    var reconcileTimer: DispatchWorkItem?
+    var reconcileGeneration = 0
+    var incrementalSinceFull = false
+    var adoptedAnalysis: AnalysisState?
+    var reconcilesStarted = 0
+    var reconciliations = 0
+    var reconcileMismatches = 0
+    var reconcileDiscarded = 0
+    var onReconcileMismatch: (([String]) -> Void)?
+    /// Tests only: changes an incremental result before the editor uses it (to see the safety net put it right).
+    var corruptIncrementalAnalysis: ((inout MarkdownAnalysis) -> Void)?
     var storageEditObserver: NSObjectProtocol?
     /// True from the start of `reanalyze` to its restyle: the overlays' syncs can report new heights then, keyed by the new lines while
     /// `preview` still holds the old ones, so those restyles wait for the one at the end (which reads the new heights).
@@ -241,6 +282,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         observeStorageEdits()
         applyChrome()
         reanalyze()
+        scheduleStatsCount(after: 0)               // (the pill is right when the window opens, before any key)
         startWatchingFile()
         watchForClosing(tv.window)                 // (when the view is already in its window; otherwise `viewDidMoveToWindow` does it)
     }
@@ -256,7 +298,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         guard let tv = textView else { return }
         if let wanted, wanted != sourceMode { setSourceMode(wanted) }
         var reanalyzeNeeded = false
-        if tv.string != newText {
+        if !Self.sameUnits(tv.string, newText) {
             applyExternalText(newText)
             reanalyzeNeeded = true
         }
@@ -299,6 +341,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         tv.undoManager?.removeAllActions()
         tv.setSelectedRange(TextDiff.map(selection, through: edit))
         isStyling = false
+        scheduleStatsCount(after: 0)               // (a reload is one change, not typing: count it at once)
     }
 
     private static func modificationDate(of url: URL?) -> Date? {
@@ -347,7 +390,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         watchedDate = date
         guard let document = NSDocumentController.shared.document(for: url), !document.isDocumentEdited,
               let data = try? Data(contentsOf: url) else { return false }
-        guard TextCoding.decode(data).text != tv.string else { return false }      // our own save, or a touch: nothing to show
+        guard !Self.sameUnits(TextCoding.decode(data).text, tv.string) else { return false }      // our own save, or a touch: nothing to show
         do {
             try document.revert(toContentsOf: url, ofType: document.fileType ?? "")
             return true
@@ -400,7 +443,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         isReanalyzing = true
         styleWritesDuringAnalysis = 0
         closeFootnotePopover()                    // (its reference belongs to the old text)
-        analysis = MarkdownAnalyzer.analyze(text)
+        analysis = analyzeText(text)              // (incremental when proven: EditorIncrementalAnalysis.swift)
         carryFolds(from: previous, previousText: analyzedText, to: text)
         analyzedText = text
         (tv.layoutManager as? DWLayoutManager)?.hoveredFoldRange = nil        // (its offsets may have moved; the next mouse move sets it)
@@ -652,10 +695,21 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
 
     // MARK: NSTextViewDelegate
 
+    /// Whether two texts are the same UTF-16 units. Swift's `==` is canonical equivalence (CLAUDE.md gotcha): `é` typed as U+00E9 over
+    /// `e` + U+0301 (or U+212B over U+00C5, the same length) is equal to it, so a change that is only a different normalisation never
+    /// reached the document binding (nothing to save, the document not marked edited) or, the other way, the editor (a file reloaded
+    /// from disk that differs only so was not applied). It also normalised both strings up to the first difference, about a
+    /// millisecond a key in the middle of an 1,800-line document (2026-11-28, perf pass item 4); the lengths decide nearly every key.
+    nonisolated static func sameUnits(_ a: String, _ b: String) -> Bool {
+        let x = a as NSString, y = b as NSString
+        return x.length == y.length && x.isEqual(to: b)
+    }
+
     func textDidChange(_ notification: Notification) {
         guard !isStyling, let tv = textView else { return }
         let s = tv.string
-        if text.wrappedValue != s { text.wrappedValue = s }
+        if !Self.sameUnits(text.wrappedValue, s) { text.wrappedValue = s }
+        scheduleStatsCount(after: statsDelay)      // (off the key path: once typing pauses, on a background queue)
         if tv.hasMarkedText() { return }
         debounce?.cancel()
         debounce = nil

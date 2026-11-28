@@ -132,6 +132,18 @@ final class PerfProbeTests: XCTestCase {
         return out
     }
 
+    /// The end of the first line after the `n`-th prose paragraph end that satisfies `matches`.
+    private func lineEnd(_ t: String, ofLineAfter n: Int, where matches: (Substring) -> Bool) -> Int? {
+        var offset = 0, seen = 0
+        for l in lines(t) {
+            let len = l.utf16.count
+            if let f = l.first, f.isUppercase, l.contains("**bold"), !l.hasPrefix("|") { seen += 1 }
+            if seen > n, matches(l) { return offset + len }
+            offset += len + 1
+        }
+        return nil
+    }
+
     private func codeBlockInnerOffset(_ t: String, language: String = "swift", after skip: Int = 0) -> Int? {
         var offset = 0, seen = 0, inFence = false, inTarget = false, lineInBlock = 0
         for l in lines(t) {
@@ -204,16 +216,25 @@ final class PerfProbeTests: XCTestCase {
 
     private func keystroke(_ label: String, text: String, caretAt offset: Int) async {
         let h = makeHarness(text)
+        if ProcessInfo.processInfo.environment["DW_PERF_INCREMENTAL"] != nil { h.coordinator.incrementalAnalysisEnabled = true }
         h.pinColumnWidth()
         layoutAll(h)
         _ = await settle(h, timeout: 25)
         h.placeCaret(at: offset)
         await pump(3)
+        // Which characters get their glyphs generated per key (a proxy delegate that records the ranges and forwards everything).
+        let glyphs = GlyphRecorder(target: h.textView.layoutManager!.delegate as! NSObject)
+        h.textView.layoutManager!.delegate = glyphs
+        var glyphChars: [Int] = [], glyphCalls: [Int] = [], restyleCPU: [Double] = []
+        h.coordinator.restyleTimer = { work in let t0 = threadCPUSeconds(); work(); restyleCPU.append(threadCPUSeconds() - t0) }
         var total = Series(), layout = Series(), pumpS = Series(), display = Series()
         let inc0 = h.coordinator.incrementalRestyles, full0 = h.coordinator.fullRestyles
+        let ia0 = h.coordinator.incrementalAnalyses, fa0 = h.coordinator.fullAnalyses
         for i in 0..<12 {
             h.window.makeFirstResponder(h.textView)
+            glyphs.ranges.removeAll()
             let t = timed { h.type("x") }
+            if i >= 2 { glyphChars.append(glyphs.ranges.reduce(0) { $0 + $1.length }); glyphCalls.append(glyphs.ranges.count) }
             let l = timed { self.layoutAll(h) }
             let p = await timedA { await self.pump(3) }
             let d = timed { h.textView.displayIfNeeded() }
@@ -222,7 +243,21 @@ final class PerfProbeTests: XCTestCase {
             h.textView.deleteBackward(nil)
             await pump(2)
         }
+        // DW_PERF_KEYLOOP=<seconds> (with DW_PERF_KEYLOOP_LABEL=<label>): keep typing and deleting a key so `sample` can attribute it.
+        if let s = ProcessInfo.processInfo.environment["DW_PERF_KEYLOOP"], let seconds = Double(s),
+           ProcessInfo.processInfo.environment["DW_PERF_KEYLOOP_LABEL"] ?? "middle" == label {
+            if let f = ProcessInfo.processInfo.environment["DW_PERF_PIDFILE"] { try? "\(getpid())".write(toFile: f, atomically: true, encoding: .utf8) }
+            let end = wall() + seconds
+            var keys = 0
+            while wall() < end { h.type("x"); h.textView.deleteBackward(nil); keys += 2 }
+            print("PERF: key.\(label).keyloop edits=\(keys) seconds=\(seconds)")
+        }
+        h.coordinator.restyleTimer = nil
+        h.textView.layoutManager!.delegate = glyphs.target as? NSLayoutManagerDelegate
+        print("PERF: key.\(label).glyphsPerKey chars median=\(glyphChars.sorted()[glyphChars.count / 2]) max=\(glyphChars.max() ?? 0) calls median=\(glyphCalls.sorted()[glyphCalls.count / 2]) restyle_cpu_ms median=\(ms(median(restyleCPU)))")
+        print("PERF: key.\(label).lastDirtyLines \(h.coordinator.lastDirtyLines.map { Array($0.rangeView.map { "\($0.lowerBound)-\($0.upperBound - 1)" }) } ?? [])")
         print("PERF: key.\(label).restylePaths incremental=\(h.coordinator.incrementalRestyles - inc0) full=\(h.coordinator.fullRestyles - full0) lastFullReason=\(h.coordinator.lastFullRestyleReason ?? "-")")
+        print("PERF: key.\(label).analysisPaths incremental=\(h.coordinator.incrementalAnalyses - ia0) full=\(h.coordinator.fullAnalyses - fa0) lastFallback=\(h.coordinator.lastAnalysisFallback ?? "-")")
         report("key.\(label).insertText(analyze+style+textDidChange)", total)
         report("key.\(label).ensureLayoutAfter", layout)
         report("key.\(label).pumpRunLoop(overlay sync/reposition)", pumpS)
@@ -244,12 +279,74 @@ final class PerfProbeTests: XCTestCase {
         await keystroke("middle", text: text, caretAt: ends[ends.count / 2])
         await keystroke("nearEnd", text: text, caretAt: ends[ends.count - 3])
         if let o = codeBlockInnerOffset(text, after: 2) { await keystroke("inCodeBlock", text: text, caretAt: o) }
+        if let o = lineEnd(text, ofLineAfter: ends.count / 2, where: { $0.hasPrefix("- ") && $0.count > 6 }) { await keystroke("inList", text: text, caretAt: o) }
+        if let o = lineEnd(text, ofLineAfter: ends.count / 2, where: { $0.hasPrefix("## ") }) { await keystroke("inHeading", text: text, caretAt: o) }
         // scaling: quarter, half, full middle paragraph
-        for f in [0.25, 0.5] {
-            let t = truncated(text, fraction: f)
+        for f in [0.25, 0.5] + (ProcessInfo.processInfo.environment["DW_PERF_BIG"] != nil ? [1.7] : []) {
+            // (1.7: the document with its first 70 % appended again, about 3,000 lines.)
+            let t = f > 1 ? text + "\n\n" + truncated(text, fraction: f - 1) : truncated(text, fraction: f)
             let e = paragraphEnds(t)
             print("PERF: scale.doc fraction=\(f) lines=\(lines(t).count)")
             await keystroke("scale\(Int(f * 100))pct.middle", text: t, caretAt: e[e.count / 2])
+        }
+    }
+
+    /// K0 (2026-11-28): every piece of a keystroke's main-thread work besides the analysis, each timed alone at the state a keystroke
+    /// leaves (one character typed in the middle of the document), so the floor without the analysis is known.
+    func testKeyPathPieces() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["DW_PERF"] != nil)
+        let text = try benchText()
+        let ends = paragraphEnds(text)
+        let h = makeHarness(text)
+        h.pinColumnWidth()
+        layoutAll(h)
+        _ = await settle(h, timeout: 25)
+        h.placeCaret(at: ends[ends.count / 2])
+        await pump(3)
+        h.window.makeFirstResponder(h.textView)
+        h.type("x")
+        await pump(3)
+        let c = h.coordinator, tv = h.textView
+        let s = tv.string
+        var other = s; other.append("y")
+        let previous = c.analysis
+        var prevText = s; prevText.remove(at: prevText.utf16.index(prevText.startIndex, offsetBy: ends[ends.count / 2]))
+        await probe("piece.tv.string(bridge+utf16 count)", body: { _ = tv.string.utf16.count })
+        await probe("piece.compare(equal strings, update(text:))", body: { _ = tv.string != s })
+        await probe("piece.compare(differ at end)", body: { _ = other != s })
+        await probe("piece.analyze", body: { _ = MarkdownAnalyzer.analyze(s) })
+        await probe("piece.previewBlocks", body: { _ = c.analysis.previewBlocks })
+        await probe("piece.overlay.sync", body: { c.overlay.sync(blocks: c.analysis.previewBlocks, style: HTMLPageStyle(fontFamily: c.typography.choice.cssFontFamily, fontSize: Double(c.typography.size), lineHeight: Double(c.typography.lineHeight) * 1.2, palette: c.styler.palette), tableStyle: DataTableCardStyle(font: c.typography.font(), lineHeight: c.typography.lineHeight * 1.2)) })
+        await probe("piece.syncMath", body: { c.syncMath() })
+        await probe("piece.tableOverlay.sync", body: { c.tableOverlay.sync() })
+        await probe("piece.tocOverlay.sync", body: { c.tocOverlay.sync(blocks: c.analysis.tocBlocks, rows: c.analysis.tableOfContents.rows) })
+        await probe("piece.tableOfContents", body: { _ = c.analysis.tableOfContents })
+        await probe("piece.combinedHeights", body: { _ = c.combinedHeights() })
+        await probe("piece.collapsedBlocks", body: { _ = c.collapsedBlocks(selection: tv.selectedRange()) })
+        await probe("piece.preview.setFolds", body: { c.preview.setFolds(c.foldState, analysis: c.analysis, selection: tv.selectedRange()) })
+        await probe("piece.syncCodeBlocks", body: { c.syncCodeBlocks() })
+        await probe("piece.syncActiveCallout", body: { c.syncActiveCallout() })
+        await probe("piece.sameUnits(whole text)", body: {
+            _ = EditorCoordinator.sameUnits(prevText as NSString, NSRange(location: 0, length: 1000), s as NSString, NSRange(location: 0, length: 1000))
+            _ = EditorCoordinator.sameUnits(s as NSString, NSRange(location: 0, length: s.utf16.count), s as NSString, NSRange(location: 0, length: s.utf16.count))
+        })
+        let o = ends[ends.count / 2]
+        let edit = TextEdit(range: NSRange(location: o, length: 0), replacement: "x", selection: NSRange(location: o + 1, length: 0))
+        let old = MarkdownAnalyzer.analyze(prevText)
+        await probe("piece.StyleChange.between", body: {
+            _ = StyleChange.between(old, previous, edit: edit, oldHidden: old.hiddenMarkerIndices(selection: NSRange(location: o, length: 0)), selection: tv.selectedRange())
+        })
+        await probe("piece.hiddenMarkerIndices", body: { _ = previous.hiddenMarkerIndices(selection: tv.selectedRange()) })
+        await probe("piece.NSTextStorage(string:) copy", body: { _ = NSTextStorage(string: h.storage.string) })
+        let line = c.analysis.lineIndex(at: o)
+        await probe("piece.restyle(lines: one line)", body: { c.restyle(lines: IndexSet(integer: line)) })
+        await probe("piece.typingAttributes", body: { _ = c.typingAttributes(at: tv.selectedRange()) })
+        await probe("piece.reanalyze(whole, no text change)", body: { c.reanalyze() })
+        // DW_PERF_LOOP=<seconds>: keep restyling one line so `sample` can attribute it.
+        if let s = ProcessInfo.processInfo.environment["DW_PERF_LOOP"], let seconds = Double(s) {
+            if let f = ProcessInfo.processInfo.environment["DW_PERF_PIDFILE"] { try? "\(getpid())".write(toFile: f, atomically: true, encoding: .utf8) }
+            let end = wall() + seconds
+            while wall() < end { c.restyle(lines: IndexSet(integer: line)) }
         }
     }
 
@@ -373,5 +470,21 @@ final class PerfProbeTests: XCTestCase {
         DiagramRenderer.shared.clearCache()
         await pump(5)
         print("PERF: memory.afterClearDiagramCache footprint_MB=\(String(format: "%.1f", footprintMB())) resident_MB=\(String(format: "%.1f", residentMB()))")
+    }
+}
+
+/// A layout manager delegate in front of the real one: records every `shouldGenerateGlyphs` range, forwards that call and every
+/// other delegate message to the real delegate.
+final class GlyphRecorder: NSObject, NSLayoutManagerDelegate {
+    let target: NSObject
+    var ranges: [NSRange] = []
+    init(target: NSObject) { self.target = target }
+    override func responds(to aSelector: Selector!) -> Bool { super.responds(to: aSelector) || target.responds(to: aSelector) }
+    override func forwardingTarget(for aSelector: Selector!) -> Any? { target.responds(to: aSelector) ? target : nil }
+    func layoutManager(_ layoutManager: NSLayoutManager, shouldGenerateGlyphs glyphs: UnsafePointer<CGGlyph>, properties props: UnsafePointer<NSLayoutManager.GlyphProperty>,
+                       characterIndexes charIndexes: UnsafePointer<Int>, font aFont: NSFont, forGlyphRange glyphRange: NSRange) -> Int {
+        ranges.append(NSRange(location: charIndexes[0], length: glyphRange.length))
+        return (target as! NSLayoutManagerDelegate).layoutManager!(layoutManager, shouldGenerateGlyphs: glyphs, properties: props,
+                                                                   characterIndexes: charIndexes, font: aFont, forGlyphRange: glyphRange)
     }
 }

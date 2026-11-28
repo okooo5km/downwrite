@@ -95,8 +95,10 @@ final class TableTailsTests: XCTestCase {
     func testAChainOfStackedTablesStopsAtTheLimitInsteadOfParsingOnceForEach() {
         let chain = (0..<60).map { "| a | b |\n| - | - |\n| \($0) | 2 |\ntail \($0)\n" }.joined()
         let p = TableTails.parse(chain)
-        XCTAssertEqual(p.passes, TableTails.maxPasses)
-        XCTAssertEqual(p.inserted.count, TableTails.maxPasses - 1, "every pass but the last found one tail")
+        // (Each tail line found is then right above the next table's header, which one more parse splits off: `splitAboveHeaders`.)
+        XCTAssertEqual(p.passes, TableTails.maxPasses + 1)
+        XCTAssertEqual(p.inserted.count - p.split.count, TableTails.maxPasses - 1, "every pass but the last found one tail")
+        XCTAssertEqual(p.split.count, TableTails.maxPasses - 1)
         let a = MarkdownAnalyzer.analyze(chain)
         XCTAssertEqual(a.length, chain.utf16.count)
         XCTAssertEqual(a.tables.first.map { $0.lastLine }, 2, "the tails that were found are text")
@@ -300,18 +302,27 @@ final class TableTailsTests: XCTestCase {
             "in a list item": "- | a |\n  | - |\n  | 1 |\n\n  more\n",
             "ended by a rule": "| a |\n| - |\n| 1 |\n***\n",
             "ended by a list": "| a |\n| - |\n| 1 |\n- item\n",
-            "a text line above a piped header, delimiter without a pipe": "note\n| a | b |\n--- | --- |\n1 | 2 |\n",
-            "a text line above a header, no outer pipes": "note\na | b\n--- | ---\n1 | 2\n",
         ]
         for (name, text) in corpus.sorted(by: { $0.key < $1.key }) {
             XCTAssertEqual(spans(MarkdownAnalyzer.analyze(text)), cmarkTables(text), name)
         }
+        // cmark starts a table's range on a text line directly above its header; Downwrite splits that text off
+        // (`TableTails.splitAboveHeaders`), so the table starts at its header, a line later than cmark says.
+        let above = [
+            "a text line above a piped header, delimiter without a pipe": "note\n| a | b |\n--- | --- |\n1 | 2 |\n",
+            "a text line above a header, no outer pipes": "note\na | b\n--- | ---\n1 | 2\n",
+        ]
+        for (name, text) in above.sorted(by: { $0.key < $1.key }) {
+            XCTAssertEqual(cmarkTables(text), ["0-3"], name)
+            XCTAssertEqual(spans(MarkdownAnalyzer.analyze(text)), ["1-3"], name)
+        }
     }
 
-    /// cmark reports a table's range from a text line directly above its header, so the delimiter row is found from the header, not from the range's start.
+    /// cmark reports a table's range from a text line directly above its header, so the delimiter row is found from the header, not
+    /// from the range's start (and the text above is split off: the table starts at its header).
     func testTheDelimiterRowIsFoundFromTheHeaderWhenATextLineSitsAboveIt() {
         let text = "note\na | b\n| - | - |\n| 1 | 2 |\nx | y\n"
-        XCTAssertEqual(spans(MarkdownAnalyzer.analyze(text)), ["0-3"], "a pipeless line under a pipe-led delimiter is text, with or without the note above")
+        XCTAssertEqual(spans(MarkdownAnalyzer.analyze(text)), ["1-3"], "a pipeless line under a pipe-led delimiter is text, with or without the note above")
         XCTAssertEqual(spans(MarkdownAnalyzer.analyze("a | b\n| - | - |\n| 1 | 2 |\nx | y\n")), ["0-2"])
     }
 
@@ -382,6 +393,52 @@ final class TableTailsTests: XCTestCase {
                     XCTAssertTrue(ok, "document \(n): line \(l) “\(lines[l])” is not a row of the table starting at line \(t.firstLine):\n\(text)")
                 }
             }
+        }
+    }
+
+    // MARK: The rule does not depend on a pipe elsewhere (2026-11-28)
+
+    /// cmark-gfm (and GitHub) reads `a` over `:---` as a one-column table with no pipe anywhere, and `b` under it as a row. Under a
+    /// delimiter row without a leading pipe a row has an unescaped pipe, so `b` is text here; that was so only when the document held a
+    /// `|` somewhere else (a shortcut skipped the rule for a text without one), so the same lines read differently with an unrelated
+    /// `x | y` further down. Now the rule applies either way, in the editor and in the export.
+    static let pipeless = "a\n:---\nb\n"
+
+    func testAPipelessTableEndsAtItsLastRowWithOrWithoutAPipeElsewhere() {
+        for doc in [Self.pipeless, Self.pipeless + "\nx | y\n", Self.pipeless + "\nSome text.\n"] {
+            let a = MarkdownAnalyzer.analyze(doc)
+            XCTAssertEqual(spans(a), ["0-1"], doc.debugDescription)
+            XCTAssertEqual(a.lines[0].kind, .tableHeader, doc.debugDescription)
+            XCTAssertEqual(a.lines[1].kind, .tableDelimiter, doc.debugDescription)
+            XCTAssertEqual(a.lines[2].kind, .body, doc.debugDescription)
+        }
+        XCTAssertEqual(TableTails.parse(Self.pipeless).inserted, [2], "the blank line goes before `b`")
+    }
+
+    func testTheExportReadsAPipelessTableAsTheEditorDoes() {
+        func body(_ md: String) -> String { DocumentHTML.prepare(md, options: .init(target: .screen, documentName: "doc.md")).body }
+        for doc in [Self.pipeless, Self.pipeless + "\nx | y\n"] {
+            let html = body(doc)
+            XCTAssertTrue(html.contains("<p>b</p>"), html)
+            XCTAssertFalse(html.contains("<td>b</td>") || html.contains(">b</td>"), html)
+        }
+    }
+
+    /// DW_PERF=1 with DW_PERF_DOC / DW_PERF_PLAIN: what a full analysis costs (thread CPU, median of 15), for the shortcut's removal.
+    func testAnalysisCostProbe() throws {
+        guard ProcessInfo.processInfo.environment["DW_PERF"] != nil else { return }
+        for key in ["DW_PERF_DOC", "DW_PERF_PLAIN"] {
+            guard let path = ProcessInfo.processInfo.environment[key] else { continue }
+            let text = try String(contentsOfFile: path, encoding: .utf8)
+            var xs: [Double] = []
+            for _ in 0..<17 {
+                var ts = timespec(); clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts)
+                let t0 = Double(ts.tv_sec) + Double(ts.tv_nsec) / 1e9
+                _ = MarkdownAnalyzer.analyze(text)
+                clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts)
+                xs.append(Double(ts.tv_sec) + Double(ts.tv_nsec) / 1e9 - t0)
+            }
+            print(String(format: "TIMING: analyze %@ %.2f ms (median of 17)", (path as NSString).lastPathComponent, xs.sorted()[8] * 1000))
         }
     }
 }

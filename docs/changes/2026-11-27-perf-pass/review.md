@@ -145,3 +145,126 @@ title bar; scroll fast through the tables. The same file in the previous release
 - Find what allocates the transient on window open.
 - Guard `offset(_:)` in the self-test against `NSNotFound`.
 - `ImageIntake.prepare`: concurrent writers can race on creating the `assets` folder (`assetsIsNotAFolder`).
+
+---
+
+# Review addendum: stage 7, a keystroke proportional to the edit (2026-11-28)
+
+Branch `claude/perf-pass-939d5f` on top of `main` 3a80d3f. Not merged. The `incrementalAnalysis` switch is OFF by default.
+
+## What it is
+
+A key used to analyse the whole document (two cmark parses, the formula finder twice, the walk: 19–21 ms on 1,788 lines).
+`IncrementalAnalysis` (Core) analyses a window around the edit, cut at clean top-level block boundaries with a guard block
+on each side and a sentinel line, and stitches it between the records before (kept) and after (moved through the edit,
+`Relocatable`). The result must equal `MarkdownAnalyzer.analyze` of the new text, array for array; anything not proven
+runs the full analysis. When typing pauses (0.3 s) one full analysis runs off the main thread and is compared with what the
+editor shows; a difference is adopted through the ordinary diffed restyle, counted and logged by field name only.
+
+## Numbers (release test build, thread CPU per key, switch ON, load 1.3–2.0)
+
+| lines | 453 | 911 | 1,788 | 3,041 |
+|---|---|---|---|---|
+| per key | 1.83 ms | 2.18 ms | 2.48 ms | 2.65 ms |
+
+With the switch OFF: 23–24 ms at 1,788 lines. Target ≤ 3 ms: met. Target "under 1.3× from 453 to 1,800 lines": not met
+(1.45× to 3,041). What still grows is measured: the highlight line table rebuilt per key (+0.25 ms), `StyleChange`
+(+0.16 ms), AppKit's display invalidation (+0.25 ms). Glyph generation does not grow.
+
+These are in-process numbers from a test window, which has no SwiftUI around the editor. The real app was measured
+afterwards (see *The real app* below) and told a different story.
+
+## The gate
+
+Two runs of 500,000 chained random edits (seeds 15 and 16) over 14 corpora and 7 generated document kinds, uniform,
+biased, window-edge and typing edits: 0 mismatches in both; 58 % of edits took the window; typing in `bench.md` 89.7 % and
+90.1 %, in long prose 93 %. Largest refusals: a link reference definition anywhere in the document (111,000 of 500,000),
+a footnote definition in the window (36,000), formulas that did not settle (17,000).
+
+Checks switched off one at a time, 200,000 focused edits each: `mathConvergence` 11 mismatches (necessary; pinned by two
+edit chains, not reproducible from a fresh state); `guards` and `cutDashEquals` 0 (kept as defence in depth, said so in
+the code); `footnoteWindow` and `refWindow` reached the window in only 0.1–0.2 % of edits, so those runs prove nothing.
+
+## Found on the way (each its own commit; they change behaviour with the switch off too)
+
+| Commit | What was wrong |
+|---|---|
+| 4b4b939 | `a\n:---\nb` read `b` as a table row only when the document had no `|` anywhere else; now text in both cases (the DW-025 rule). |
+| efd5a53 | Text right above a table's header row was styled near the top of the document (the word "line" of a title drawn as code because of a table two paragraphs down), and its footnote references, emoji, sup/sub and formulas were missed; such a table now starts at its header row. |
+| 9023d3b | An emoji's fallback font depended on the text above it (a small 🎉 in a heading). |
+| 48bcd5c | A change that only renormalises the text (é as e + U+0301) did not reach the document binding, and a reload differing only so was not applied. |
+| 5a4d7b3 | The self-test trapped on `NSNotFound + 3`. |
+
+## Findings of the review
+
+| # | Severity | Finding | Status |
+|---|---|---|---|
+| 1 | Important | The first version left 2 mismatches in 200,000 edits (a paragraph cmark-gfm splits off above a table header has no position). | fixed at the root, efd5a53 |
+| 2 | Important | A behaviour change (table tails) was folded into a performance commit. | split out, 4b4b939, with the before/after document and an export parity test |
+| 3 | Important | Windows in documents with link reference definitions (asked for by the reviewer) failed its gate twice: 8 and 9 mismatches, then broken rate guards. | reverted, 79c34ae; cases kept for a later attempt |
+| 4 | Important | A copy used for line styling returned a bridged mutable string: a document-sized copy per character read. | fixed, 30dfe4f |
+| 5 | Nit | The binding fix was behind the performance switch. | made unconditional, 48bcd5c |
+| 6 | Nit | The gate harness itself grew to 8 GB (worker threads never drained autorelease pools). | fixed, 46ab459; every long run now has an RSS watchdog |
+
+## Open, stated plainly
+
+- A document with any link reference definition (`[label]: url`) stays on the full analysis: 20+ ms per key at this size.
+  The sound way is to take the definition set from cmark's own tree at the full analysis, not from a text scan.
+- Soundness rests on the fuzz (evidence, not proof), the pinned cases, and the idle reconciliation. Two checks are not
+  exercised by their focused runs.
+- A debug test process reached 39 GB during development (an uncommitted design: whole-document attribute fixing through a
+  Swift `NSTextStorage` subclass). Committed code uses that subclass only for restyles of at most 16,384 characters; that
+  this bounds memory in every case is argued, not proven.
+
+## The real app (release, bench.md, 300 synthesised keys at 15 per second in a prose paragraph, 120 Hz, load 1.3–2.2)
+
+The first real-app run showed that the in-process probes had missed the largest cost of a keystroke, on `main` and
+independent of the switch: the status pill rebuilt `DocumentStats` (word and character counts of the whole document) in its
+`body` on every key, about 14 ms on the main thread, and SwiftUI compared two document-long strings and ran the window's
+scene body and `updateNSView` per key. Fixed in 90b56ad (the pill observes a model the editor feeds; the count runs 200 ms
+after the last edit on a background queue, at once on open and reload) and fe685b7, 3113e06, c49d75e (the scene's input
+is a `DocumentHandle` compared by which load of the document it is, never by its text, so a key runs no SwiftUI body of
+the window; a revert or reload is a new load).
+
+| | switch ON, before | switch ON, after | switch OFF, before | switch OFF, after |
+|---|---|---|---|---|
+| main thread busy per key | 21.0 ms | 6.1 ms | 38.9 ms | 23.9 ms |
+| process CPU per key | 29.5 ms | 11.4 ms | 44.9 ms | 28.8 ms |
+| display-link interval, median | 11.2 ms | 8.33 ms | 20.3 ms | 8.34 ms |
+| P95 / worst | 25.8 / 60 ms | 15.3 / 47 ms | 32.1 / 93 ms | 35.4 / 42 ms |
+| intervals over 12.5 ms | 35 % | 11.2 % | 85 % | 36.8 % |
+
+"Before" is 9cde14c (incremental analysis in, the pill and scene not yet fixed); for comparison `main` types like
+"switch OFF, before". Targets for this step were 4 ms per key and under 5 % of intervals over 12.5 ms: not met (6.1 ms,
+11.2 %). What is left per key with the switch on, from a 1 ms sample: Core Animation commit and display 2.1 ms, restyle
+1.3 ms, incremental analysis 1.2 ms, insertion 0.9 ms, `DocumentGroup`'s own SwiftUI work 0.6 ms. One run was discarded
+(the first launch after a rebuild: the keys never reached the document) and replaced.
+
+User-visible: the word count in the pill now changes about 200 ms after typing stops, not on every key.
+
+## Tests on the head (c49d75e)
+
+- `scripts/ci-local.sh --no-e2e`: inside its limit; Core 1,220 and Diagrams 104 tests green; app 838 tests, 5 failing, all
+  known environment failures on this Mac (`DrawingTests.testCopyControlIsDrawnInEveryBuiltInTheme`, four ImageDrop/ImagePaste
+  flow tests that compare English menu titles on a Chinese system). `ImageIntakeTests.testWritersRacing…` passes.
+- The always-on oracle test took 285 s in a debug build and made `ci-local` time out; it is now 850 edits in 21 s, the
+  8,000-edit version and the 500,000-edit gate are env-gated (`DW_FUZZ`).
+- Real-app self-test on the measuring copy: saving and every external-change reload step pass; the 7 failures are the
+  focused-scene steps that fail the same way on the base build.
+- A correction recorded in plan.md: one agent's mutation script cut its output to 8 lines and reported two checks as
+  uncovered that were covered; fixed, both re-checked. The earlier "18 of 22 compares survive alone" table (stage 4,
+  another agent, another script) was not re-verified.
+- The `>`-is-not-a-cut check: 500,000 biased edits without it found no difference; kept as defence in depth.
+
+## Hand checks owed (automation cannot reach them)
+
+- File ▸ Revert To ▸ Browse All Versions, and quitting with a document window open then relaunching (state restoration):
+  both now go through `DocumentHandle`; the method they end in is exercised by the self-test, the UI is not.
+- Type in a long document with the switch on (`defaults write com.derrickwheals.Downwrite incrementalAnalysis -bool true`,
+  relaunch) and with it off.
+
+## Recommendation
+
+Merge with the switch OFF. The status pill and scene fixes, the four bug fixes above and the incremental restyle are active
+either way. Turn the switch ON by default after the maintainer's hand test; with it on, a document that has any link
+reference definition still pays the full analysis (about 20 ms per key at this size).

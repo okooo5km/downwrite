@@ -6,6 +6,8 @@ import DownwriteCore
 @MainActor
 final class TOCModel: ObservableObject {
     @Published private(set) var rows: [TOCRow] = []
+
+    init() { noteRender(\.windowModels) }
     /// Row of the heading whose section holds the caret.
     @Published private(set) var activeID: Int?
     /// Set by the editor: moves the caret to heading `id` and scrolls it into view.

@@ -64,6 +64,7 @@ final class DocumentOutputController: ObservableObject {
     private(set) var windowClosed = false
 
     init() {
+        noteRender(\.windowModels)
         chooseDestination = { [weak self] kind, name, directory in await self?.showSavePanel(kind: kind, suggestedName: name, directory: directory) }
         presentError = { [weak self] title, message in self?.showAlert(title: title, message: message) }
         presentOmissions = { [weak self] lines in self?.showAlert(title: "Some images could not be included", message: lines.joined(separator: "\n"), style: .informational) }

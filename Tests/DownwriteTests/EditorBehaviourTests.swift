@@ -13,6 +13,28 @@ final class EditorBehaviourTests: XCTestCase {
         XCTAssertEqual(h.coordinator.analysis.length, 15)
     }
 
+    /// A change that only renormalises the text is a change of the document's bytes (2026-11-28): Swift's `==` calls `é` (U+00E9) and
+    /// `e` + U+0301 equal, and so U+212B and U+00C5 at the same length, so the binding (what is saved, and what marks the document
+    /// edited) never heard of it, and a reload from disk that differed only so was not applied. Mutation: comparing with `!=` again
+    /// fails every assertion below.
+    func testAChangeOfNormalisationOnlyReachesTheBindingAndTheEditor() {
+        func units(_ s: String) -> [UInt16] { Array(s.utf16) }
+        let h = EditorHarness(text: "caf\u{E9} \u{212B}ngstr\u{F6}m")
+        // Typed over: NFC é replaced by NFD e + U+0301 (a different length).
+        h.textView.insertText("e\u{301}", replacementRange: NSRange(location: 3, length: 1))
+        XCTAssertEqual(units(h.box.value), units("cafe\u{301} \u{212B}ngstr\u{F6}m"), "the binding has the typed units")
+        // Pasted over: U+212B replaced by U+00C5 (the same length).
+        h.textView.insertText("\u{C5}", replacementRange: NSRange(location: 6, length: 1))
+        XCTAssertEqual(units(h.box.value), units("cafe\u{301} \u{C5}ngstr\u{F6}m"), "a same-length renormalisation reaches the binding")
+        // What is saved is what the binding holds, byte for byte.
+        XCTAssertEqual(TextCoding.encode(h.box.value, encoding: .utf8, bom: false, lineEnding: .lf), Data("cafe\u{301} \u{C5}ngstr\u{F6}m".utf8))
+        // The other way: a reload whose text differs only in normalisation is applied to the editor.
+        let reloaded = "caf\u{E9} \u{C5}ngstro\u{308}m"
+        h.coordinator.update(text: reloaded, settings: EditorSettings(font: .avenirNext, size: 17, lineHeight: 1.45, width: 720))
+        XCTAssertEqual(units(h.textView.string), units(reloaded), "the editor shows the reloaded units")
+        XCTAssertEqual(h.coordinator.analysis.length, (reloaded as NSString).length)
+    }
+
     func testExternalTextChangeIsAdopted() {
         let h = EditorHarness(text: "one")
         h.coordinator.update(text: "# two", settings: EditorSettings(font: .avenirNext, size: 17, lineHeight: 1.45, width: 720))

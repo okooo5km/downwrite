@@ -14,6 +14,10 @@ struct MarkdownDocument: FileDocument {
     static var writableContentTypes: [UTType] { [.markdown, .plainText] }
 
     var text: String
+    /// Which load of the document this value is: new for a new document and for every read from disk (opening, a revert, a reload
+    /// after another app changed the file), kept by edits of `text`. The window's views take *this* as their input, never the text
+    /// (see `DocumentHandle`).
+    private(set) var load = UUID()
     private var encoding: String.Encoding = .utf8
     private var hasBOM = false
     private var lineEnding: LineEnding = .lf

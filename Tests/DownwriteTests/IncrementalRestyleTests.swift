@@ -21,6 +21,7 @@ final class IncrementalRestyleTests: XCTestCase {
     static func mixed() throws -> String {
         var parts = try ["export-demo.md", "highlight-demo.md", "callouts.md", "math.md"].map { try fixture($0) }
         parts.append("Café au lait, cafe\u{301} au lait. [^n] and [^m]\n\n[^n]: A note.\n[^m]: Another, with $x^2$ in it.\n")
+        parts.append("Fallback fonts: 🎉 party ✓ done → next, 中文字符, a\u{308}o\u{308}, 👍🏽 and Ω≈∑ in one paragraph.\n")
         parts.append("| a | b |\n| --- | --- |\n| 1 | 2 |\n\n```swift\nlet s = \"text\" // done\n```\n\n- [ ] task\n- [x] done\n")
         return parts.joined(separator: "\n\n")
     }
@@ -32,7 +33,10 @@ final class IncrementalRestyleTests: XCTestCase {
         mutating func next() -> UInt64 { state = state &* 6364136223846793005 &+ 1442695040888963407; return state >> 33 }
         mutating func int(_ n: Int) -> Int { n <= 0 ? 0 : Int(next() % UInt64(n)) }
         static let pieces = ["a", " ", "\n", "\n\n", "*", "**", "_", "`", "```", "$", "$$", "[", "]", "[^n]", "^", "~", ":", ":tada:",
-                             "|", "| x |", "-", "- ", "#", "## ", ">", "> [!NOTE] ", "é", "e\u{301}", "🎉", "\\", "<b>", "</b>", "---\n", "+++\n"]
+                             "|", "| x |", "-", "- ", "#", "## ", ">", "> [!NOTE] ", "é", "e\u{301}", "🎉", "\\", "<b>", "</b>", "---\n", "+++\n",
+                             // Characters AppKit gives a fallback font of its own when it fixes attributes (2026-11-28, item 4: the
+                             // copy `restyle(lines:)` styles must end up with exactly what the editor's storage would hold).
+                             "中文", "✓", "→", "a\u{308}", "👍🏽", " ✓ → 中 ", "Ω≈∑"]
     }
 
     /// One random edit through the text view (so it goes through `shouldChangeText`, `didChangeText` and the coordinator).
@@ -107,9 +111,15 @@ final class IncrementalRestyleTests: XCTestCase {
 
     private static var reasons: [String: Int] = [:]
 
-    private func run(_ text: String, label: String, edits: Int, seed: UInt64) -> (incremental: Int, full: Int) {
+    private func run(_ text: String, label: String, edits: Int, seed: UInt64, incrementalAnalysis: Bool = true) -> (incremental: Int, full: Int) {
+        let started = Date()
+        defer { print("RESTYLE-CHAIN-TIME: \(label) \(edits) edits \(String(format: "%.1f", Date().timeIntervalSince(started))) s") }
         let h = EditorHarness(text: text)
         closeWhenDone(h)
+        // The incremental analysis (K2) is checked against a full one after every edit; off, the old path runs.
+        h.coordinator.incrementalAnalysisEnabled = incrementalAnalysis
+        h.coordinator.verifyIncrementalAnalysis = true
+        h.coordinator.onIncrementalAnalysisMismatch = { _, edit in XCTFail("\(label): the incremental analysis differs from a full one after \(edit)") }
         h.pinColumnWidth()
         h.window.makeFirstResponder(h.textView)
         var r = Editor(state: seed)
@@ -138,10 +148,38 @@ final class IncrementalRestyleTests: XCTestCase {
             let n = run(try Self.fixture(name), label: name, edits: 60, seed: UInt64(1_000 + i))
             incremental += n.incremental; full += n.full
         }
-        let n = run(try Self.mixed(), label: "mixed", edits: 150, seed: 77)
+        // (The mixed document holds math.md, whose formulas never settle: every edit there is a full analysis checked against another,
+        // about 0.3 s a step in a debug build; 150 edits were 45 s of this test's 60. `DW_FUZZ` set runs the 150.)
+        let n = run(try Self.mixed(), label: "mixed", edits: ProcessInfo.processInfo.environment["DW_FUZZ"] != nil ? 150 : 25, seed: 77)
         incremental += n.incremental; full += n.full
         print("INCREMENTAL: \(incremental) edits restyled incrementally, \(full) in full: \(Self.reasons)")
         XCTAssertGreaterThan(incremental, 3 * full, "most edits are restyled incrementally (\(incremental) incremental, \(full) full)")
+    }
+
+    /// The same random edits with the incremental analysis switched off (the old path) and on: both restyle exactly as a full restyle,
+    /// and the analysis is the same text for text (each run checks itself; this compares the two runs' final storages too).
+    func testTheIncrementalAnalysisSwitchChangesNothingButTheWork() throws {
+        // (Without math.md, whose formulas never settle, and the callouts' quoted `]:`: both make every analysis a full one.)
+        let text = try Self.mixed().replacingOccurrences(of: try Self.fixture("math.md"), with: "$$\nx\n$$\n\nInline $a+b$ here.\n")
+            .replacingOccurrences(of: "]: https://x", with: "] https://x").replacingOccurrences(of: "[!NOTE]: x", with: "[!NOTE] x")
+        var finals: [NSAttributedString] = []
+        for on in [false, true] {
+            let h = EditorHarness(text: text)
+            closeWhenDone(h)
+            h.coordinator.incrementalAnalysisEnabled = on
+            h.coordinator.verifyIncrementalAnalysis = true
+            h.coordinator.onIncrementalAnalysisMismatch = { _, edit in XCTFail("mismatch after \(edit)") }
+            h.pinColumnWidth()
+            h.window.makeFirstResponder(h.textView)
+            var r = Editor(state: 4242)
+            let log = Recorded<[String]>([])
+            for _ in 0..<(ProcessInfo.processInfo.environment["DW_FUZZ"] != nil ? 120 : 60) { edit(h, &r, log: log) { _ in } }   // (120 took 27.6 s in debug)
+            XCTAssertEqual(h.coordinator.analysis, MarkdownAnalyzer.analyze(h.textView.string), "switch \(on)")
+            if on { XCTAssertGreaterThan(h.coordinator.incrementalAnalyses, 30, "the window was used (\(h.coordinator.fullAnalyses) full)") }
+            else { XCTAssertEqual(h.coordinator.incrementalAnalyses, 0); XCTAssertNil(h.coordinator.analysisState) }
+            finals.append(NSAttributedString(attributedString: h.storage))
+        }
+        XCTAssertTrue(finals[0].isEqual(to: finals[1]), Self.firstDifference(finals[0], finals[1]))
     }
 
     /// A long document (about 1,800 lines): the restyle of a keystroke costs at most a quarter of a full restyle of the same state,
@@ -249,5 +287,44 @@ final class IncrementalRestyleTests: XCTestCase {
             XCTAssertEqual(lm.firstUnlaidCharacterIndex(), h.storage.length, "\(label): the layout below the line is still complete")
             XCTAssertTrue(assertMatchesAFullRestyle(h, label))
         }
+    }
+
+    /// A key typed in a paragraph whose characters take fallback fonts (an emoji, CJK, ✓ →, combining marks) writes the storage once,
+    /// for the typed character: the restyled copy carries the same fixed fonts as the editor's storage, so the diff finds nothing to
+    /// rewrite (2026-11-28, item 4). Mutation: a copy that skips attribute fixing rewrites the fallback runs on every key.
+    func testAKeyNextToFallbackFontsWritesOnlyItself() throws {
+        let line = "Fallback 🎉 party ✓ done → next, 中文字符, a\u{308}o\u{308}, 👍🏽 and Ω≈∑ here."
+        let text = try Self.mixed() + "\n\n" + line + "\n\nAfter.\n"
+        let h = EditorHarness(text: text)
+        closeWhenDone(h)
+        h.pinColumnWidth()
+        h.window.makeFirstResponder(h.textView)
+        let start = h.index(of: "Fallback 🎉")
+        for (label, offset) in [("end", (line as NSString).length), ("after the emoji", 11), ("before the CJK", (line as NSString).range(of: "中").location)] {
+            h.placeCaret(at: start + offset)
+            let i0 = h.coordinator.incrementalRestyles
+            let edits = h.recordEdits { h.type("x") }
+            XCTAssertEqual(h.coordinator.incrementalRestyles, i0 + 1, "\(label): restyled incrementally (\(h.coordinator.lastFullRestyleReason ?? "-"))")
+            XCTAssertEqual(edits.count, 1, "\(label): one edit, the typed character (\(edits))")
+            XCTAssertTrue(edits.allSatisfy { $0.length <= 1 }, "\(label): no fallback run rewritten (\(edits))")
+            XCTAssertTrue(assertMatchesAFullRestyle(h, label))
+        }
+    }
+
+    /// AppKit's font fixing reuses, within one call, the fallback font it last picked, so a whole-document pass gave the heading's 🎉
+    /// here the 15.3 pt emoji font picked for the lone skin-tone modifier in the code span above, and a line restyled alone the
+    /// 26.35 pt one: the random edits above found it (emoji.md, seed 1003, edit 51; shrunk to this text). The copies are fixed one
+    /// paragraph at a time (`MarkdownStyler.fixFallbackFonts`), so a line's fonts depend only on that line. Mutation: without
+    /// that pass it fails.
+    func testAFallbackFontDependsOnlyOnItsOwnLine() throws {
+        let heading = "## party emoji 🎉"
+        let alone = EditorHarness(text: heading)
+        closeWhenDone(alone)
+        let below = EditorHarness(text: " C\n`m`\u{1F3FD}\n" + heading)
+        closeWhenDone(below)
+        let a = alone.storage.attribute(.font, at: (heading as NSString).length - 2, effectiveRange: nil) as! NSFont
+        let b = below.storage.attribute(.font, at: below.storage.length - 2, effectiveRange: nil) as! NSFont
+        XCTAssertEqual(b, a, "the heading's emoji has the font it has on its own (\(b.fontName) \(b.pointSize) vs \(a.fontName) \(a.pointSize))")
+        XCTAssertGreaterThan(b.pointSize, 20, "a heading-sized emoji")
     }
 }

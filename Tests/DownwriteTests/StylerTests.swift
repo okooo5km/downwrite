@@ -14,6 +14,18 @@ final class StylerTests: XCTestCase {
         XCTAssertFalse(body.isBold)
     }
 
+    /// Text right above a table's header (cmark-gfm splits it off without a position, `TableTails.splitAboveHeaders`) is styled where
+    /// it is: before, the code span of its second line landed on the word "line" of the title (2026-11-28).
+    func testTextRightAboveATableIsStyledWhereItIs() {
+        let h = EditorHarness(text: "Title line\n\nSome **bold** intro\nsecond `code` line\n| a | b |\n| - | - |\n| 1 | 2 |\n")
+        closeWhenDone(h)
+        h.select(0)
+        XCTAssertFalse(h.font(at: h.index(of: "line")).isFixedPitch, "the title is plain")
+        XCTAssertTrue(h.font(at: h.index(of: "code`")).isFixedPitch)
+        XCTAssertTrue(h.font(at: h.index(of: "bold*")).isBold)
+        XCTAssertFalse(h.font(at: h.index(of: "second")).isFixedPitch, "the text above the table is not table source")
+    }
+
     func testBoldMarkersHiddenUntilCaretTouchesThem() {
         let h = EditorHarness(text: "plain **bold** tail")
         h.select(0)

@@ -32,6 +32,9 @@ final class InlinePositions {
     /// The UTF-16 range of `node` in `source`, or nil when cmark reports none.
     func range(of node: Markup) -> NSRange? {
         guard node is InlineMarkup, let (block, inTable) = Self.block(of: node) else { return node.range.flatMap(plain) }
+        // A paragraph without a position (text cmark-gfm split off above a table header, see `TableTails.splitAboveHeaders`): cmark
+        // counts its nodes from the first line of the whole text, so they are nowhere that can be told.
+        if block is Paragraph, block.range == nil { return nil }
         return range(of: node, in: scope(block: block, inTable: inTable))
     }
 

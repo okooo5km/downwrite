@@ -65,6 +65,47 @@ final class StyleChangeTests: XCTestCase {
         XCTAssertTrue(dirty.contains(b.lineIndex(at: (new as NSString).range(of: "[^b]: Second").location)), "its note")
     }
 
+    /// Ten references far apart, their notes at the end, and a note `[^z]` nothing refers to yet.
+    private static let tenReferences: String = {
+        var lines = ["Top line.", ""]
+        for i in 0..<10 {
+            for f in 0..<4 { lines += ["Filler \(i).\(f) with plain words.", ""] }
+            lines += ["Ref \(i)[^n\(i)] here.", ""]
+        }
+        for i in 0..<10 { lines.append("[^n\(i)]: Note \(i).") }
+        lines += ["[^z]: Zed.", ""]
+        return lines.joined(separator: "\n")
+    }()
+
+    private func assertDirty(_ c: StyleChange?, _ b: MarkdownAnalysis, _ text: String, _ needles: [String], _ label: String,
+                             file: StaticString = #filePath, line: UInt = #line) {
+        guard let dirty = c?.dirtyLines else { return XCTFail("\(label): not local", file: file, line: line) }
+        for n in needles {
+            let l = b.lineIndex(at: (text as NSString).range(of: n).location)
+            XCTAssertTrue(dirty.contains(l), "\(label): the line of \(n.debugDescription) (\(l)) is restyled; dirty \(Array(dirty))", file: file, line: line)
+        }
+    }
+
+    /// A new first reference renumbers every later reference and note: each is restyled (the number is drawn from the record, so no
+    /// span, marker or line field changes there; only the `footnotes` compares can see it).
+    func testANewFirstReferenceRenumbersEveryLaterReferenceAndNote() {
+        let old = Self.tenReferences
+        let new = old.replacingOccurrences(of: "Top line.", with: "Top[^z] line.")
+        let (c, b) = change(old, new)
+        assertDirty(c, b, new, (0..<10).map { "Ref \($0)[^n\($0)]" } + (0..<10).map { "[^n\($0)]: Note" } + ["[^z]: Zed"], "inserted")
+        // And deleting it back numbers them as before.
+        let (c2, b2) = change(new, old)
+        assertDirty(c2, b2, old, (0..<10).map { "Ref \($0)[^n\($0)]" } + (0..<10).map { "[^n\($0)]: Note" } + ["[^z]: Zed"], "deleted")
+    }
+
+    /// The only reference to a note removed: the note becomes unused (drawn dim, no number) and is restyled.
+    func testAUsedNoteThatBecomesUnusedIsRestyled() {
+        let old = Self.tenReferences
+        let new = old.replacingOccurrences(of: "Ref 9[^n9] here.", with: "Ref 9 here.")
+        let (c, b) = change(old, new)
+        assertDirty(c, b, new, ["[^n9]: Note"], "unused")
+    }
+
     /// Renaming a fence's language recolours every line of the block, however long, and nothing far from it.
     func testRenamingAFencesLanguageRestylesTheWholeBlock() throws {
         let block = "```swift\n" + (0..<30).map { "let v\($0) = \($0)" }.joined(separator: "\n") + "\n```"

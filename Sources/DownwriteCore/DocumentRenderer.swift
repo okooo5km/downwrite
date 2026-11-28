@@ -61,6 +61,8 @@ final class DocumentRenderer {
         var strip = 0
     }
 
+    /// The lines of `source` (0-based) that `TableTails` inserted to split text off above a table's header row: no separation.
+    private let splitLines: Set<Int>
     /// The contents list a `[TOC]` placeholder is replaced by (empty when the document has no headings).
     private let tocHTML: String
     /// Whether a `[TOC]` paragraph is a placeholder: not in a footnote's body, which is not the document's top level.
@@ -68,7 +70,8 @@ final class DocumentRenderer {
 
     init(headingIDs: [String?], headingAttributes: [ExportHeadingAttributes] = [], tocRows: [TOCRow] = [], source: SourceText,
          allowsCallouts: Bool = true, allowsTOC: Bool = true, firstDiagram: Int = 1, ledger: FootnoteLedger? = nil,
-         math: [MathSlot] = []) {
+         math: [MathSlot] = [], splitLines: [Int] = []) {
+        self.splitLines = Set(splitLines)
         self.allowsTOC = allowsTOC
         self.headingIDs = headingIDs
         self.tocHTML = TOCHTML.list(rows: tocRows, anchors: headingIDs)
@@ -129,7 +132,7 @@ final class DocumentRenderer {
             let text = markdown?(note) ?? Footnotes.exportMarkdown(of: note, table: table, emoji: emoji)
             let parsed = TableTails.parse(text, options: [.disableSmartOpts])
             let inner = DocumentRenderer(headingIDs: [], source: SourceText(parsed.text), allowsCallouts: false, allowsTOC: false,
-                                         firstDiagram: firstDiagram + diagrams.count, ledger: ledger, math: math)
+                                         firstDiagram: firstDiagram + diagrams.count, ledger: ledger, math: math, splitLines: parsed.split)
             let backlinks = (1...max(1, note.references.count)).map { i in
                 i == 1
                     ? "<a href=\"#fnref-\(n)\" class=\"footnote-backref\" aria-label=\"Back to reference \(n)\">↩</a>"
@@ -421,7 +424,10 @@ final class DocumentRenderer {
     private func isLoose(_ items: [ListItem]) -> Bool {
         func separated(_ blocks: [Markup]) -> Bool {
             for (a, b) in zip(blocks, blocks.dropFirst()) {
-                if let ra = a.range, let rb = b.range, rb.lowerBound.line - lastContentLine(ra) > 1 { return true }
+                if let ra = a.range, let rb = b.range, rb.lowerBound.line - lastContentLine(ra) > 1 {
+                    // (Lines are 1-based here; a blank line `TableTails` put between a text and the table under it separates nothing.)
+                    if splitLines.isEmpty || ((lastContentLine(ra) + 1)..<rb.lowerBound.line).contains(where: { !splitLines.contains($0 - 1) }) { return true }
+                }
             }
             return false
         }
