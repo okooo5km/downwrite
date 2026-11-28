@@ -440,11 +440,21 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   counted as a clean start passes the shrunk test, the whole incremental suite and the large 8,000-edit version (285.9 s): no
   test covers that check (as for `-`/`=`, it may be defence in depth; not shown either way). The other Core tests over 5 s in
   debug are not from stage 7 except `IncrementalGateTests.testShortGate` (9.3 s): `HighlightInvariantTests` 15.7 and 13.0 s.
+  App bundle (`ci-local --no-e2e` on 8175406: tests 407 s of the 600 s limit for the app bundle, Core 85 s; it finished, failing only
+  the known environment tests): the slowest were `IncrementalRestyleTests.testEveryEditLooksLikeAFullRestyle` 60.3 s (45 s of it
+  the 150 edits on the mixed document, which holds math.md: every step a full analysis checked by another) and
+  `testTheIncrementalAnalysisSwitchChangesNothingButTheWork` 27.6 s (stage 7), then the three `SnapshotTests` (about 26 s each,
+  older), `OpeningTests.testTheWaitEndsAfterItsLimitWithoutTheLayoutsEnd` 15.8 s, `StylerTests.testRestylingCostsLittleMoreThanStyling`
+  14.6 s, `MathRendererTests.testExportOutcomesAreBoundedDeterministicAndInOrder` 14.3 s. Trimmed: the mixed chain to 25 edits
+  (test 25.2 s) and the switch test to 60 edits a side (14.7 s); `DW_FUZZ` set runs the old sizes. Item G's mutations re-run:
+  dropping the `lines` or the `spans` compare from `StyleChange.between` still fails `testEveryEditLooksLikeAFullRestyle`; dropping
+  `footnotes.notes` or `footnotes.references` fails nothing, shrunk or at the old sizes (whole `IncrementalRestyleTests` +
+  `StyleChangeTests`): the stage-4 note that they are caught no longer holds at this head, and the shrink did not change that.
 
 ### Behaviour changes
 
 - The status pill's word count (2026-11-28, stage 8 item 1). Before: updated with every key. Now: 200 ms after typing pauses (plus the
-  time to count on a background queue, about 15 ms for bench.md in a release build), and at once when a document opens or reloads;
+  count on a utility-QoS background queue: 25 samples of 1 ms for bench.md in the release app's typing sample), and at once when a document opens or reloads;
   while typing goes on the pill keeps the last count.
 
 - A change that only renormalises the text (2026-11-28, `fix(editor)`). Before: typing or pasting `e` + U+0301 over `é` (or U+00C5

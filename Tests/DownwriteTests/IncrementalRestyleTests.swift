@@ -112,6 +112,8 @@ final class IncrementalRestyleTests: XCTestCase {
     private static var reasons: [String: Int] = [:]
 
     private func run(_ text: String, label: String, edits: Int, seed: UInt64, incrementalAnalysis: Bool = true) -> (incremental: Int, full: Int) {
+        let started = Date()
+        defer { print("RESTYLE-CHAIN-TIME: \(label) \(edits) edits \(String(format: "%.1f", Date().timeIntervalSince(started))) s") }
         let h = EditorHarness(text: text)
         closeWhenDone(h)
         // The incremental analysis (K2) is checked against a full one after every edit; off, the old path runs.
@@ -146,7 +148,9 @@ final class IncrementalRestyleTests: XCTestCase {
             let n = run(try Self.fixture(name), label: name, edits: 60, seed: UInt64(1_000 + i))
             incremental += n.incremental; full += n.full
         }
-        let n = run(try Self.mixed(), label: "mixed", edits: 150, seed: 77)
+        // (The mixed document holds math.md, whose formulas never settle: every edit there is a full analysis checked against another,
+        // about 0.3 s a step in a debug build; 150 edits were 45 s of this test's 60. `DW_FUZZ` set runs the 150.)
+        let n = run(try Self.mixed(), label: "mixed", edits: ProcessInfo.processInfo.environment["DW_FUZZ"] != nil ? 150 : 25, seed: 77)
         incremental += n.incremental; full += n.full
         print("INCREMENTAL: \(incremental) edits restyled incrementally, \(full) in full: \(Self.reasons)")
         XCTAssertGreaterThan(incremental, 3 * full, "most edits are restyled incrementally (\(incremental) incremental, \(full) full)")
@@ -169,7 +173,7 @@ final class IncrementalRestyleTests: XCTestCase {
             h.window.makeFirstResponder(h.textView)
             var r = Editor(state: 4242)
             let log = Recorded<[String]>([])
-            for _ in 0..<120 { edit(h, &r, log: log) { _ in } }
+            for _ in 0..<(ProcessInfo.processInfo.environment["DW_FUZZ"] != nil ? 120 : 60) { edit(h, &r, log: log) { _ in } }   // (120 took 27.6 s in debug)
             XCTAssertEqual(h.coordinator.analysis, MarkdownAnalyzer.analyze(h.textView.string), "switch \(on)")
             if on { XCTAssertGreaterThan(h.coordinator.incrementalAnalyses, 30, "the window was used (\(h.coordinator.fullAnalyses) full)") }
             else { XCTAssertEqual(h.coordinator.incrementalAnalyses, 0); XCTAssertNil(h.coordinator.analysisState) }
