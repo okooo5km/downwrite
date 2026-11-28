@@ -81,6 +81,15 @@ public enum MarkdownAnalyzer {
         cellAnalysis.emoji = whole.emoji.filter { inside($0.range) }.map { EmojiSpan(range: moved($0.range), emoji: $0.emoji) }
         return cellAnalysis
     }
+
+    /// What `analyzeTableCell` returns for a text of `length` units with nothing in it to hide, style, link or draw: the one line.
+    /// (`TableCellAnalysisCache` keeps such a cell as its length alone.)
+    static func plainTableCell(length: Int) -> MarkdownAnalysis {
+        let line = LineStyle(range: NSRange(location: 0, length: length), contentEnd: length)
+        return MarkdownAnalysis(length: length, spans: [], markers: [], lines: [line], links: [], images: [],
+                                taskBoxes: [], mermaid: [], tables: [], headings: [], imageBlocks: [], htmlBlocks: [],
+                                codeBlocks: [], callouts: [], foldRegions: [], math: [])
+    }
 }
 
 // MARK: - Builder

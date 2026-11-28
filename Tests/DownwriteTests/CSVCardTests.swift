@@ -179,6 +179,43 @@ final class CSVCardTests: XCTestCase {
         XCTAssertEqual(reserved(h, 2), after.height + 14, accuracy: 0.5)
     }
 
+    /// A width change lays the cards out again but keeps each cell's unwrapped width where the font is the same (up to 8 columns it
+    /// never depends on the width); a wide table whose font follows the width is measured again. Either way the layout is the one a
+    /// card measured from nothing has at that width.
+    func testAWidthChangeKeepsTheCellsUnwrappedWidthsWhereTheFontStays() throws {
+        let header = (1...30).map { "c\($0)" }.joined(separator: ",")
+        let row = (1...30).map { "value \($0)" }.joined(separator: ",")
+        let doc = "intro\n\n```csv\nname,note\nAnn,\"a rather long note that wraps in a narrow column, twice over\"\nBo,\"two\nlines\"\n```\n\nmiddle\n\n```csv\n\(header)\n\(row)\n```\n\nafter\n"
+        let h = harness(doc)
+        let overlay = h.coordinator.overlay!
+        let small = try XCTUnwrap(h.coordinator.analysis.dataTables.first), wide = try XCTUnwrap(h.coordinator.analysis.dataTables.last)
+        let smallLine = small.firstLine, wideLine = wide.firstLine
+        func equal(_ a: DataTableCardLayout, _ b: DataTableCardLayout) -> Bool {
+            a.columnX == b.columnX && a.rowY == b.rowY && a.cellWidths == b.cellWidths && a.metrics == b.metrics && a.height == b.height
+        }
+        var sawTheWideFontChange = false
+        for width: CGFloat in [700, 520, 640] {
+            let before = try XCTUnwrap(overlay.tableCardLayout(firstLine: wideLine))
+            let layouts = overlay.tableLayoutsMeasured, cells = overlay.tableCellWidthsMeasured
+            h.window.setContentSize(NSSize(width: width, height: 760))
+            h.pinColumnWidth()
+            settle(h)
+            let a = try XCTUnwrap(overlay.tableCardLayout(firstLine: smallLine)), b = try XCTUnwrap(overlay.tableCardLayout(firstLine: wideLine))
+            XCTAssertEqual(a.width, column(h), accuracy: 0.5, "the card follows the column at \(width)")
+            XCTAssertEqual(overlay.tableLayoutsMeasured, layouts + 2, "both cards are laid out for the new width")
+            let fontChanged = b.metrics.fontSize != before.metrics.fontSize
+            sawTheWideFontChange = sawTheWideFontChange || fontChanged
+            XCTAssertEqual(overlay.tableCellWidthsMeasured - cells, fontChanged ? 60 : 0,
+                           "at \(width): the two-column card measures no cell again; the wide one only when its font changed")
+            XCTAssertEqual(a.cellWidthsMeasured, 0)
+            XCTAssertTrue(equal(a, DataTableCardLayout(table: small.table, style: a.style, width: a.width)), "the small card at \(width) is a fresh one's layout")
+            XCTAssertTrue(equal(b, DataTableCardLayout(table: wide.table, style: b.style, width: b.width)), "the wide card at \(width) is a fresh one's layout")
+            assertEveryCellFits(a); assertEveryCellFits(b)
+        }
+        XCTAssertTrue(sawTheWideFontChange, "the test must see a width change that changes the wide card's font")
+        XCTAssertEqual(overlay.layoutProblems(analysis: h.coordinator.analysis), [])
+    }
+
     /// A keystroke in one table measures that table's card alone; the other card keeps its measurement and its view, wherever it moved.
     func testEditingOneTableMeasuresOnlyItsCard() throws {
         let doc = "intro\n\n```csv\na,b\n1,2\n```\n\nmiddle\n\n```tsv\nx\ty\n3\t4\n```\n\nafter\n"

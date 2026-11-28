@@ -397,6 +397,8 @@ final class DiagramOverlay {
     static let maxPooledTableCards = 6
     /// How many layouts were measured (for tests: a keystroke measures only the card of the block it changed).
     private(set) var tableLayoutsMeasured = 0
+    /// How many cells were measured unwrapped (for tests: a width change measures none where the font stays the same).
+    private(set) var tableCellWidthsMeasured = 0
 
     /// The live CSV/TSV card views (near the visible area, not folded away).
     var tableCardViews: [DataTableCardView] { tableCards.values.compactMap(\.view) }
@@ -431,6 +433,7 @@ final class DiagramOverlay {
             guard let style else { continue }
             let layout = DataTableCardLayout(table: table, style: style, width: width)
             tableLayoutsMeasured += 1
+            tableCellWidthsMeasured += layout.cellWidthsMeasured
             next[block.firstLine] = TableCard(table: table, layout: layout, lastLine: block.lastLine, view: nil)
             if old[block.firstLine]?.reserved != layout.height + 14 { changed = true }
         }
@@ -457,8 +460,11 @@ final class DiagramOverlay {
             if let reach, let analysis = lastAnalysis, card.lastLine < analysis.lines.count,
                analysis.lines[card.lastLine].range.location > reach { continue }
             guard abs(card.layout.width - width) >= 0.5 else { continue }
-            let layout = DataTableCardLayout(table: card.table, style: style, width: width)
+            // (Each cell's unwrapped width is kept from the last layout: measuring them again on every width step of a drag was
+            // 26 ms of a real one, E5a.)
+            let layout = DataTableCardLayout(table: card.table, style: style, width: width, reusing: card.layout)
             tableLayoutsMeasured += 1
+            tableCellWidthsMeasured += layout.cellWidthsMeasured
             if layout.height != card.layout.height { changed = true }
             tableCards[key]?.layout = layout
             card.view?.show(layout)

@@ -31,6 +31,17 @@ final class DiagramFontTests: XCTestCase {
         XCTAssertEqual(CTFontCopyPostScriptName(DiagramFonts.font(size: 12, weight: 100)) as String, "Inter-Regular")
     }
 
+    /// The render thread registers the fonts before its first job, so the first draw of a card does not (about 6 ms on the main thread).
+    @MainActor func testTheRenderThreadRegistersTheFontsBeforeItsFirstJob() {
+        for renderer in [DiagramRenderer.shared, DiagramRenderer.export] {
+            let ran = expectation(description: "a job ran on the render thread")
+            renderer.runOnRenderThread { ran.fulfill() }
+            wait(for: [ran], timeout: 10)
+            let registered = renderer.threadRegisteredFonts
+            XCTAssertTrue(registered)
+        }
+    }
+
     func testFacesCarryTheFourWoff2Files() {
         let faces = DiagramFonts.faces
         XCTAssertEqual(faces.map(\.weight), [400, 500, 600, 700])

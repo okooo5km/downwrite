@@ -198,10 +198,17 @@ final class EditorTextView: NSTextView {
     /// text past `placementReach` is not laid out: the next width step then generated the glyphs of most of the document again (0.7 s
     /// per step in a test window on `bench.md` scrolled to the middle, a 1–4 s freeze in the app), where laying out the rest at once
     /// costs about 15 ms. Only restyles call this (a grid or card whose room changed), not every width step.
+    ///
+    /// Tried again in E5a (2026-11-28-everyday-ops), on `bench.md` in the middle, a drag from 780 to 620 pt and back: laying out only
+    /// as far as `placementReach` after the edit, or nothing, makes the layout of the text above the view 1,119 ms a step (median;
+    /// 25 ms with this), so the layout of the rest stays, though it is past the reach.
     func finishLayoutAfterLiveResizeEdit() {
         guard isLiveResizing, placesNearCardsOnlyDuringLiveResize, let lm = layoutManager, let container = textContainer else { return }
+        liveResizeFullLayouts += 1
         lm.ensureLayout(for: container)
     }
+    /// Times a restyle during a live resize laid out the rest of the text (tests and probes).
+    private(set) var liveResizeFullLayouts = 0
 
     /// Centres the column: the side inset, and the container's width (the view's width less both insets), set here only when it
     /// changes. With the container tracking the view, every width step set its size twice (AppKit with the old inset, then the new
@@ -284,17 +291,51 @@ final class EditorTextView: NSTextView {
 
     // MARK: Placeholder
 
+    /// Times `draw(_:)` ran (tests and probes: when a width step is drawn).
+    private(set) var drawCount = 0
+
     override func draw(_ dirtyRect: NSRect) {
+        drawCount += 1
         super.draw(dirtyRect)
         // After the text, so the copy control covers whatever the first line of its card puts under it.
         (layoutManager as? DWLayoutManager)?.drawCodeCopyControls(in: dirtyRect, origin: textContainerOrigin)
         (layoutManager as? DWLayoutManager)?.drawDropMarker(in: dirtyRect, origin: textContainerOrigin)
+        drawHostedCards(in: dirtyRect)
         guard string.isEmpty, !hasMarkedText(), let coordinator, let styler = coordinator.styler else { return }
         let attrs: [NSAttributedString.Key: Any] = [
             .font: coordinator.typography.font(),
             .foregroundColor: styler.palette.marker.nsColor.withAlphaComponent(0.8),
         ]
         "Start writing…".draw(at: NSPoint(x: textContainerOrigin.x, y: textContainerOrigin.y), withAttributes: attrs)
+    }
+
+    /// The `[TOC]` cards in the text view are drawn here, in the text view's own backing store, each at its frame (`TOCCardView`
+    /// has no drawing of its own, so no backing store of its own). After the text and everything else the text view draws: a card
+    /// was a subview, above all of it.
+    private func drawHostedCards(in dirtyRect: NSRect) {
+        for case let card as TOCCardView in subviews where card.isDrawn {
+            let frame = card.frame
+            guard frame.insetBy(dx: 0, dy: -card.drawReach).intersects(dirtyRect) else { continue }
+            NSGraphicsContext.saveGraphicsState()
+            let move = NSAffineTransform()
+            move.translateX(by: frame.minX, yBy: frame.minY)
+            move.concat()
+            card.drawCard(dirtyRect.offsetBy(dx: -frame.minX, dy: -frame.minY))
+            NSGraphicsContext.restoreGraphicsState()
+            hostedCardDraws += 1
+        }
+    }
+
+    /// Cards drawn by `drawHostedCards` since the text view was made (tests).
+    private(set) var hostedCardDraws = 0
+    /// Each rectangle a card drawn by the text view asked to have drawn again (tests).
+    var onCardInvalidated: ((NSRect) -> Void)?
+
+    /// A card the text view draws changed its picture, its place or whether it shows: `rect` (the text view's coordinates) is
+    /// drawn again.
+    func cardNeedsDisplay(in rect: NSRect) {
+        setNeedsDisplay(rect)
+        onCardInvalidated?(rect)
     }
 
     /// Fold chevrons and chips are drawn here, before the text: they reach into the margins, outside the layout manager's clip.

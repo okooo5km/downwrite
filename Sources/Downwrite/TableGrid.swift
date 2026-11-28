@@ -168,7 +168,12 @@ final class TableCellView: NSTextView, NSTextViewDelegate {
         guard let styler = grid?.styler ?? measuringFor?.styler, let storage = textStorage, !isStyling else { return }
         isStyling = true
         defer { isStyling = false }
-        if reanalyze || analysis.length != storage.length { analysis = MarkdownAnalyzer.analyzeTableCell(string) }
+        let overlay = grid?.overlay ?? measuringFor
+        if reanalyze || analysis.length != storage.length {
+            // (Kept by the overlay for the next time this text is styled: `TableOverlay.cellAnalysis`.)
+            analysis = overlay?.cellAnalysis(of: string, typing: focused) ?? MarkdownAnalyzer.analyzeTableCell(string)
+        }
+        overlay?.counts.cellStylings += 1
         let sel = effectiveSelection
         styler.styleCell(storage: storage, analysis: analysis, selection: sel, header: isHeader, alignment: textAlignment)
         let hidden = analysis.hiddenMarkerIndices(selection: sel)
@@ -429,6 +434,9 @@ final class TableGridView: NSView {
     private(set) var cells: [[TableCellView]] = []
     /// Position among the document's grid tables.
     var order = 0
+    /// Where the table this grid shows was in the text at the last sync (`TableBlock.range`): with the edit made since, what tells
+    /// this grid's table from another with the same cells (`TableMatching`). Nil when not known.
+    var sourceRange: NSRange?
 
     /// A sleeping grid has no cell views: it keeps its model and every size (column widths, row heights, table size, total height,
     /// the width it was measured for), which the overlay's one measuring cell keeps up to date (`relayout`). A grid is made asleep and
@@ -468,8 +476,8 @@ final class TableGridView: NSView {
     }
 
     /// While asleep: what the measurer found for each cell of the current model in the current style (nil: measure again in full).
-    /// Dropped whenever the model or the style changes (`apply`, `restyleAllCells`) and when the grid wakes or sleeps, never looked
-    /// up by a cell's text: it is the grid's own model's, position by position.
+    /// Dropped whenever the model or the font changes (`apply`) and when the grid wakes or sleeps; kept through a change of the
+    /// palette alone (`recolour`). Never looked up by a cell's text: it is the grid's own model's, position by position.
     private var sleepingCells: [[SleepingCell]]?
 
     /// Sleeping cells whose styled text is kept (tests).
@@ -565,9 +573,18 @@ final class TableGridView: NSView {
         if let overlay { overlay.recycle(cell) } else { cell.takeTextSystemApart() }
     }
 
-    func restyleAllCells() {
-        if isAsleep { dropWarmCells(); sleepingCells = nil; return }      // (measured again, with the new style, by the next `relayout`)
+    /// The palette changed and nothing else (`TableOverlay.recolourIfOnlyThePaletteChanged`): colours only, so no size this grid holds
+    /// can change and none is measured. Awake, each cell is styled again from the analysis it has (no `analyzeTableCell`, and the
+    /// grid's column widths, row heights and frames are not touched: the cell's fonts, kerns and paragraph are what they were, so
+    /// its own layout comes out the same when it is next drawn). Asleep, `sleepingCells` stays as it is: the sizes are right, and the
+    /// styled texts kept in it hold the old colours, which is harmless because they are only ever put into the overlay's measuring
+    /// cell to be laid out for a height (`relayout`), never drawn and never handed to a cell that is (waking configures real cells
+    /// from the model). Cells made ahead are real cells styled with the old colours: they go back to the pool.
+    func recolour() {
+        if isAsleep { dropWarmCells(); return }
+        isReconciling = true          // (a restyle that only changes colours must never measure the grid)
         for row in cells { for cell in row { cell.restyleCell(reanalyze: false) } }
+        isReconciling = false
         needsDisplay = true
     }
 
@@ -748,7 +765,7 @@ final class TableGridView: NSView {
 
     /// Gives the cell views back to the overlay's pool. Never while the grid is in a view (it would be drawn without its cells), and
     /// not while it has the keyboard, unless `force` (the window is closing).
-    func sleep(force: Bool = false) {
+    func sleep(force: Bool = false, recycling: Bool = true) {
         guard !isAsleep, superview == nil, force || !holdsKeyboard else { return }
         let views = Array(cells.joined())
         cells = []
@@ -759,8 +776,17 @@ final class TableGridView: NSView {
         overlay?.counts.sleeps += 1
         for cell in views {
             cell.removeFromSuperview()
-            if let overlay { overlay.recycle(cell) } else { cell.takeTextSystemApart() }
+            if recycling, let overlay { overlay.recycle(cell) } else { cell.grid = nil; cell.takeTextSystemApart() }
         }
+    }
+
+    /// The source view is showing (`TableOverlay.shelve`): asleep, with the model and every size kept, and the cell views (and the
+    /// ones made ahead) taken apart instead of going to the pool. The grid is out of the view hierarchy already.
+    func putAway() {
+        let ahead = warmCells
+        warmCells = []
+        for cell in ahead { cell.grid = nil; cell.takeTextSystemApart() }
+        sleep(force: true, recycling: false)
     }
 
     var tableRect: NSRect { NSRect(x: GridMetrics.leftGutter, y: GridMetrics.top, width: tableSize.width, height: tableSize.height) }

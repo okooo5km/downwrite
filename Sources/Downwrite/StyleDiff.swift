@@ -28,6 +28,7 @@ enum StyleDiff {
         let length = min(styled.length, storage.length)
         guard length > 0 else { return 0 }
         var writes: [(range: NSRange, attributes: CFDictionary)] = []
+        var coloursOnly = true                                     // every difference found so far is one of colour (`ColourOnly`)
         let source = styled as CFAttributedString, target = storage as CFAttributedString
         let compare = styled.length == storage.length              // (different texts: a programming error; write everything rather than guess)
         for region in ranges {
@@ -48,6 +49,7 @@ enum StyleDiff {
                 if let current, CFEqual(wanted, current) {
                     if let r = pending { writes.append((r, wanted)); pending = nil }
                 } else {
+                    if coloursOnly { coloursOnly = current.map { ColourOnly.differ(wanted as NSDictionary, $0 as NSDictionary) } ?? false }
                     pending = pending.map { NSRange(location: $0.location, length: NSMaxRange(piece) - $0.location) } ?? piece
                 }
                 p = NSMaxRange(piece)
@@ -57,6 +59,10 @@ enum StyleDiff {
         }
         }
         guard !writes.isEmpty else { return 0 }
+        // Colours feed no glyph and no line: the layout managers keep their layout through such an edit (`DWLayoutManager`).
+        let keepers = coloursOnly && compare ? storage.layoutManagers.compactMap { $0 as? DWLayoutManager } : []
+        keepers.forEach { $0.editChangesColoursOnly = true }
+        defer { keepers.forEach { $0.editChangesColoursOnly = false } }
         storage.beginEditing()
         for write in writes {
             let attributes = (write.attributes as NSDictionary) as? [NSAttributedString.Key: Any] ?? [:]
@@ -64,6 +70,35 @@ enum StyleDiff {
         }
         storage.endEditing()
         return writes.count
+    }
+}
+
+/// A drawn mark that can say whether another draws in the same place at the same size, whatever its colours.
+protocol ColourBlindComparable {
+    func sameGeometry(as other: Any) -> Bool
+}
+
+/// Whether two attribute dictionaries differ in colour alone: nothing that feeds a glyph, an advance or a line's rectangle.
+enum ColourOnly {
+    /// TextKit's own colour attributes.
+    static let keys: Set<NSAttributedString.Key> = [.foregroundColor, .backgroundColor, .underlineColor, .strikethroughColor]
+
+    /// True when the two have the same keys and every value that differs is a colour: one of TextKit's colour attributes, one of
+    /// the editor's own (`dw.…`) holding a colour in both, or a drawn mark whose geometry is the same. A font, a paragraph style, a
+    /// kern, a key present in one only: false.
+    static func differ(_ a: NSDictionary, _ b: NSDictionary) -> Bool {
+        guard a.count == b.count else { return false }
+        for (k, x) in a {
+            guard let name = k as? String, let y = b[k] else { return false }
+            let key = NSAttributedString.Key(rawValue: name)
+            if (x as AnyObject).isEqual(y) { continue }
+            if keys.contains(key) { continue }
+            guard key.rawValue.hasPrefix("dw.") else { return false }
+            if x is NSColor, y is NSColor { continue }
+            if let mark = x as? ColourBlindComparable, mark.sameGeometry(as: y) { continue }
+            return false
+        }
+        return true
     }
 }
 

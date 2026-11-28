@@ -156,6 +156,9 @@ final class DiagramRenderer {
     /// Tests: what the cache holds.
     var cacheStatistics: (entries: Int, bytes: Int) { (cache.entries.count, cache.bytes) }
 
+    /// Tests: true once the render thread has registered the diagram fonts, which it does before its first job.
+    var threadRegisteredFonts: Bool { thread.fontsRegistered }
+
     /// Tests: runs `job` on this renderer's thread, in turn with its renders (a job that waits holds every render behind it).
     func runOnRenderThread(_ job: @escaping @Sendable () -> Void) {
         thread.enqueue(job)
@@ -167,6 +170,12 @@ private final class RenderThread: Thread, @unchecked Sendable {
     private let condition = NSCondition()
     private var jobs: [() -> Void] = []
 
+    var fontsRegistered: Bool {
+        condition.lock()
+        defer { condition.unlock() }
+        return registeredFonts
+    }
+
     func enqueue(_ job: @escaping () -> Void) {
         condition.lock()
         jobs.append(job)
@@ -174,7 +183,17 @@ private final class RenderThread: Thread, @unchecked Sendable {
         condition.unlock()
     }
 
+    /// True once this thread has registered the diagram fonts (below); read by tests.
+    private(set) var registeredFonts = false
+
     override func main() {
+        // The canvas draws with the bundled Inter faces, and registering them takes about 6 ms: left to the first draw of the
+        // first diagram card, that was a missed frame in the middle of a scroll (2026-11-28-everyday-ops, review). A picture
+        // is rendered here before it can be drawn, so the fonts are registered here first, off the main thread.
+        DiagramFonts.ensureRegistered()
+        condition.lock()
+        registeredFonts = true
+        condition.unlock()
         while true {
             condition.lock()
             while jobs.isEmpty { condition.wait() }

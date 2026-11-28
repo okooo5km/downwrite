@@ -238,7 +238,9 @@ final class GridWarmTests: XCTestCase {
         scroll(h, toY: 0)
         XCTAssertTrue(finish(h))
         guard let second = waitingGrid() else { return XCTFail("no grid has cells made ahead the second time") }
-        overlay.setPalette()
+        h.window.appearance = NSAppearance(named: .darkAqua)       // (a new palette: colours only, but these cells have the old ones)
+        h.coordinator.appearanceDidChange()
+        XCTAssertTrue(h.coordinator.styler.palette.isDark)
         XCTAssertTrue(second.warmCells.isEmpty, "cells styled for the old look are not kept")
     }
 }

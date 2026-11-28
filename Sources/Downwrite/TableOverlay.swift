@@ -6,7 +6,11 @@ import DownwriteCore
 @MainActor
 final class TableOverlay {
     private struct TypingKey: Hashable { var order: Int; var row: Int; var column: Int }
-    private struct StyleSignature: Equatable { var choice: FontChoice; var size: CGFloat; var palette: Palette }
+    /// What the cells were last styled with. The font decides every size; the palette decides none (colours only).
+    private struct StyleSignature: Equatable {
+        var choice: FontChoice; var size: CGFloat; var palette: Palette
+        func sameFont(as other: StyleSignature) -> Bool { choice == other.choice && size == other.size }
+    }
 
     unowned let coordinator: EditorCoordinator
     private weak var textView: EditorTextView?
@@ -72,8 +76,34 @@ final class TableOverlay {
         /// Times the measuring cell laid a cell of a sleeping grid out for its height. A cell whose column kept its width, or whose
         /// one line still fits, is not laid out again.
         var asleepLayouts = 0
+        /// Times any cell view (a grid's own, one made ahead, the measurer) analysed its text (`analyzeTableCell`) and styled it.
+        var cellAnalyses = 0, cellStylings = 0
+        /// Times a cell's analysis was taken from `cellAnalysisCache` instead (the text had been analysed before).
+        var cellAnalysisHits = 0
+        /// Times an awake grid's cells were only given the new colours (`TableGridView.recolour`).
+        var recolours = 0
     }
     var counts = Counts()
+
+    /// The analyses of the cells' texts, for a cell styled again with the text it had (a font change, a table that comes back with an
+    /// undo, a grid that wakes): `TableCellAnalysisCache` (Core), by code units, bounded. This editor's own, emptied when the window
+    /// closes; the analyzer keeps no state for it.
+    let cellAnalysisCache = TableCellAnalysisCache()
+    /// Test seam: false analyses every time, as before.
+    var cachesCellAnalyses = true
+
+    /// The analysis of a cell's text. `typing`: the cell is being edited, so its text is one of a run of texts that will not come
+    /// again (every key another); it is analysed without being kept.
+    func cellAnalysis(of text: String, typing: Bool) -> MarkdownAnalysis {
+        guard cachesCellAnalyses, !typing, !coordinator.isClosed else {
+            counts.cellAnalyses += 1
+            return MarkdownAnalyzer.analyzeTableCell(text)
+        }
+        let misses = cellAnalysisCache.misses
+        let analysis = cellAnalysisCache.analysis(of: text)
+        if cellAnalysisCache.misses == misses { counts.cellAnalysisHits += 1 } else { counts.cellAnalyses += 1 }
+        return analysis
+    }
 
     /// Cell views given back by sleeping grids, reset, for the next grid that wakes: scrolling through tables reuses views instead of
     /// making a text system per cell per screen. Bounded; emptied when the window closes.
@@ -133,11 +163,12 @@ final class TableOverlay {
         retired = []
         measuringCell?.takeTextSystemApart()
         measuringCell = nil
+        cellAnalysisCache.removeAll()
     }
 
     /// Cell views alive in this overlay: in awake grids, in the pool, and the measurer (tests).
     var liveCellViewCount: Int {
-        grids.reduce(0) { $0 + $1.cells.reduce(0) { $0 + $1.count } + $1.warmCells.count } + pool.count + retired.count + (measuringCell == nil ? 0 : 1)
+        (grids + (shelved ?? [])).reduce(0) { $0 + $1.cells.reduce(0) { $0 + $1.count } + $1.warmCells.count } + pool.count + retired.count + (measuringCell == nil ? 0 : 1)
     }
 
     var styler: MarkdownStyler { coordinator.styler }
@@ -162,35 +193,57 @@ final class TableOverlay {
     /// Re-reads the document's tables into the grids (creating, updating and removing views as needed).
     func sync() {
         guard let tv = textView else { return }
+        if coordinator.sourceMode { shelve(); consumePendingFocus(); return }
+        // Back from the source view the grids are the ones that were here, compared with the tables as after any edit (where they
+        // were is not known any more). `lastSignature` is still what they were measured with, so a font changed meanwhile measures all.
+        let returning = shelved != nil
+        let old = shelved ?? grids
+        shelved = nil
         let blocks = gridBlocks
-        while grids.count > blocks.count {
-            let gone = grids.removeLast()
-            // Do not leave the window without a first responder when the focused grid disappears.
-            if gone.hasFocus { tv.window?.makeFirstResponder(tv) }
-            gone.removeFromSuperview()
+        // Which grid each table keeps (`TableMatching`): the one that showed it, wherever the edit moved it.
+        let pairs: [Int?]
+        if matchesGridsByTable {
+            pairs = TableMatching.match(old: old.map { TableMatching.Old(model: $0.model, range: returning ? nil : $0.sourceRange) },
+                                        new: blocks.compactMap { b in b.model.map { TableMatching.New(model: $0, location: b.range.location) } },
+                                        edit: returning ? nil : editSinceLastSync)
+        } else {
+            pairs = blocks.indices.map { $0 < old.count ? $0 : nil }
         }
-        let signature = StyleSignature(choice: styler.typography.choice, size: styler.typography.size, palette: styler.palette)
-        let restyle = signature != lastSignature
-        lastSignature = signature
+        var next: [TableGridView] = []
+        var created = Set<ObjectIdentifier>()
         for (k, block) in blocks.enumerated() {
             guard let model = block.model else { continue }
-            let grid: TableGridView
-            var created = false
-            if k < grids.count {
-                grid = grids[k]
+            if k < pairs.count, let i = pairs[k] {
+                next.append(old[i])
             } else {
                 // Not in the text view until it is placed near the screen (`updateAttachment`): a grid in the window is drawn into its own
                 // backing store at the next display wherever it is, and drawing all 25 grids of `bench.md` at once on opening was a
                 // 225 MB peak of surfaces.
-                grid = TableGridView(overlay: self, model: model)
-                grids.append(grid)
-                created = true
+                let grid = TableGridView(overlay: self, model: model)
+                created.insert(ObjectIdentifier(grid))
+                next.append(grid)
             }
+        }
+        let kept = Set(next.map(ObjectIdentifier.init))
+        for gone in old where !kept.contains(ObjectIdentifier(gone)) {
+            // Do not leave the window without a first responder when the focused grid disappears.
+            if gone.hasFocus { tv.window?.makeFirstResponder(tv) }
+            gone.removeFromSuperview()
+        }
+        grids = next
+        recolourIfOnlyThePaletteChanged()             // (colours only: nothing below finds a grid to measure because of it)
+        let signature = currentSignature
+        let restyle = signature != lastSignature
+        lastSignature = signature
+        let width = availableWidth
+        for (k, block) in blocks.enumerated() where k < grids.count {
+            guard let model = block.model else { continue }
+            let grid = grids[k]
             grid.order = k
+            grid.sourceRange = block.range
             grid.isHidden = block.firstLine == coordinator.sourceTableFirstLine || hiddenLines.contains(block.firstLine)
-            // Typing elsewhere re-analyses the document on every keystroke: leave untouched tables alone.
-            let width = availableWidth
-            if grid.model != model || restyle || created {
+            // Typing elsewhere re-analyses the document on every keystroke: leave untouched tables alone, wherever they moved.
+            if restyle || created.contains(ObjectIdentifier(grid)) || !grid.model.hasSameUnits(as: model) {
                 grid.apply(model: model, forceRestyle: restyle)
                 grid.relayout(maxTableWidth: width)
             } else if abs(grid.maxTableWidth - width) > 0.5 {
@@ -199,6 +252,42 @@ final class TableOverlay {
         }
         highlightSelection()
         consumePendingFocus()
+    }
+
+    /// Test seam: false pairs grids with tables by their order alone, as before (a table added or removed above measured every later one).
+    var matchesGridsByTable = true
+
+    /// What the text view's storage was edited by since the last sync, as one replacement in the text the grids' `sourceRange`s are
+    /// in (nil: not known, the places are not compared). No edit recorded is the same text.
+    private var editSinceLastSync: TableMatching.Edit? {
+        let tracker = coordinator.editedSinceStyle
+        guard let edited = tracker.range else { return TableMatching.Edit(range: NSRange(location: 0, length: 0), newLength: 0) }
+        guard edited.length >= tracker.delta else { return nil }
+        return TableMatching.Edit(range: NSRange(location: edited.location, length: edited.length - tracker.delta), newLength: edited.length)
+    }
+
+    /// The grids of the formatted view while the source view shows (nil: it does not). The source view has no grids (`grids` is empty:
+    /// nothing is placed, attached, focused or given room), but leaving it used to make and measure every one again, 105 ms of the
+    /// 182 ms that took on `bench.md`. They wait here instead, asleep and out of the view hierarchy, each with its model and every
+    /// size it holds (and what a sleeping grid keeps of its cells), and with no cell view: an awake grid's views and the ones made
+    /// ahead are taken apart, not pooled, so the source view holds no more views than it did.
+    private(set) var shelved: [TableGridView]?
+
+    /// Test seam: false forgets the grids on entering the source view, as before.
+    var keepsGridsThroughSourceView = true
+
+    /// The source view is showing: the grids are put away (once; the later syncs of the source view find nothing to do). Nothing of
+    /// the style is recorded while they are away, so `lastSignature` stays the font they were measured with.
+    private func shelve() {
+        guard shelved == nil else { return }
+        guard let tv = textView else { return }
+        for grid in grids {
+            if grid.hasFocus { tv.window?.makeFirstResponder(tv) }
+            grid.removeFromSuperview()
+            grid.putAway()
+        }
+        shelved = keepsGridsThroughSourceView ? grids : []
+        grids = []
     }
 
     /// Hides and shows the grids to match the folds. A cell that has the keyboard when its table goes gives it back.
@@ -212,9 +301,23 @@ final class TableOverlay {
         }
     }
 
-    func setPalette() {
-        lastSignature = nil           // forces a restyle on the next sync
-        grids.forEach { $0.restyleAllCells() }
+    private var currentSignature: StyleSignature {
+        StyleSignature(choice: styler.typography.choice, size: styler.typography.size, palette: styler.palette)
+    }
+
+    /// The styler's palette changed (appearance, theme, an imported theme replaced).
+    func setPalette() { recolourIfOnlyThePaletteChanged() }
+
+    /// A palette decides colours and no size, so when the cells were styled with this font and only the palette differs, nothing is
+    /// analysed, laid out or measured: awake grids give their cells the new colours (`TableGridView.recolour`), sleeping grids keep
+    /// every size they hold, and cells made ahead (styled for the old colours) are given back. A font change, or no style yet, is
+    /// left to `sync`, which styles and measures everything again.
+    private func recolourIfOnlyThePaletteChanged() {
+        let signature = currentSignature
+        guard let last = lastSignature, last.sameFont(as: signature), last.palette != signature.palette else { return }
+        lastSignature = signature
+        counts.recolours += 1
+        for grid in grids { grid.recolour() }
     }
 
     /// Reserved vertical space below each grid table's first line (keyed like the Mermaid cards, by first source line).
