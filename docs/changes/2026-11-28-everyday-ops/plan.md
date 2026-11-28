@@ -1,0 +1,161 @@
+# Plan: everyday operations (2026-11-28)
+
+Status: draft, to be read by the coordinating session before any product code.
+
+Measured in the real app (release build of main at 85cc24f, own bundle ID, 120 Hz, `bench.md` with the view in the middle unless
+said). *Longest* is the longest interval between two display ticks after the operation, median of 3, two launches. *Net* is the
+main-thread time of the operation in a 1 ms `sample`, an idle second subtracted (a sampled run is 1.3–1.5 times slower: read it for
+proportions). Scripts and raw output: the session scratchpad, `ops2/`.
+
+## Measured
+
+| operation | longest (ms) | net | analysis | restyle | tables | other cards | layout elsewhere | draw | rest |
+|---|---|---|---|---|---|---|---|---|---|
+| appearance light↔dark | 215 / 216 | 281 | 33 | 25 | 106 | 0 | 1 | 70 | 46 |
+| undo of delete-all | 208 / 212 | 309 | 27 | 25 | 108 | 31 | 52 | 1 | 65 |
+| font size step | 197 / 195 | 266 | 35 | 26 | 128 | 58 | 2 | 5 | 12 |
+| paste 200 lines | 184 / 184 | 330 | 4 | 17 | 83 | 61 | 123 | 9 | 33 |
+| source view off | 182 / 182 | 243 | 28 | 29 | 105 | 3 | 44 | 5 | 30 |
+| line height step | 111 / 112 | 156 | 36 | 36 | 9 | 58 | 3 | 1 | 13 |
+| undo of that paste | 107 / 106 | 215 | 0 | 10 | 57 | 46 | 113 (all layout) | 1 | |
+| column width step | 99 / 98 | 143 | 36 | 22 | 2 | 27 | 57 (layout, in draw or reposition) | | |
+| fold all | 64 / 64 | 103 | under 70: not in this change | | | | | | |
+| source view on | 58 / 59 | 103 | under 70 | | | | | | |
+| theme within one appearance | 45 / 44 | 69 | under 70 (37 of it is cause 1 below) | | | | | | |
+| export as HTML, command to panel | 602 first, 375–392 after | | the save panel's init and sheet animation; our pipeline is off the main thread | | | | | | |
+
+(The earlier list in `../2026-11-28-resident-memory/operations.md` had larger figures for some rows: it was measured on c3cd48f with
+another driver. These are the baseline for this change.)
+
+### Four causes shared by the rows
+
+1. **The unchanged text is analysed again in full.** `EditorCoordinator.update(text:settings:)` calls `reanalyze()` whenever the
+   settings differ, and with no edit `analyzeText` runs the full analysis: 33–38 ms in appearance, theme, font, line height and column
+   width; 28 ms each way for the source view.
+2. **Every table is synced again.** `TableOverlay.sync` is 104–112 ms in appearance, font, source view off and undo of delete-all,
+   57–67 in paste and its undo: every cell's `restyleCell` (50–60, of which `analyzeTableCell` 21–33: `MathSyntax.parse` and
+   `TableTails.parse` on every cell again), storage edits and layout invalidation (about 35), `fit` (10–15). A palette change alters no
+   size; a paste alters no other table.
+3. **The text above the view is laid out again.** Layout is contiguous (DW-024), so whatever invalidates layout re-lays the text from
+   the start to the bottom of the view: 48–65 ms for line height, width and folds, 59–89 for font, appearance and source view off,
+   97–168 for the undo and paste rows; about 0.55 µs a character of prefix, nothing at the top of the document. It is charged to
+   whoever asks first (`DiagramOverlay.reposition → updateTableViews` 41–59, `drawFoldControls` 59 in appearance, `syncCodeBlocks →
+   copyControlRect` 96 in paste, `scrollRangeToVisible` 49 in fold all). In appearance nothing changes size: the layout is thrown away
+   by colour-only attribute edits.
+4. **Whole-document restyle**, 21–36 ms (`styleAll` 15–20, `StyleDiff.apply` 3–16). Needed when the look changes; listed for
+   completeness, not attacked here.
+
+### Standing items
+
+- **Corner resize, view in the middle.** All 10–12 long frames (100–171 ms, sum about 1,140 ms) fall at window widths 757–783, 1.2 s
+  of the 6 s drag. Above 780 pt (720 column + two 30 pt insets) the container width does not change and nothing is laid out; below it
+  every width step lays out the text from the start to the bottom of the view (half the document here: 23.5–31 ms a step, 43–53 ms at
+  the end of the document, 0 at the top) inside one synchronous draw per step, 2–6 steps in one long frame. `drawFoldControls`
+  (385–837 ms in samples) is 95 % that layout: it is only the first to ask for glyphs. The other 366 ms of those frames is
+  repositioning (`TableOverlay.reposition` 151, `DiagramOverlay.reposition` 86).
+- **`[TOC]` card.** 720×1,756 pt on bench.md (62 rows). `draw` measures every row's title (`size(withAttributes:)`) before it looks at
+  the dirty rect: 274 calls in a 12.7 s scroll, 0.47 ms each, 128 ms, for one or two visible rows. Its layer's visible part is a 12.9 MB
+  Core Animation drawable at 8 bytes a pixel (`../2026-11-28-resident-memory/plan.md`, A2).
+- Seen and not ours: about 3.1 s of a 12.7 s synthetic scroll is the main thread waiting in `routeCursorRect →
+  SLSCopyWindowRoutingRecordsForScreenLocation`, a WindowServer round trip per scroll event. Whether a real trackpad scroll pays it is
+  not known.
+
+## Items, by gain
+
+Each item: what changes, the expected longest block, how it is verified. Every item has a counter seam and a test that fails under
+the stated mutation (run and seen to fail before the item is called done), and the longest-block measurement is repeated before and
+after in the same hour, 2 launches × 3 repetitions.
+
+### E1. A settings change does not analyse the text (cause 1)
+
+`update(text:settings:)` restyles and repositions without `analyzeText` when the text is the same UTF-16 units as `analyzedText`;
+the source-view switch likewise. Expected: −33 to −38 ms on appearance, font, line height, column width and theme; −28 ms on source
+view on and off. Verify: `fullAnalyses`/`incrementalAnalyses` unchanged across each settings change and a source-view round trip;
+the styled storage equal to a fresh editor's with the new settings (the existing equivalence helpers). Mutation: keep the analysis.
+Risk: low. Anything that a setting feeds into the analysis must be found first (none known: the analysis takes only the text).
+
+### E2. A palette change touches no geometry (causes 2 and 3; appearance)
+
+(a) `TableOverlay` on a palette-only change (`StyleStamp` differs in palette only): awake grids recolour their cells' attributes
+(no analysis, no `fit`), sleeping grids drop only their kept styled texts' colours (sizes kept), nothing is re-measured. The same
+split the CSV cards already have (palette repaints, font measures). (b) Colour-only attribute edits must not throw the layout away.
+Spike first (one hour, kept only if it holds): `DWLayoutManager.processEditing(for:edited:range:changeInLength:invalidatedRange:)`,
+when the styler has declared the edit colour-only (foreground, background and our own drawn-mark attributes whose geometry is equal;
+never font, paragraph style, kern, attachment), invalidates display for the range instead of calling `super`. Kill criteria: any
+difference from a fresh layout in line fragment rects or glyph positions over the fixtures and bench.md at three widths, any pixel
+difference from a fresh editor in the new palette, any TextKit assertion or exception in the full suite. If killed, appearance keeps
+the layout cost and the plan records it.
+Expected: appearance 215 → about 60 ms with (a), (b) and E1 (net 281 − 33 analysis − 106 tables − about 60 of the 70 draw, which is
+the forced layout); about 120 ms with (a) and E1 only. Verify: counters (cells analysed 0, measurer configures 0, grid `relayout`
+calls 0 on a palette change; `firstUnlaidCharacterIndex` unchanged across it for (b)); geometry and pixels as above; both
+appearances; imported themes (`themeRevision`). Mutations: re-measure on a palette change; treat a font change as colour-only (the
+geometry test must fail).
+
+### E3. Tables are measured only when their own text or the font changed (cause 2; source view off, paste, undo)
+
+(a) Leaving the source view: grids hidden for the source view keep their models and sizes (awake or asleep), and coming back
+re-syncs only those whose block changed meanwhile. (b) An edit that adds or removes lines above a table (paste, its undo) keeps that
+table's grid and its sizes: match grids to blocks by model equality before position (the rule `DiagramOverlay` has for cards), which
+also closes the gap recorded in the last review ("a table added or removed above re-measures every later sleeping grid"). (c) A
+bounded cache of `analyzeTableCell` by the cell's UTF-16 units (as `DataTableSyntax.table(for:)` has for fences) for the cases that
+must style again: a font change, and undo of delete-all, which brings 1,060 cells back with the texts they had.
+Expected: source view off 182 → about 75 (−105 tables, −28 E1; what is left is restyle 29 and layout 44); paste 184 → about 130
+and its undo 107 → about 70 (−57 to −83 tables; the layout of the pasted text and of the prefix stays); font 196 → about 130 (−35
+E1, −25 to −30 analysis of cells; the measuring and the layout stay); undo of delete-all 210 → about 180.
+Verify: counters per case (measures, cell analyses), sizes equal to a fresh editor's after each operation, `layoutProblems()` empty,
+the canonical-equivalence case (NFC next to NFD cell text) for the cache. Mutations: drop the model match; key the cache by `String`.
+
+### E4. `[TOC]` card: draw what is visible, and shrink its surface
+
+(a) `draw` works out the rows from the dirty rect (rows are a fixed height) and measures only those. Expected: 0.47 → under 0.1 ms a
+call. (b) Spike (one hour): what makes Core Animation back the card with a drawable (the layer is 1,756 pt tall). Try the card as
+row-band subviews of at most a few hundred points, only the bands near the screen in the hierarchy; measure IOSurface with vmmap.
+Kept only if the surface total drops by at least 6 MB with the card on screen, and the card looks the same pixel for pixel, clicks
+and VoiceOver rows unchanged (`TOCCard` tests). If not, record and leave the card as it is.
+
+### E5. Corner resize below the column width (cause 3)
+
+The cost is contiguous layout of the prefix at every width step: 24–31 ms a step in the middle of bench.md, so about 35 fps in that
+1.2 s stretch at best, whatever else is removed. Two parts. (a) Cheap and certain: do not let repositioning ask for more than the
+placement reach during the drag (the 366 ms of `TableOverlay.reposition`/`DiagramOverlay.reposition` in the long frames, of which
+`reservedHeightsChanged → ensureLayout` 66), and coalesce so that one frame draws one width, not 2–6. Expected: long frames from
+100–171 ms to about one layout each (30–50 ms). (b) Spike (two hours, kill criteria written before it starts): non-contiguous layout
+only between `viewWillStartLiveResize` and `viewDidEndLiveResize`, with the view anchored to its first visible character, and
+contiguous again (one full layout) when the drag ends. DW-024 ruled non-contiguous layout out for *typing*; nobody types during a
+drag. Kill: the visible text moves by a pixel against the anchored character during the drag in `LiveResizeTests`' recording; the
+height estimate makes the scroller or a card jump; anything about typing changes. If killed, (a) is what this change delivers and
+the floor is recorded.
+
+### E6. What stays, said plainly
+
+- Font size, line height and column width change every line's geometry: the prefix must be laid out again (55–90 ms in the middle
+  of bench.md, nothing at the top). After E1 and E3: line height about 75 ms, column width about 65, font about 130. Under 70 only
+  near the top of a document. The alternative (a non-contiguous layout whenever the user is not typing) is the E5 spike's question;
+  if that spike holds for resize it is tried for these three, with the same kill criteria, before the change is closed.
+- Undo of delete-all (about 180 ms after E3): the whole text comes back, so analysis, restyle and layout of everything are due once.
+  Not pursued further: it is one stall after a deliberate whole-document edit.
+- Paste of 200 lines (about 130 ms): the pasted lines and the prefix are laid out once.
+- Export: the 375–600 ms is `NSSavePanel` and its sheet animation. No change.
+
+## Order
+
+E1 → E2a → E3 (a, b, c) → E4a → E5a → the three spikes (E2b, E5b, E4b), each time-boxed and kept or dropped on its criteria → measure
+everything again, with the no-regression list of the intent → review.md. One implementer at a time; Core/app tests under the lock;
+every commit's diff read by the dispatching session.
+
+## Expected result
+
+| operation | now | after the certain items | if the spikes hold |
+|---|---|---|---|
+| appearance | 215 | about 120 | about 60 |
+| source view off | 182 | about 75 | about 75 |
+| font size | 196 | about 130 | under 70 (E5b extended) |
+| paste 200 lines | 184 | about 130 | about 130 |
+| line height | 111 | about 75 | under 70 |
+| undo of the paste | 107 | about 70 | about 70 |
+| column width | 99 | about 65 | under 70 |
+| undo of delete-all | 210 | about 180 | about 180 |
+| resize in the middle, worst frame | 136–177 | 30–50 | under 17 |
+
+These are estimates from sampled proportions, not promises: each is replaced by a measurement as its item lands, and a row that
+stays at or over 70 ms is reported as not reached with its cause.
