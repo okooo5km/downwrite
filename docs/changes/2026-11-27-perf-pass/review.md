@@ -268,3 +268,13 @@ User-visible: the word count in the pill now changes about 200 ms after typing s
 Merge with the switch OFF. The status pill and scene fixes, the four bug fixes above and the incremental restyle are active
 either way. Turn the switch ON by default after the maintainer's hand test; with it on, a document that has any link
 reference definition still pays the full analysis (about 20 ms per key at this size).
+
+## Addendum, 2026-11-28: the switch is ON by default
+
+The maintainer decided after the merge (main 024324c) to turn `incrementalAnalysis` on by default without a hand test first.
+`EditorCoordinator.incrementalAnalysisDefault` now reads a missing key as true;
+`defaults write com.derrickwheals.Downwrite incrementalAnalysis -bool false` turns it off. The whole suite was run with the
+new default (the first run in which every app test takes the incremental path): 838 app tests, the 5 known environment
+failures on this Mac and nothing else, after `ReconcileTests` were made to start from "no state yet" (two of them assumed
+the switch was off when the editor was made). Still true with it on: a document with a link reference definition takes the
+full analysis on every key. Not done: a real-app e2e run on this head.

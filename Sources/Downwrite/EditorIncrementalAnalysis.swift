@@ -3,16 +3,16 @@ import DownwriteCore
 
 /// The one place that decides how an edit is analysed (2026-11-28-perf, K2): `IncrementalAnalysis` (Core) re-analyses a window of the
 /// document around the storage's recorded edit and stitches it into the previous analysis, giving exactly `MarkdownAnalyzer.analyze` of
-/// the new text, or runs the full analysis when that is not proven. Switched by `incrementalAnalysis` in the defaults (OFF unless set
-/// to true, read when the editor is made) until the gate (`IncrementalGateTests.testGate`, 500,000 chained edits twice, no difference)
-/// is met and the maintainer turns it on. Off, this is exactly the old path: `MarkdownAnalyzer.analyze(text)`. On, a full analysis
+/// the new text, or runs the full analysis when that is not proven. Switched by `incrementalAnalysis` in the defaults (ON unless set
+/// to false, read when the editor is made; the gate, `IncrementalGateTests.testGate`, 500,000 chained edits twice with no difference,
+/// was met and the maintainer turned it on, 2026-11-28). Off, this is exactly the old path: `MarkdownAnalyzer.analyze(text)`. On, a full analysis
 /// off the main thread checks the result once typing pauses (EditorReconcile.swift). okooo5km(十里)
 extension EditorCoordinator {
     static let incrementalAnalysisKey = "incrementalAnalysis"
 
-    /// Whether the defaults turn the incremental analysis on (missing: off).
+    /// Whether the incremental analysis is on (missing: on; `defaults write … incrementalAnalysis -bool false` turns it off).
     static var incrementalAnalysisDefault: Bool {
-        UserDefaults.standard.object(forKey: incrementalAnalysisKey) as? Bool ?? false
+        UserDefaults.standard.object(forKey: incrementalAnalysisKey) as? Bool ?? true
     }
 
     /// The analysis of `text`, the storage's current text. With the switch on and an edit recorded since the text was last analysed

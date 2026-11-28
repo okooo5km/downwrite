@@ -14,6 +14,7 @@ final class ReconcileTests: XCTestCase {
         let h = EditorHarness(text: doc)
         closeWhenDone(h)
         h.coordinator.incrementalAnalysisEnabled = on
+        h.coordinator.analysisState = nil                    // (the switch is on by default: start every case from "no state yet")
         h.coordinator.reconcileDelay = 0.05
         h.coordinator.onReconcileMismatch = { kinds in XCTFail("unexpected difference: \(kinds)") }
         h.select(h.index(of: "Fourth") + 6)
