@@ -434,6 +434,9 @@ final class TableGridView: NSView {
     private(set) var cells: [[TableCellView]] = []
     /// Position among the document's grid tables.
     var order = 0
+    /// Where the table this grid shows was in the text at the last sync (`TableBlock.range`): with the edit made since, what tells
+    /// this grid's table from another with the same cells (`TableMatching`). Nil when not known.
+    var sourceRange: NSRange?
 
     /// A sleeping grid has no cell views: it keeps its model and every size (column widths, row heights, table size, total height,
     /// the width it was measured for), which the overlay's one measuring cell keeps up to date (`relayout`). A grid is made asleep and

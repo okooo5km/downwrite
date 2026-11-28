@@ -310,6 +310,61 @@ signature while the grids wait (the font test is what would catch it).
 Found on the way, not changed: with the caret at the very end of a document that ends in an empty line, the text view is 33 pt
 taller than a fresh editor's (the extra line fragment takes the typing attributes' height); the same with the old behaviour.
 
+#### E3b as built
+
+**What was there.** `sync` paired grid *k* with table *k*. A table added or removed in the middle therefore handed every later
+table another table's grid: each differed from its new model, so each was styled and measured again (asleep: the measuring cell
+over every cell), and the last grid was dropped or a new one made at the end. Text without a table pasted above changed no index
+and measured nothing; the 57 to 83 ms of the paste rows are a pasted stretch with tables in it.
+
+**What it does now.** `TableMatching.match` (Core, pure, `Sources/DownwriteCore/TableMatching.swift`) says which grid each table of
+the new text keeps, and `sync` builds the new list from it; a grid no table kept gives the keyboard back and leaves, a table with
+no grid gets a new one. A table takes, in this order:
+
+1. the grid that showed the same table at the place this one comes from: the grid's `sourceRange` (the table's range at the last
+   sync), moved through the edit recorded since (`EditorCoordinator.editedSinceStyle`, the storage's own edits, as one
+   replacement), is this table's start, and the cells are the same units. This is what tells two tables with the same cells apart;
+2. between those pairs, in order: a grid with the same cells (the stretch's first and last tables first, then the first grid left
+   that fits, looked up by a hash of the units so many different tables cost one hash each);
+3. between those, in order: a grid left over, which is the table edited in place: it keeps its grid, its cells and the keyboard.
+
+Pairs never cross, so the grids stay in document order. Only a grid whose model has the same units as its table keeps its sizes:
+`sync` compares again (`TableModel.hasSameUnits(as:)`, not `==`, which is canonical equivalence) and styles and measures the rest.
+Back from the source view the places are unknown (rule 1 is skipped), so twins pair in order there. `DiagramOverlay`'s rule
+(same line, then nearest with the same source, then the card left at the line) is the same idea; grids are an ordered list, not a
+dictionary by line, so this one is written for order.
+
+Departure from the brief: "match by model equality before position" alone cannot keep the right grid when the first of two tables
+with the same cells is deleted (both grids fit the survivor), so the place moved through the edit comes first. Without an edit
+(rule 1 off) the survivor takes the first grid, in order.
+
+Seam: `TableOverlay.matchesGridsByTable` (false: by order alone, the old behaviour; the probe's "before").
+
+**Tests.** Core `TableMatchingTests` (9): units not canonical equivalence (NFC next to NFD: equal as `String`s, not the same
+units, another hash); nothing edited; text and tables added and removed above; twins pair in order with and without places; the
+survivor of two twins keeps its own grid, and undo gives the first a new one; a table edited in place keeps its grid, with a twin
+above it and when it becomes a twin; pairs never cross (2,000 random lists); an oracle (3,000 random edits that remove and add
+whole tables among up to eight, three of five kinds the same: every surviving table keeps exactly its own grid); 400 different
+tables in one stretch. App `TableKeepTests` (5 more): a table pasted above with two lines measures only itself (exact `Counts`:
+one sleeping measure, four stylings, four analyses), every other grid the same object with every size and kept text, and the
+paste undone leaves the same grids unmeasured; a table removed measures nothing (`Counts` equal) and undone measures the one that
+came back; two tables with the same cells keep their own grids through a line above, between and below and a table pasted and
+removed, the second keeping the first responder cell, its selection `(1, 2)` and marked text, the first never having a selection
+or marked text; the first twin deleted while the second has the keyboard: the survivor is the second's grid, cell and selection,
+and undone the first has a new grid and no keyboard; typing in one twin's cell keeps its grid and leaves the other's cells
+untouched. Each ends like a fresh editor (`assertLikeAFreshEditor`), `layoutProblems()` empty.
+
+**Mutations, run and seen to fail:**
+
+- by order alone (`matchesGridsByTable = false`): 3 app tests, 28 assertions (pasted above: every later grid measured; removed
+  above; the first twin deleted takes the keyboard from the second). The Core tests pass, as they should (the function is unused);
+- the places ignored (rule 1 off): Core, 588 assertions in the oracle and the survivor test; app, the deleted-twin test (8);
+- crosswise (rule 1 off, no first/last shortcut, the *last* grid with the same cells instead of the first): Core, 8,999
+  assertions in 6 of 9 tests; app, 3 tests, 26 assertions (twins swap grids; the keyboard's table loses its grid).
+
+Not changed: `TableGridView.cellTextChanged` and `TableCellView.configure` still compare with `String` equality, so a cell retyped
+in another normalisation is not written back; that is older than this change.
+
 ### E4. `[TOC]` card: draw what is visible, and shrink its surface
 
 (a) `draw` works out the rows from the dirty rect (rows are a fixed height) and measures only those. Expected: 0.47 → under 0.1 ms a

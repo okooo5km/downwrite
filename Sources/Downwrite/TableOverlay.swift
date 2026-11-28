@@ -171,42 +171,56 @@ final class TableOverlay {
     func sync() {
         guard let tv = textView else { return }
         if coordinator.sourceMode { shelve(); consumePendingFocus(); return }
-        if let kept = shelved {
-            // Back from the source view: the grids are the ones that were here, and below each is compared with its table as after
-            // any edit. `lastSignature` is still what they were measured with, so a font changed meanwhile measures them all.
-            grids = kept
-            shelved = nil
-        }
+        // Back from the source view the grids are the ones that were here, compared with the tables as after any edit (where they
+        // were is not known any more). `lastSignature` is still what they were measured with, so a font changed meanwhile measures all.
+        let returning = shelved != nil
+        let old = shelved ?? grids
+        shelved = nil
         let blocks = gridBlocks
-        while grids.count > blocks.count {
-            let gone = grids.removeLast()
-            // Do not leave the window without a first responder when the focused grid disappears.
-            if gone.hasFocus { tv.window?.makeFirstResponder(tv) }
-            gone.removeFromSuperview()
+        // Which grid each table keeps (`TableMatching`): the one that showed it, wherever the edit moved it.
+        let pairs: [Int?]
+        if matchesGridsByTable {
+            pairs = TableMatching.match(old: old.map { TableMatching.Old(model: $0.model, range: returning ? nil : $0.sourceRange) },
+                                        new: blocks.compactMap { b in b.model.map { TableMatching.New(model: $0, location: b.range.location) } },
+                                        edit: returning ? nil : editSinceLastSync)
+        } else {
+            pairs = blocks.indices.map { $0 < old.count ? $0 : nil }
         }
-        recolourIfOnlyThePaletteChanged()             // (colours only: nothing below finds a grid to measure because of it)
-        let signature = currentSignature
-        let restyle = signature != lastSignature
-        lastSignature = signature
+        var next: [TableGridView] = []
+        var created = Set<ObjectIdentifier>()
         for (k, block) in blocks.enumerated() {
             guard let model = block.model else { continue }
-            let grid: TableGridView
-            var created = false
-            if k < grids.count {
-                grid = grids[k]
+            if k < pairs.count, let i = pairs[k] {
+                next.append(old[i])
             } else {
                 // Not in the text view until it is placed near the screen (`updateAttachment`): a grid in the window is drawn into its own
                 // backing store at the next display wherever it is, and drawing all 25 grids of `bench.md` at once on opening was a
                 // 225 MB peak of surfaces.
-                grid = TableGridView(overlay: self, model: model)
-                grids.append(grid)
-                created = true
+                let grid = TableGridView(overlay: self, model: model)
+                created.insert(ObjectIdentifier(grid))
+                next.append(grid)
             }
+        }
+        let kept = Set(next.map(ObjectIdentifier.init))
+        for gone in old where !kept.contains(ObjectIdentifier(gone)) {
+            // Do not leave the window without a first responder when the focused grid disappears.
+            if gone.hasFocus { tv.window?.makeFirstResponder(tv) }
+            gone.removeFromSuperview()
+        }
+        grids = next
+        recolourIfOnlyThePaletteChanged()             // (colours only: nothing below finds a grid to measure because of it)
+        let signature = currentSignature
+        let restyle = signature != lastSignature
+        lastSignature = signature
+        let width = availableWidth
+        for (k, block) in blocks.enumerated() where k < grids.count {
+            guard let model = block.model else { continue }
+            let grid = grids[k]
             grid.order = k
+            grid.sourceRange = block.range
             grid.isHidden = block.firstLine == coordinator.sourceTableFirstLine || hiddenLines.contains(block.firstLine)
-            // Typing elsewhere re-analyses the document on every keystroke: leave untouched tables alone.
-            let width = availableWidth
-            if grid.model != model || restyle || created {
+            // Typing elsewhere re-analyses the document on every keystroke: leave untouched tables alone, wherever they moved.
+            if restyle || created.contains(ObjectIdentifier(grid)) || !grid.model.hasSameUnits(as: model) {
                 grid.apply(model: model, forceRestyle: restyle)
                 grid.relayout(maxTableWidth: width)
             } else if abs(grid.maxTableWidth - width) > 0.5 {
@@ -215,6 +229,18 @@ final class TableOverlay {
         }
         highlightSelection()
         consumePendingFocus()
+    }
+
+    /// Test seam: false pairs grids with tables by their order alone, as before (a table added or removed above measured every later one).
+    var matchesGridsByTable = true
+
+    /// What the text view's storage was edited by since the last sync, as one replacement in the text the grids' `sourceRange`s are
+    /// in (nil: not known, the places are not compared). No edit recorded is the same text.
+    private var editSinceLastSync: TableMatching.Edit? {
+        let tracker = coordinator.editedSinceStyle
+        guard let edited = tracker.range else { return TableMatching.Edit(range: NSRange(location: 0, length: 0), newLength: 0) }
+        guard edited.length >= tracker.delta else { return nil }
+        return TableMatching.Edit(range: NSRange(location: edited.location, length: edited.length - tracker.delta), newLength: edited.length)
     }
 
     /// The grids of the formatted view while the source view shows (nil: it does not). The source view has no grids (`grids` is empty:

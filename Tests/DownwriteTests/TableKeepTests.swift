@@ -57,13 +57,13 @@ final class TableKeepTests: XCTestCase {
         func close(_ x: [CGFloat], _ y: [CGFloat]) -> Bool { x.count == y.count && zip(x, y).allSatisfy { abs($0 - $1) <= 0.01 } }
         var cells = 0
         for (k, (mine, theirs)) in zip(a.grids, b.grids).enumerated() {
-            XCTAssertTrue(mine.model == theirs.model, "\(what): grid \(k) shows its table", file: file, line: line)
+            XCTAssertTrue(mine.model.hasSameUnits(as: theirs.model), "\(what): grid \(k) shows its table", file: file, line: line)
             XCTAssertEqual(mine.order, k, "\(what): grid \(k)'s order", file: file, line: line)
             let same = close(mine.columnWidths, theirs.columnWidths) && close(mine.rowHeights, theirs.rowHeights)
                 && abs(mine.totalHeight - theirs.totalHeight) <= 0.01 && abs(mine.frame.minY - theirs.frame.minY) <= 0.01
                 && abs(mine.frame.height - theirs.frame.height) <= 0.01 && abs(mine.frame.width - theirs.frame.width) <= 0.01
             XCTAssertTrue(same, "\(what): grid \(k)\n  \(geometry(mine))\n  \(geometry(theirs))", file: file, line: line)
-            XCTAssertEqual(mine.isAsleep, theirs.isAsleep, "\(what): grid \(k) asleep", file: file, line: line)
+            // (Not which grids sleep: a grid out of the view sleeps a screen further out than it wakes, so that follows the scrolling.)
             XCTAssertEqual(mine.superview != nil, theirs.superview != nil, "\(what): grid \(k) attached", file: file, line: line)
             guard !mine.isAsleep, !theirs.isAsleep else { continue }
             for (x, y) in zip(mine.cells.joined(), theirs.cells.joined()) {
@@ -209,5 +209,199 @@ final class TableKeepTests: XCTestCase {
         settle(h)
         XCTAssertGreaterThan(gridMeasures(overlay.counts) - gridMeasures(inSource), 15)
         assertLikeAFreshEditor(h, "a column width changed in the source view")
+    }
+
+    // MARK: E3b, a grid moves with its table
+
+    private func insert(_ h: EditorHarness, _ text: String, at offset: Int) {
+        h.textView.insertText(text, replacementRange: NSRange(location: offset, length: 0))
+    }
+
+    private func delete(_ h: EditorHarness, _ range: NSRange) { h.textView.insertText("", replacementRange: range) }
+
+    private static let pastedTable = "| pasted | table |\n| --- | --- |\n| with | **four** cells |\n\n"
+
+    /// Lines pasted above tables, with a table among them, and the paste undone: every table that was there keeps its grid and what
+    /// it measured, and only the pasted table is measured.
+    func testATablePastedAboveMeasuresOnlyItself() throws {
+        let h = harness()
+        let overlay = h.coordinator.tableOverlay!
+        let grids = overlay.grids
+        XCTAssertGreaterThan(grids.filter(\.isAsleep).reduce(0) { $0 + $1.keptSleepingTexts }, 0)
+        let before = grids.map(geometry), keptTexts = grids.map(\.keptSleepingTexts)
+        let counts = overlay.counts
+        // In front of the heading of part 3: tables 0 to 2 stay, 3 to 24 move down.
+        let at = h.index(of: "## Part 3\n")
+        insert(h, "Pasted line one.\n\nPasted line two.\n\n" + Self.pastedTable, at: at)
+        XCTAssertEqual(overlay.grids.count, grids.count + 1)
+        XCTAssertTrue(overlay.grids[..<3].elementsEqual(grids[..<3], by: ===), "the tables above keep their grids")
+        XCTAssertTrue(overlay.grids[4...].elementsEqual(grids[3...], by: ===), "the tables below keep theirs, one place on")
+        XCTAssertFalse(grids.contains { $0 === overlay.grids[3] }, "the pasted table has a new grid")
+        var wanted = counts
+        wanted.asleepMeasures += 1                      // (the pasted table, far from the screen)
+        wanted.asleepStylings += 4
+        wanted.asleepLayouts = overlay.counts.asleepLayouts
+        wanted.cellAnalyses += 4
+        wanted.cellStylings += 4
+        XCTAssertEqual(overlay.counts.asleepLayouts - counts.asleepLayouts, 4, "its four cells laid out")
+        XCTAssertEqual(overlay.counts, wanted, "the pasted table is measured and no other")
+        XCTAssertEqual(grids.map(\.keptSleepingTexts), keptTexts)
+        for (k, grid) in grids.enumerated() {
+            var was = before[k]
+            was.frame = grid.frame                       // (the frame follows at the next reposition)
+            XCTAssertEqual(geometry(grid), was, "grid \(k) keeps every size")
+        }
+        assertLikeAFreshEditor(h, "a table pasted above")
+        XCTAssertEqual(overlay.counts.asleepMeasures, wanted.asleepMeasures, "nor once placed")
+
+        // Undone: the pasted table's grid goes and every other is where it was, unmeasured.
+        let settled = overlay.counts
+        try XCTUnwrap(h.textView.undoManager).undo()
+        XCTAssertEqual(h.textView.string, Self.text)
+        XCTAssertTrue(overlay.grids.elementsEqual(grids, by: ===), "the same grids")
+        XCTAssertEqual(overlay.counts.asleepMeasures, settled.asleepMeasures)
+        XCTAssertEqual(overlay.counts.asleepStylings, settled.asleepStylings)
+        XCTAssertEqual(overlay.counts.asleepLayouts, settled.asleepLayouts)
+        // (Undo scrolls to where the paste was: the grids that come near the screen wake, which measures each once with its own cells.)
+        let woken = overlay.counts.wakes - settled.wakes
+        XCTAssertEqual(overlay.counts.awakeMeasures - settled.awakeMeasures, woken, "no awake grid measured but the ones that woke")
+        XCTAssertLessThanOrEqual(overlay.counts.cellAnalyses - settled.cellAnalyses, woken * GridSleepTests.cellsPerTable)
+        assertLikeAFreshEditor(h, "the paste undone")
+        // (Undo scrolls to where the paste was, so other grids are awake now: every size and frame, not who sleeps.)
+        func sizes(_ g: Geometry) -> Geometry { var g = g; g.asleep = false; return g }
+        XCTAssertEqual(grids.map(geometry).map(sizes), before.map(sizes), "every size and frame as before the paste")
+    }
+
+    /// A table removed in the middle, and the removal undone: the others keep their grids; the one that comes back is measured.
+    func testATableRemovedAboveMeasuresNoOtherTable() throws {
+        let h = harness()
+        let overlay = h.coordinator.tableOverlay!
+        let grids = overlay.grids
+        let counts = overlay.counts
+        let start = h.index(of: "| item 5 ") - ("| Name | Count | Note | Tag |\n| --- | ---: | :---: | :--- |\n" as NSString).length
+        let end = h.index(of: "## Part 6\n")
+        XCTAssertEqual((h.textView.string as NSString).substring(with: NSRange(location: start, length: 6)), "| Name")
+        delete(h, NSRange(location: start, length: end - start))
+        XCTAssertEqual(overlay.grids.count, grids.count - 1)
+        XCTAssertTrue(overlay.grids.elementsEqual(grids[..<5] + grids[6...], by: ===), "every other table keeps its grid")
+        XCTAssertEqual(overlay.counts, counts, "nothing measured, styled or woken")
+        assertLikeAFreshEditor(h, "a table removed")
+        let settled = overlay.counts
+        try XCTUnwrap(h.textView.undoManager).undo()
+        XCTAssertEqual(h.textView.string, Self.text)
+        XCTAssertEqual(overlay.grids.count, grids.count)
+        XCTAssertTrue((overlay.grids[..<5] + overlay.grids[6...]).elementsEqual(grids[..<5] + grids[6...], by: ===))
+        XCTAssertEqual(overlay.counts.asleepMeasures - settled.asleepMeasures, 1, "the table that came back")
+        XCTAssertEqual(overlay.counts.asleepStylings - settled.asleepStylings, GridSleepTests.cellsPerTable)
+        assertLikeAFreshEditor(h, "the removal undone")
+    }
+
+    private static let twin = "| Name | Qty |\n| :--- | ---: |\n| apple | 3 |\n| pear | 12 |\n"
+    /// Two tables with the same cells, text around them, and a third that differs.
+    private static let twins = "# Twins\n\nFirst paragraph.\n\n" + twin + "\nBetween the two.\n\n" + twin + "\nAfter both.\n\n| other | table |\n| --- | --- |\n| x | y |\n\nThe end.\n"
+
+    /// Two tables with the same cells: each keeps its own grid through edits above, between and below them; the one with the
+    /// keyboard keeps its cell, selection and marked text, and the other never gets them.
+    func testTwoTablesWithTheSameCellsKeepTheirOwnGrids() throws {
+        let h = harness(Self.twins)
+        let overlay = h.coordinator.tableOverlay!
+        XCTAssertEqual(overlay.grids.count, 3)
+        let first = overlay.grids[0], second = overlay.grids[1], third = overlay.grids[2]
+        XCTAssertTrue(first.model.hasSameUnits(as: second.model))
+        XCTAssertFalse(first.isAsleep || second.isAsleep)
+        second.focus(TableCellPosition(row: 2, column: 0), selection: NSRange(location: 1, length: 2))
+        let cell = second.cells[2][0]
+        XCTAssertTrue(h.window.firstResponder === cell)
+        func check(_ what: String, file: StaticString = #filePath, line: UInt = #line) {
+            XCTAssertTrue(overlay.grids.count == 3 && overlay.grids[0] === first && overlay.grids[1] === second && overlay.grids[2] === third, "\(what): each table its own grid", file: file, line: line)
+            XCTAssertTrue(h.window.firstResponder === cell, "\(what): the same cell has the keyboard", file: file, line: line)
+            XCTAssertTrue(second.hasFocus && !first.hasFocus && !third.hasFocus, "\(what): the second table and no other", file: file, line: line)
+            XCTAssertEqual(second.focusedPosition, TableCellPosition(row: 2, column: 0), "\(what)", file: file, line: line)
+            XCTAssertEqual(cell.selectedRange(), NSRange(location: 1, length: 2), "\(what): the selection", file: file, line: line)
+            XCTAssertEqual(cell.string, "pear", "\(what)", file: file, line: line)
+            XCTAssertFalse(first.cells.joined().contains { $0.selectedRange().length > 0 }, "\(what): no selection in the first", file: file, line: line)
+        }
+        check("at first")
+        let counts = overlay.counts
+        insert(h, "A line above both.\n\n", at: h.index(of: "First paragraph."))
+        check("a line above both")
+        insert(h, "A line between.\n\n", at: h.index(of: "Between the two."))
+        check("a line between them")
+        insert(h, "A line below.\n\n", at: h.index(of: "After both."))
+        check("a line below both")
+        insert(h, Self.pastedTable, at: h.index(of: "The end."))
+        XCTAssertTrue(overlay.grids.count == 4 && overlay.grids[0] === first && overlay.grids[1] === second && overlay.grids[2] === third)
+        try XCTUnwrap(h.textView.undoManager).undo()
+        check("a table added at the end and removed")
+        XCTAssertEqual(overlay.counts.awakeMeasures, counts.awakeMeasures, "neither twin measured by any of it")
+        XCTAssertEqual(overlay.counts.cellAnalyses - counts.cellAnalyses, 4, "only the pasted table's cells analysed")
+
+        // Marked text (an input method composing) in the second table's cell survives an edit above.
+        cell.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0), replacementRange: NSRange(location: 4, length: 0))
+        XCTAssertTrue(cell.hasMarkedText())
+        insert(h, "More above.\n\n", at: h.index(of: "First paragraph."))
+        XCTAssertTrue(overlay.grids[0] === first && overlay.grids[1] === second)
+        XCTAssertTrue(cell.hasMarkedText() && h.window.firstResponder === cell, "still composing in the same cell")
+        XCTAssertFalse(first.cells.joined().contains { $0.hasMarkedText() })
+        cell.unmarkText()
+        settle(h)
+        XCTAssertEqual(overlay.layoutProblems(), [], h.geometryReport())
+    }
+
+    /// The first of two tables with the same cells is deleted while the second has the keyboard: the survivor is the second, with
+    /// its grid, cell and selection. Undone, the first comes back with a grid of its own and takes nothing from the second.
+    func testDeletingTheFirstOfTwoTablesWithTheSameCellsKeepsTheSecondsGrid() throws {
+        let h = harness(Self.twins)
+        let overlay = h.coordinator.tableOverlay!
+        let first = overlay.grids[0], second = overlay.grids[1], third = overlay.grids[2]
+        second.focus(TableCellPosition(row: 1, column: 1), selection: NSRange(location: 0, length: 1))
+        let cell = second.cells[1][1]
+        XCTAssertTrue(h.window.firstResponder === cell)
+        let start = h.index(of: Self.twin), end = h.index(of: "Between the two.")
+        delete(h, NSRange(location: start, length: end - start))
+        XCTAssertEqual(overlay.grids.count, 2)
+        XCTAssertTrue(overlay.grids[0] === second && overlay.grids[1] === third, "the survivor keeps the grid it had")
+        XCTAssertNil(first.superview, "the deleted table's grid is gone")
+        XCTAssertTrue(h.window.firstResponder === cell && second.hasFocus, "and the keyboard")
+        XCTAssertEqual(cell.selectedRange(), NSRange(location: 0, length: 1))
+        XCTAssertEqual(second.order, 0)
+        settle(h)
+        XCTAssertEqual(overlay.layoutProblems(), [], h.geometryReport())
+
+        try XCTUnwrap(h.textView.undoManager).undo()
+        XCTAssertEqual(h.textView.string, Self.twins)
+        XCTAssertEqual(overlay.grids.count, 3)
+        XCTAssertTrue(overlay.grids[1] === second && overlay.grids[2] === third, "undone: the second is the second again")
+        XCTAssertFalse(overlay.grids[0] === second)
+        XCTAssertTrue(h.window.firstResponder === cell && second.hasFocus && !overlay.grids[0].hasFocus, "the table that came back takes no keyboard")
+        XCTAssertEqual(cell.selectedRange(), NSRange(location: 0, length: 1))
+        h.window.makeFirstResponder(h.textView)
+        h.textView.setSelectedRange(NSRange(location: 0, length: 0))
+        assertLikeAFreshEditor(h, "the first twin deleted and brought back")
+    }
+
+    /// Typing in a cell of one of two tables with the same cells: that table keeps its grid and the keyboard, the twin is untouched.
+    func testATableEditedInPlaceKeepsItsGridAndItsTwinIsUntouched() {
+        let h = harness(Self.twins)
+        let overlay = h.coordinator.tableOverlay!
+        let first = overlay.grids[0], second = overlay.grids[1], third = overlay.grids[2]
+        second.focus(TableCellPosition(row: 1, column: 0), atEnd: true)
+        let cell = second.cells[1][0]
+        let firstCells = Array(first.cells.joined())
+        cell.insertText("s", replacementRange: cell.selectedRange())
+        XCTAssertTrue(overlay.grids.count == 3 && overlay.grids[0] === first && overlay.grids[1] === second && overlay.grids[2] === third)
+        XCTAssertEqual(second.model.cell(1, 0), "apples")
+        XCTAssertEqual(first.model.cell(1, 0), "apple", "the twin's table is as it was")
+        XCTAssertTrue(h.window.firstResponder === cell && second.hasFocus && !first.hasFocus)
+        XCTAssertEqual(cell.selectedRange(), NSRange(location: 6, length: 0))
+        XCTAssertTrue(Array(first.cells.joined()).elementsEqual(firstCells, by: ===))
+        XCTAssertTrue(h.textView.string.contains("| apples") && h.textView.string.contains("| apple "), h.textView.string)
+        // Typed back: the two are twins again, and each still has its own grid.
+        cell.deleteBackward(nil)
+        XCTAssertTrue(first.model.hasSameUnits(as: second.model))
+        XCTAssertTrue(overlay.grids[0] === first && overlay.grids[1] === second && h.window.firstResponder === cell)
+        h.window.makeFirstResponder(h.textView)
+        h.textView.setSelectedRange(NSRange(location: 0, length: 0))
+        assertLikeAFreshEditor(h, "a twin edited in place")
     }
 }
