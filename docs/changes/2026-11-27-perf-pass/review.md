@@ -171,8 +171,8 @@ With the switch OFF: 23–24 ms at 1,788 lines. Target ≤ 3 ms: met. Target "un
 (1.45× to 3,041). What still grows is measured: the highlight line table rebuilt per key (+0.25 ms), `StyleChange`
 (+0.16 ms), AppKit's display invalidation (+0.25 ms). Glyph generation does not grow.
 
-**Not measured: the real app.** The typing check with synthesised keys (switch ON against OFF, frame log) was held back
-because the maintainer was using the machine. The per-key cost of SwiftUI's document binding shows only there.
+These are in-process numbers from a test window, which has no SwiftUI around the editor. The real app was measured
+afterwards (see *The real app* below) and told a different story.
 
 ## The gate
 
@@ -215,9 +215,56 @@ the code); `footnoteWindow` and `refWindow` reached the window in only 0.1–0.2
 - A debug test process reached 39 GB during development (an uncommitted design: whole-document attribute fixing through a
   Swift `NSTextStorage` subclass). Committed code uses that subclass only for restyles of at most 16,384 characters; that
   this bounds memory in every case is argued, not proven.
-- No `ci-local` run and no real-app typing measurement on this branch head yet.
+
+## The real app (release, bench.md, 300 synthesised keys at 15 per second in a prose paragraph, 120 Hz, load 1.3–2.2)
+
+The first real-app run showed that the in-process probes had missed the largest cost of a keystroke, on `main` and
+independent of the switch: the status pill rebuilt `DocumentStats` (word and character counts of the whole document) in its
+`body` on every key, about 14 ms on the main thread, and SwiftUI compared two document-long strings and ran the window's
+scene body and `updateNSView` per key. Fixed in 90b56ad (the pill observes a model the editor feeds; the count runs 200 ms
+after the last edit on a background queue, at once on open and reload) and fe685b7, 3113e06, c49d75e (the scene's input
+is a `DocumentHandle` compared by which load of the document it is, never by its text, so a key runs no SwiftUI body of
+the window; a revert or reload is a new load).
+
+| | switch ON, before | switch ON, after | switch OFF, before | switch OFF, after |
+|---|---|---|---|---|
+| main thread busy per key | 21.0 ms | 6.1 ms | 38.9 ms | 23.9 ms |
+| process CPU per key | 29.5 ms | 11.4 ms | 44.9 ms | 28.8 ms |
+| display-link interval, median | 11.2 ms | 8.33 ms | 20.3 ms | 8.34 ms |
+| P95 / worst | 25.8 / 60 ms | 15.3 / 47 ms | 32.1 / 93 ms | 35.4 / 42 ms |
+| intervals over 12.5 ms | 35 % | 11.2 % | 85 % | 36.8 % |
+
+"Before" is 9cde14c (incremental analysis in, the pill and scene not yet fixed); for comparison `main` types like
+"switch OFF, before". Targets for this step were 4 ms per key and under 5 % of intervals over 12.5 ms: not met (6.1 ms,
+11.2 %). What is left per key with the switch on, from a 1 ms sample: Core Animation commit and display 2.1 ms, restyle
+1.3 ms, incremental analysis 1.2 ms, insertion 0.9 ms, `DocumentGroup`'s own SwiftUI work 0.6 ms. One run was discarded
+(the first launch after a rebuild: the keys never reached the document) and replaced.
+
+User-visible: the word count in the pill now changes about 200 ms after typing stops, not on every key.
+
+## Tests on the head (c49d75e)
+
+- `scripts/ci-local.sh --no-e2e`: inside its limit; Core 1,220 and Diagrams 104 tests green; app 838 tests, 5 failing, all
+  known environment failures on this Mac (`DrawingTests.testCopyControlIsDrawnInEveryBuiltInTheme`, four ImageDrop/ImagePaste
+  flow tests that compare English menu titles on a Chinese system). `ImageIntakeTests.testWritersRacing…` passes.
+- The always-on oracle test took 285 s in a debug build and made `ci-local` time out; it is now 850 edits in 21 s, the
+  8,000-edit version and the 500,000-edit gate are env-gated (`DW_FUZZ`).
+- Real-app self-test on the measuring copy: saving and every external-change reload step pass; the 7 failures are the
+  focused-scene steps that fail the same way on the base build.
+- A correction recorded in plan.md: one agent's mutation script cut its output to 8 lines and reported two checks as
+  uncovered that were covered; fixed, both re-checked. The earlier "18 of 22 compares survive alone" table (stage 4,
+  another agent, another script) was not re-verified.
+- The `>`-is-not-a-cut check: 500,000 biased edits without it found no difference; kept as defence in depth.
+
+## Hand checks owed (automation cannot reach them)
+
+- File ▸ Revert To ▸ Browse All Versions, and quitting with a document window open then relaunching (state restoration):
+  both now go through `DocumentHandle`; the method they end in is exercised by the self-test, the UI is not.
+- Type in a long document with the switch on (`defaults write com.derrickwheals.Downwrite incrementalAnalysis -bool true`,
+  relaunch) and with it off.
 
 ## Recommendation
 
-Merge with the switch OFF only after `ci-local --no-e2e` on the head; turn the switch ON by default only after the
-real-app typing check and a hand test by the maintainer (`defaults write <bundle id> incrementalAnalysis -bool true`).
+Merge with the switch OFF. The status pill and scene fixes, the four bug fixes above and the incremental restyle are active
+either way. Turn the switch ON by default after the maintainer's hand test; with it on, a document that has any link
+reference definition still pays the full analysis (about 20 ms per key at this size).
