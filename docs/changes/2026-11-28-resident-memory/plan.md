@@ -291,11 +291,18 @@ over 12.5 ms after the first toggle. If the rest is SwiftUI's, say so.
 Open question for the maintainer: whether the copy they saw it on was built before the perf pass, where a
 toggle did re-place everything.
 
+Closed (2026-11-28): the maintainer did not remember which copy it was and accepted the measurement. B1 was not done; the 40 ms first
+toggle is looked at only if something nearby is being changed anyway.
+
 ## C. Everyday operations (list only)
 
-`docs/changes/2026-11-28-resident-memory/operations.md` holds the table. Not fixed in this change except the sidebar.
+`docs/changes/2026-11-28-resident-memory/operations.md` holds the table. Nothing in it is fixed in this change. Decided afterwards: every
+operation whose longest main-thread block is 70 ms or more is to be fixed, export last, in a change of its own with its own plan,
+after the common cause has been sampled.
 
 ## Order
 
 A1 (Opus implements, main session reviews every diff) → measure memory, scroll, resize, first screen, typing → B1 → A2 → review.md.
 One build at a time.
+
+As it went: A1 → measure → A1b (scroll) → measure → A1c (resize) → measure → A2 (found, not removed) → review.md. B1 dropped.
