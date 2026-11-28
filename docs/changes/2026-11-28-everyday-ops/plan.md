@@ -710,12 +710,88 @@ measurement; `PerfProbeTests.testLiveResizeBelowColumn`.
   a layout after the drag ends reports its completion and `layoutManager(_:didCompleteLayoutFor:atEnd:)` schedules a reposition
   that is no longer held to the reach. The existing test is the one that guards the line. Not strengthened here.
 
+#### E5b (spike, dropped: criteria 1, 2 and 3 fail)
+
+Tried 2026-11-28, about 15 minutes of the two hours: the measurements below settled it before any product code was written. No
+code and no test is kept; the probes were temporary (`PerfProbeTests`, reverted). Debug build, CPU ms, `bench.md` (86,258 units,
+69,769 pt tall at 720 pt).
+
+**What TextKit 1 does.** A bare text system (the editor's styled text in a plain `NSLayoutManager`, one container, no text view,
+no delegate), the container's width stepped 720 → 698 → 720 in 2 pt steps, each step asking for the line of one character and
+the 800 pt below it:
+
+| per step (median of 44) | contiguous | non-contiguous |
+|---|---|---|
+| character in the middle | 17.5 | 1.9 |
+| character 600 from the end | 32.4 | 0.29 |
+| first character not laid out after the step | the end of what was asked | 0 (the prefix is a hole) |
+
+So yes: with `allowsNonContiguousLayout` a width change does not lay out the prefix; the range asked for is laid out alone. But:
+
+- **The position of that range is an estimate, and a poor one here.** The middle character sits at y 9,436 while the prefix is
+  a hole (36,350 laid out), the last screen at 18,732 (69,478), and the used height is 21,866 for a text 69,946 tall: TextKit
+  estimates the unlaid text from its length, and this text keeps much of its height in paragraph spacing (the rooms of cards
+  and grids) and little in hidden lines. TextKit 1 has no way to be told a height for text that is not laid out.
+- **Switching it off throws the whole layout away.** After `allowsNonContiguousLayout = false` the first character not laid out
+  is 0 even when everything was laid out a moment before, and the layout that follows is a full one (32.3 ms bare, where a
+  step in the middle is 17.5). The end of the drag therefore always costs one layout of the whole document at once.
+
+**What `NSTextView` does on top (the editor in a test window, view in the middle, 780 → 758 → 780 pt, the anchor the first
+visible character, non-contiguous from `viewWillStartLiveResize`).** AppKit anchors by itself: every time the used rect is
+recalculated (`_recalculateUsageForTextContainerAtIndex:` → `_resizeTextViewForTextContainer:`, that is on every hole filled)
+it resizes the text view and calls `_scrollRangeToVisible:` to keep the first visible range where it was; before any anchoring
+of ours the anchored character was within 0.6 pt of its place at every step (0.5 after ours; the clip origin lands on half
+points). The price is in the same call: each of those scrolls posts the clip view's bounds change, which our observers answer
+(`TableOverlay.updateAttachment`: 176 grid wakes in 44 steps, against 1), and the overlays place every card from the start of
+the document up to the reach, each one filling a hole above the view, moving the estimate, and starting the round again.
+
+| in the middle, per step (median of 42) | contiguous (today) | non-contiguous |
+|---|---|---|
+| the window's `setFrame` | 0.5 | 30.4 |
+| layout of the prefix (whoever asks first) | 24.3 | none as such |
+| `DiagramOverlay.reposition` | 1.9 | 37.0 |
+| `TableOverlay.reposition` | 0.5 | 16.1 |
+| the run loop after it | 7.3 | 43.0 |
+| **step total** | **35.1** | **132.2** |
+| at the end of the document, step total | 52.6 | 131.9 |
+| text view's height during the drag | 69,769 | 46,271–46,605 |
+| scroller knob | 0.5000 throughout | 0.7774–0.7790 |
+| restoring contiguous layout at the end (full layout, anchored again) | not needed | 61.3 (end of document: 46.8) |
+| `viewDidEndLiveResize` and the turns after it | 16.7 | 10.8 |
+
+The same where rooms change (780 → 620 → 780 in 8 pt steps): 72.9 ms a step contiguous, 144.4 non-contiguous, the height
+alternating between about 49,000 and 75,000 from step to step (knob 0.50 ↔ 0.79) as the full layout after a restyle comes and goes.
+
+**Criteria.**
+
+1. Gain: **fails** as the editor stands (132 ms a step against 35.1 in the middle, 131.9 against 52.6 at the end: nearly four
+   times worse). The gain TextKit offers (1.9 against 17.5 bare) is reachable only with every overlay placing from a screen
+   above the view instead of from the start, the bounds observers held during the drag, and the room restyle's full layout
+   rethought: a second placement rule in four overlays for the drag alone, which is the propping-up the spike excludes.
+2. Nothing visible moves: the anchored character **holds** (0.35 pt at most in the middle, 0.50 at the end, 24 steps printed).
+   The scroller **fails**: on the first step the document's height goes from 69,769 to 46,271 and the knob from 0.500 to 0.777,
+   and back on release; with the prefix really left unlaid the height would be nearer 22,000. Inherent in the estimate, not
+   fixable from outside TextKit short of freezing the scroller during the drag.
+3. The frame that restores contiguous layout: **fails** in the middle, 61.3 ms plus the 10.8 of the end of the drag against a
+   worst step of 35.1 today (37.1 in E5a's run); at the end of the document 46.8 against 52.6, which would pass. It cannot be
+   made smaller: the switch itself discards the layout. (Laying out only the prefix in that frame and leaving the rest to
+   background layout, as at opening, would be about one of today's steps; not tried, since 1 and 2 fail without it.)
+4. After the drag: in these runs the anchored character was at its place after the restore (drift 0.0) and no overlay reported
+   a problem; not compared with a fresh editor line by line, the spike having failed before that.
+5. Cards against a contiguous twin during the drag: not measured.
+6. Typing: nothing was changed. 7: no TextKit exception; `textLayoutManager` not touched.
+
+**So:** contiguous layout stays during a live resize, and the floor of a step below the column width stays the layout of the
+text above the view (24–27 ms in the middle of `bench.md` and 46 at its end, in a debug build). The same answer holds for
+font size, line height and column width (E6): the estimate and the discarded layout do not depend on what changed the geometry.
+
 ### E6. What stays, said plainly
 
 - Font size, line height and column width change every line's geometry: the prefix must be laid out again (55–90 ms in the middle
   of bench.md, nothing at the top). After E1 and E3: line height about 75 ms, column width about 65, font about 130. Under 70 only
-  near the top of a document. The alternative (a non-contiguous layout whenever the user is not typing) is the E5 spike's question;
-  if that spike holds for resize it is tried for these three, with the same kill criteria, before the change is closed.
+  near the top of a document. The alternative (a non-contiguous layout whenever the user is not typing) was the E5 spike's question;
+  the spike did not hold (E5b: the height estimate moves the scroller, and switching back discards the whole layout), so it is
+  not tried for these three.
 - Undo of delete-all (about 180 ms after E3): the whole text comes back, so analysis, restyle and layout of everything are due once.
   Not pursued further: it is one stall after a deliberate whole-document edit.
 - Paste of 200 lines (about 130 ms): the pasted lines and the prefix are laid out once.
@@ -740,6 +816,9 @@ every commit's diff read by the dispatching session.
 | column width | 99 | about 65 | under 70 |
 | undo of delete-all | 210 | about 180 | about 180 |
 | resize in the middle, worst frame | 136–177 | 30–50 | under 17 |
+
+(E5b did not hold: the "if the spikes hold" figures for font size, line height, column width and the resize's worst frame are
+not reached; those rows stay at the "certain items" column, the resize at one layout of the prefix a step.)
 
 These are estimates from sampled proportions, not promises: each is replaced by a measurement as its item lands, and a row that
 stays at or over 70 ms is reported as not reached with its cause.
