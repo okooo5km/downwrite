@@ -488,3 +488,100 @@ final class GlyphRecorder: NSObject, NSLayoutManagerDelegate {
                                                                    characterIndexes: charIndexes, font: aFont, forGlyphRange: glyphRange)
     }
 }
+
+// MARK: everyday operations (2026-11-28-everyday-ops): the synchronous cost of a change of look, with what it analysed and measured
+
+extension PerfProbeTests {
+    func testLookChanges() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["DW_PERF"] != nil)
+        let text = try String(contentsOfFile: try XCTUnwrap(ProcessInfo.processInfo.environment["DW_PERF_DOC"]), encoding: .utf8)
+        let h = EditorHarness(text: text, size: NSSize(width: 1100, height: 800))
+        closeWhenDone(h)
+        let c = h.coordinator
+        c.tableOverlay.voiceOverOverride = false
+        h.textView.layoutManager!.ensureLayout(for: h.textView.textContainer!)
+        for _ in 0..<60 { RunLoop.current.run(until: Date().addingTimeInterval(0.02)); await Task.yield() }
+        // (The view in the middle of the document, as the real-app measurements have it.)
+        let clip = h.scroll.contentView
+        clip.scroll(to: NSPoint(x: 0, y: max(0, h.textView.frame.height / 2)))
+        h.scroll.reflectScrolledClipView(clip)
+        for _ in 0..<60 { RunLoop.current.run(until: Date().addingTimeInterval(0.02)); await Task.yield() }
+        let base = EditorSettings(font: .avenirNext, size: 17, lineHeight: 1.45, width: 720)
+        func run(_ name: String, _ steps: [() -> Void]) async {
+            var cpu: [Double] = []
+            var note = ""
+            for round in 0..<7 {
+                for step in steps {
+                    let analyses = c.fullAnalyses + c.incrementalAnalyses, counts = c.tableOverlay.counts
+                    let t0 = threadCPUSeconds()
+                    step()
+                    let dt = threadCPUSeconds() - t0
+                    let after = c.tableOverlay.counts
+                    note = "analyses=\(c.fullAnalyses + c.incrementalAnalyses - analyses) gridMeasures=\(after.asleepMeasures - counts.asleepMeasures)+\(after.awakeMeasures - counts.awakeMeasures) asleepStylings=\(after.asleepStylings - counts.asleepStylings) cellStylings=\(after.cellStylings - counts.cellStylings) cellAnalyses=\(after.cellAnalyses - counts.cellAnalyses)"
+                    if round >= 1 { cpu.append(dt) }
+                    for _ in 0..<8 { RunLoop.current.run(until: Date().addingTimeInterval(0.01)); await Task.yield() }
+                }
+            }
+            let s = cpu.sorted()
+            print(String(format: "PROBE: %@ cpu_ms median=%.1f min=%.1f max=%.1f n=%d | last step: %@", name, s[s.count / 2] * 1000, s[0] * 1000, s[s.count - 1] * 1000, s.count, note))
+        }
+        print("PROBE: grids=\(c.tableOverlay.grids.count) awake=\(c.tableOverlay.grids.filter { !$0.isAsleep }.count) lines=\(c.analysis.lines.count)")
+        func settings(_ change: (inout EditorSettings) -> Void) -> EditorSettings { var s = base; change(&s); return s }
+        await run("appearance", [
+            { h.window.appearance = NSAppearance(named: .darkAqua); c.appearanceDidChange() },
+            { h.window.appearance = NSAppearance(named: .aqua); c.appearanceDidChange() },
+        ])
+        await run("theme", [
+            { c.update(text: h.textView.string, settings: settings { $0.lightTheme = "catppuccin-latte" }) },
+            { c.update(text: h.textView.string, settings: base) },
+        ])
+        await run("fontSize", [
+            { c.update(text: h.textView.string, settings: settings { $0.size = 18 }) },
+            { c.update(text: h.textView.string, settings: base) },
+        ])
+        await run("lineHeight", [
+            { c.update(text: h.textView.string, settings: settings { $0.lineHeight = 1.6 }) },
+            { c.update(text: h.textView.string, settings: base) },
+        ])
+        await run("columnWidth", [
+            { c.update(text: h.textView.string, settings: settings { $0.width = 640 }) },
+            { c.update(text: h.textView.string, settings: base) },
+        ])
+        var on: [Double] = [], off: [Double] = []
+        for _ in 0..<6 {
+            var t0 = threadCPUSeconds(); c.setSourceMode(true); on.append(threadCPUSeconds() - t0)
+            for _ in 0..<8 { RunLoop.current.run(until: Date().addingTimeInterval(0.01)); await Task.yield() }
+            t0 = threadCPUSeconds(); c.setSourceMode(false); off.append(threadCPUSeconds() - t0)
+            for _ in 0..<8 { RunLoop.current.run(until: Date().addingTimeInterval(0.01)); await Task.yield() }
+        }
+        print(String(format: "PROBE: sourceView cpu_ms on median=%.1f off median=%.1f", on.sorted()[3] * 1000, off.sorted()[3] * 1000))
+
+        // What each overlay does when only the palette changes, piece by piece (the calls `refreshPalette` and the pipeline make).
+        var pieces: [String: [Double]] = [:]
+        var notes: [String] = []
+        func piece(_ name: String, _ body: () -> Void) { let t0 = threadCPUSeconds(); body(); pieces[name, default: []].append(threadCPUSeconds() - t0) }
+        for round in 0..<6 {
+            let palette = ThemeCatalog.palette(id: round % 2 == 0 ? ThemeCatalog.defaultDarkID : ThemeCatalog.defaultLightID, for: round % 2 == 0 ? .dark : .light)
+            let renders = DiagramRenderer.shared.renderCount, csv = c.overlay.tableLayoutsMeasured, math = c.mathOverlay.cache.typesetCount
+            c.styler.palette = palette
+            piece("diagram.setPalette") { c.overlay.setPalette(palette) }
+            piece("math.setPalette") { c.mathOverlay.setPalette(palette) }
+            piece("tables.setPalette") { c.tableOverlay.setPalette() }
+            let style = HTMLPageStyle(fontFamily: c.typography.choice.cssFontFamily, fontSize: Double(c.typography.size),
+                                      lineHeight: Double(c.typography.lineHeight) * 1.2, palette: palette)
+            piece("diagram.sync") {
+                c.overlay.sync(blocks: c.analysis.previewBlocks, style: style,
+                               tableStyle: DataTableCardStyle(font: c.typography.font(), lineHeight: c.typography.lineHeight * 1.2))
+            }
+            piece("math.sync") { c.syncMath() }
+            piece("tables.sync") { c.tableOverlay.sync() }
+            piece("toc.sync") { c.tocOverlay.sync(blocks: c.analysis.tocBlocks, rows: c.analysis.tableOfContents.rows) }
+            for _ in 0..<30 { RunLoop.current.run(until: Date().addingTimeInterval(0.02)); await Task.yield() }
+            notes.append("diagramRenders=\(DiagramRenderer.shared.renderCount - renders) csvMeasures=\(c.overlay.tableLayoutsMeasured - csv) mathTypesets=\(c.mathOverlay.cache.typesetCount - math)")
+        }
+        for (name, xs) in pieces.sorted(by: { $0.key < $1.key }) {
+            print(String(format: "PROBE: palette piece %@ cpu_ms median=%.2f max=%.2f", name, xs.sorted()[xs.count / 2] * 1000, (xs.max() ?? 0) * 1000))
+        }
+        print("PROBE: palette pieces, per round: \(notes.joined(separator: " | "))")
+    }
+}

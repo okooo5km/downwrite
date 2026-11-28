@@ -6,7 +6,11 @@ import DownwriteCore
 @MainActor
 final class TableOverlay {
     private struct TypingKey: Hashable { var order: Int; var row: Int; var column: Int }
-    private struct StyleSignature: Equatable { var choice: FontChoice; var size: CGFloat; var palette: Palette }
+    /// What the cells were last styled with. The font decides every size; the palette decides none (colours only).
+    private struct StyleSignature: Equatable {
+        var choice: FontChoice; var size: CGFloat; var palette: Palette
+        func sameFont(as other: StyleSignature) -> Bool { choice == other.choice && size == other.size }
+    }
 
     unowned let coordinator: EditorCoordinator
     private weak var textView: EditorTextView?
@@ -72,6 +76,10 @@ final class TableOverlay {
         /// Times the measuring cell laid a cell of a sleeping grid out for its height. A cell whose column kept its width, or whose
         /// one line still fits, is not laid out again.
         var asleepLayouts = 0
+        /// Times any cell view (a grid's own, one made ahead, the measurer) analysed its text (`analyzeTableCell`) and styled it.
+        var cellAnalyses = 0, cellStylings = 0
+        /// Times an awake grid's cells were only given the new colours (`TableGridView.recolour`).
+        var recolours = 0
     }
     var counts = Counts()
 
@@ -169,7 +177,8 @@ final class TableOverlay {
             if gone.hasFocus { tv.window?.makeFirstResponder(tv) }
             gone.removeFromSuperview()
         }
-        let signature = StyleSignature(choice: styler.typography.choice, size: styler.typography.size, palette: styler.palette)
+        recolourIfOnlyThePaletteChanged()             // (colours only: nothing below finds a grid to measure because of it)
+        let signature = currentSignature
         let restyle = signature != lastSignature
         lastSignature = signature
         for (k, block) in blocks.enumerated() {
@@ -212,9 +221,23 @@ final class TableOverlay {
         }
     }
 
-    func setPalette() {
-        lastSignature = nil           // forces a restyle on the next sync
-        grids.forEach { $0.restyleAllCells() }
+    private var currentSignature: StyleSignature {
+        StyleSignature(choice: styler.typography.choice, size: styler.typography.size, palette: styler.palette)
+    }
+
+    /// The styler's palette changed (appearance, theme, an imported theme replaced).
+    func setPalette() { recolourIfOnlyThePaletteChanged() }
+
+    /// A palette decides colours and no size, so when the cells were styled with this font and only the palette differs, nothing is
+    /// analysed, laid out or measured: awake grids give their cells the new colours (`TableGridView.recolour`), sleeping grids keep
+    /// every size they hold, and cells made ahead (styled for the old colours) are given back. A font change, or no style yet, is
+    /// left to `sync`, which styles and measures everything again.
+    private func recolourIfOnlyThePaletteChanged() {
+        let signature = currentSignature
+        guard let last = lastSignature, last.sameFont(as: signature), last.palette != signature.palette else { return }
+        lastSignature = signature
+        counts.recolours += 1
+        for grid in grids { grid.recolour() }
     }
 
     /// Reserved vertical space below each grid table's first line (keyed like the Mermaid cards, by first source line).

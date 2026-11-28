@@ -177,6 +177,79 @@ calls 0 on a palette change; `firstUnlaidCharacterIndex` unchanged across it for
 appearances; imported themes (`themeRevision`). Mutations: re-measure on a palette change; treat a font change as colour-only (the
 geometry test must fail).
 
+#### E2a as built
+
+**What a palette change did.** `refreshPalette` called `TableOverlay.setPalette()`, which forgot the style signature and restyled
+every awake cell (`restyleAllCells`; a sleeping grid dropped `sleepingCells`); the `sync` that followed then saw a new signature and
+ran `apply(model:forceRestyle: true)` and `relayout` on every grid: each awake cell analysed and styled again, each sleeping grid
+measured in full by the measuring cell. On `bench.md` (25 grids, 1,060 cells, one grid awake): 1,060 `analyzeTableCell`, 1,084
+stylings, 25 grid measurements per change.
+
+**What it does now.** The signature's font part (`FontChoice`, size) decides every size and its palette decides none.
+`TableOverlay.recolourIfOnlyThePaletteChanged()` (called by `setPalette()` and at the top of `sync()`, so it does not depend on the
+order of the two) acts only when the cells were styled with this font and the palette differs:
+
+- an awake grid: `TableGridView.recolour()` styles each cell from the analysis it has, `restyleCell(reanalyze: false)`: no
+  `analyzeTableCell`, no `fit`, no `relayout`; `columnWidths`, `rowHeights`, the cells' frames and the grid's frame are not
+  touched. The storage's attributes are written (TextKit lays the cell out again when it is next drawn; same fonts, kerns and
+  paragraph, so the same layout). Measured: 24 cells, one styling each;
+- a sleeping grid keeps `sleepingCells` whole: naturals, heights and the styled texts it kept. Those texts hold the old colours,
+  and that is harmless: their only use is `measurer.textStorage?.setAttributedString(text)` followed by `fit` in `relayout`
+  (a layout for a height; the measuring cell is in no window and is never drawn), `styledText()` reads the measurer right after a
+  fresh `configure`, and waking drops `sleepingCells` and configures real cells from the model. Checked by a test: after the
+  change, sleeping grids measured at three widths from the kept texts have the sizes a fresh editor's have, and one scrolled to
+  wakes with the fresh editor's attributes;
+- cells made ahead (`warmCells`, real cell views styled with the old colours) are given back to the pool.
+
+A font or size change, alone or together with a palette change, is not a recolour: `sync` styles and measures everything as before.
+`restyleAllCells` is gone (its one other caller, a test, calls `recolour`). `TableOverlay.Counts` has `cellAnalyses`, `cellStylings`
+and `recolours`.
+
+**The other overlays on a palette-only change** (read from the code, then timed piece by piece in the probe on `bench.md`; each
+piece under 1 ms of CPU in a debug build, nothing re-measured: 0 diagram renders, 0 CSV measurements, 0 formulas typeset):
+
+- CSV/TSV cards: `applyPalette` sets the palette and `needsDisplay`; the layout is kept (`DataTableCardStyle` is font and line height).
+- Formula cards: `MathOverlay.setPalette` shows the same layout in the new colour; `sync` finds every formula in its cache.
+- `[TOC]` card: `apply(rows:palette:font:)` sets `needsDisplay` when the palette differs; rows are not rebuilt.
+- Diagram cards: the theme is part of the card's identity, so each diagram is rendered again in the new theme (off the main thread,
+  cached by source and theme: the second switch renders none) and its room comes from the rendered picture.
+- HTML cards: `HTMLPageStyle` (palette and font) is part of the identity, so the page is loaded again in its web view and its height
+  read again. This is the one overlay that re-measures on a palette change; changing it means colouring the page without
+  reloading it (CSS variables set from outside a page whose scripts are off), which is not the same kind of split. Left for later.
+
+**Tests** (`Tests/DownwriteTests/PaletteChangeTests.swift`, 6; 20 plain tables and the variety tables, awake and asleep): for
+light→dark, dark→light, a theme within the appearance, and an imported theme replaced (`themeRevision` only): `TableOverlay.counts`
+is exactly what it was plus one recolour and one styling per awake cell, at once and after settling (no cell analysed, no measure
+asleep or awake, no layout, no wake, no cell made); every grid's column widths, row heights, table size, total height, frame and
+cell frames are identical before and after; kept styled texts are kept; `layoutProblems()` is empty; a body cell's colour changed to
+the new palette's; every awake cell's storage equals, attribute for attribute, the same cell of an editor opened in the new
+palette, and every grid's sizes equal that editor's. Then the later checks above (width steps asleep, a wake). A font size change, a
+font change, and a font size with a theme in one update: no recolour, every grid measured, every cell analysed, sizes and cells
+equal a fresh editor's, and every grid's rows another height than before. `GridWarmTests`' "cells made ahead are dropped when the
+style changes" now changes the appearance for real (calling `setPalette()` with the same palette is nothing).
+
+**Mutations, run and seen to fail:**
+
+- (i) re-measure on a palette change (`recolourIfOnlyThePaletteChanged` never acts, so `sync` restyles everything): the three
+  "measures no grid" tests fail, 14 assertions (counts, geometry); the font tests pass, as they should.
+- (ii) a font change treated as palette-only. As first written (`sameFont` always true) it failed **no** test of this file: a font
+  change without a palette change never reaches the recolour, and `sync` still measured (E1's "text with settings" test, which
+  changes size and theme together, did fail). The case was missing: a font size with a palette change in one update. With that
+  test added the mutation fails it (a recolour, 0 grids measured, sizes not a fresh editor's; 27 assertions). The other form of the
+  mutation, `sync` never restyling for a new signature, fails all three font tests (238 assertions).
+
+**Probe** (`PerfProbeTests.testLookChanges`, as for E1; "before" is E1 as committed):
+
+| change | before E1 | E1 | E1 + E2a | grids measured, cells analysed |
+|---|---|---|---|---|
+| appearance | 275 | 189 | 58 | 25, 1,060 → 0, 0 |
+| theme | 276 | 192 | 58 | 25, 1,060 → 0, 0 |
+| font size | 284 | 198 | 196 | 25, 1,060 (unchanged: E3c) |
+| line height | 151 | 65 | 64 | 0, 0 |
+| column width | 152 | 65 | 66 | 25, 24 |
+| source view on | 128 | 39 | 38 | |
+| source view off | 333 | 253 | 251 | (E3a) |
+
 ### E3. Tables are measured only when their own text or the font changed (cause 2; source view off, paste, undo)
 
 (a) Leaving the source view: grids hidden for the source view keep their models and sizes (awake or asleep), and coming back

@@ -261,7 +261,7 @@ final class OpeningTests: XCTestCase {
         XCTAssertEqual(grid.cells[3][0].accessibilityLabel(), "Table cell, row 3, column 1")
         // A new palette reaches the selection colour of every cell.
         h.coordinator.styler.palette = ThemeCatalog.palette(id: "catppuccin-latte", for: .light)
-        grid.restyleAllCells()
+        grid.recolour()
         let wanted = h.coordinator.styler.palette.selection.nsColor
         XCTAssertEqual(grid.cells[1][1].selectedTextAttributes[.backgroundColor] as? NSColor, wanted)
     }
