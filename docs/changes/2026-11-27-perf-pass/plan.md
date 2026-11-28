@@ -437,8 +437,8 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   took the window; every edit kind made at least 72 times (type 390, delete 155, paste 87, join 74, cut 72, replace 72, asserted
   ≥ 20 each). `DW_FUZZ` set runs the old 8,000. Mutations on the shrunk test: `isCut` without `!fenceOpen[k]` and without the
   link-reference-document refusal fail it; `isCut` without `blockStarts[k]` passes it but fails `testAdversarialEdits`; a `>` line
-  counted as a clean start passes the shrunk test, the whole incremental suite and the large 8,000-edit version (285.9 s): no
-  test covers that check (as for `-`/`=`, it may be defence in depth; not shown either way). The other Core tests over 5 s in
+  counted as a clean start passes the shrunk test and the large 8,000-edit version (285.9 s); in the incremental suites it fails only
+  `testTheMathConvergenceCheckIsPinnedByItsChains`, and only incidentally (see closing item 2). The other Core tests over 5 s in
   debug are not from stage 7 except `IncrementalGateTests.testShortGate` (9.3 s): `HighlightInvariantTests` 15.7 and 13.0 s.
   App bundle (`ci-local --no-e2e` on 8175406: tests 407 s of the 600 s limit for the app bundle, Core 85 s; it finished, failing only
   the known environment tests): the slowest were `IncrementalRestyleTests.testEveryEditLooksLikeAFullRestyle` 60.3 s (45 s of it
@@ -448,8 +448,12 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   14.6 s, `MathRendererTests.testExportOutcomesAreBoundedDeterministicAndInOrder` 14.3 s. Trimmed: the mixed chain to 25 edits
   (test 25.2 s) and the switch test to 60 edits a side (14.7 s); `DW_FUZZ` set runs the old sizes. Item G's mutations re-run:
   dropping the `lines` or the `spans` compare from `StyleChange.between` still fails `testEveryEditLooksLikeAFullRestyle`; dropping
-  `footnotes.notes` or `footnotes.references` fails nothing, shrunk or at the old sizes (whole `IncrementalRestyleTests` +
-  `StyleChangeTests`): the stage-4 note that they are caught no longer holds at this head, and the shrink did not change that.
+  `footnotes.notes` or `footnotes.references` passes `IncrementalRestyleTests` (shrunk and at the old sizes) but fails
+  `StyleChangeTests.testAFootnoteReferenceThatRenumbersRestylesTheOthers` ("its note" / "the renumbered reference"). (Corrected in
+  closing item 2: the first report said they failed nothing; the mutation script kept the first 8 lines of the filtered output, in
+  which the app bundle's lines came first and hid the Core failure. The script now prints every failing case and a count. The
+  same truncation hid that the `>` mutation in item 3 fails `IncrementalGateTests.testTheMathConvergenceCheckIsPinnedByItsChains`:
+  see closing item 2 for what that failure is.)
 
 - Stage 8, closing item 1 (2026-11-28): the window's models. `DocumentGroup` builds the `EditorScene` value on every key (only the
   body is skipped), and a `@State` default is by the language's rules an ordinary argument evaluated at each build, so the four
@@ -462,6 +466,35 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   `RenderCounts.windowModels`): 22 keys make no model, 10 scene values make none. Mutations seen failing: a model as an eager stored
   default of the scene (10 for 10 values; 22 during 22 keys, which also shows the scene value is built on every key), the holder
   forwarding the pill model's publish (one extra scene body at the count).
+
+- Stage 8, closing item 2 (2026-11-28): checks no test seemed to cover. (a) `StyleChange.between`'s `footnotes.notes` and
+  `footnotes.references` compares were covered all along, by `StyleChangeTests.testAFootnoteReferenceThatRenumbersRestylesTheOthers`;
+  the report that nothing failed came from the mutation script's truncated output (corrected in item 3's note above). Nothing in the
+  analyzer changed their cover: a note's or a reference's number is drawn from the record, so no span, marker or line field changes
+  on a renumbered line. Added the deciding cases the review asked for (`testANewFirstReferenceRenumbersEveryLaterReferenceAndNote`:
+  `[^z]` added above ten references and deleted again, every reference and note line restyled; `testAUsedNoteThatBecomesUnusedIsRestyled`)
+  and a comment beside the two compares. Mutations, each seen failing:
+
+  | Compare dropped | Fails |
+  |---|---|
+  | `footnotes.notes` | `testAFootnoteReferenceThatRenumbersRestylesTheOthers` ("its note"), `testANewFirstReference…` (every note line missing: dirty 0, 1, the reference lines, 112) |
+  | `footnotes.references` | `testAFootnoteReferenceThatRenumbersRestylesTheOthers` ("the renumbered reference"), `testANewFirstReference…` (every reference line missing: dirty 0, 1, the note lines) |
+  | both | both tests (dirty only 0, 1, 112) |
+
+  `testAUsedNoteThatBecomesUnusedIsRestyled` is covered by the `.footnote | .dim` span as well (it passes under each mutation).
+  (b) `IncrementalAnalysis.startsClean` treating `>` as unclean: with it clean, `testTheMathConvergenceCheckIsPinnedByItsChains`
+  fails only in its check-off half (the pinned chain's math mismatch moves to another edit, because the cuts move; the check-on
+  half, 0 mismatches, passes), so it is not a case the `>` rule decides. A switch `cutQuote` (`disabledChecks`) and a gate focus
+  `cutQuote` (documents of quotes: lazy lines, callouts, tables, fences, lists, setext under a quote, nested quotes, `$$`, footnote
+  definitions; edits of `>`, `> [!NOTE] `, `===`, `---`, line breaks, pipes, fences, half of them at cuts) were added; release:
+
+  | Run | Edits | In the window | Mismatches |
+  |---|---|---|---|
+  | `cutQuote` off, seed 51 | 200,000 | 68,803 (34.4 %) | 0 |
+  | `cutQuote` off, seed 52 | 300,000 | 102,303 (34.1 %) | 0 |
+  | all checks on, seed 51 | 200,000 | 77,950 (39.0 %) | 0 |
+
+  No deciding case exists that the fuzz could find, so the check stays as defence in depth, said so beside it with the number.
 
 ### Behaviour changes
 

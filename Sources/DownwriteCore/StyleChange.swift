@@ -88,6 +88,8 @@ public struct StyleChange: Equatable, Sendable {
         // styler reads them only through the editor's `PreviewState.setFolds` (which headers show a chevron, which lines a fold hides),
         // which the editor compares itself.
         cx.compare(old.math, new.math, into: &dirty)                     // (the `.math` span or marker over each formula; cards: preview)
+        // A note's and a reference's number is drawn from the record, so a renumbering (a first reference added or removed far above)
+        // changes no span, marker or line field there: only these two see it (`StyleChangeTests.testANewFirstReference…`, `…Renumbers…`).
         cx.compare(old.footnotes.notes, new.footnotes.notes, into: &dirty)
         cx.compare(old.footnotes.references, new.footnotes.references, into: &dirty)
         cx.compare(old.footnotes.unusedDefinitions, new.footnotes.unusedDefinitions, into: &dirty)        // (its `.footnote | .dim` span)

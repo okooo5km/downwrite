@@ -86,6 +86,10 @@ public enum IncrementalAnalysis {
         // (`-` and `=` as unclean starts are defence in depth, 2026-11-28: 200,000 focused edits with them clean found no mismatch,
         // 107,000 in the window; the guard blocks catch a setext underline or a list marker that changes the block above.)
         case 45 where disabledChecks.contains("cutDashEquals"), 61 where disabledChecks.contains("cutDashEquals"): return true
+        // (`>` as an unclean start is defence in depth too, 2026-11-28: 500,000 edits biased to quotes at cuts (`DW_GATE_FOCUS=cutQuote`,
+        // seeds 51 and 52, 34 % in the window) with it clean found no mismatch. A quote that starts after a blank line under a top-level
+        // paragraph opens a new top-level block whatever is above it.)
+        case 62 where disabledChecks.contains("cutQuote"): return true
         case 45, 43, 42: return false                                    // - + *
         case 48...57: return false                                       // ordered list
         case 91, 61, 58, 124, 62: return false                           // [ = : | >

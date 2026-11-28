@@ -124,6 +124,11 @@ final class IncrementalGateTests: XCTestCase {
                     "- a\n- b\n\n    code after a list", "    indented code", "***", "---", "- - -", "* * *", "<div>\nx\n</div>", "<!-- c\n\nc -->",
                     "<pre>\n\nx\n</pre>", "[ref]: /u", "Term\n: def", "| a |\n| - |", "a\n:---\nb", "+ x", "= x", "-", "Plain words."]
         case "mathConvergence": pool = mathBlocks + ["Plain words.", "Text $a$ and $$b$$."]
+        case "cutQuote":
+            pool = ["> q", "> quote\ncontinued lazily", "> [!NOTE] Title\n> body", "> [!TIP]\n> tip", "> | a | b |\n> | - | - |\n> | 1 | 2 |",
+                    "> ```\n> code\n> ```", "> ```\n> open fence", "> - item\n> - two\n  lazy", "> Setext\n> ===", "> Setext\n---", "> > nested",
+                    ">", "> ", ">\n> x", "> 1. one\n> 2. two", "> $$\n> x\n> $$", "> [^1]: q", "> <div>\n> x", "Plain words.", "Para\nmore",
+                    "    indented", "Term\n: def", "| a |\n| - |", "Text[^1].", "[^1]: note"]
         case "footnoteWindow": pool = footnoteBlocks + ["[^1]: note\n    continued\n\n    more para", "Plain words.", "    indented"]
         case "refDocument", "refWindow":
             pool = ["[ref]: /url", "[Ref]:  /u \"t\"", "[re f]:\n  /url", "[ref]", "[text][ref]", "[REF][]", "[re  f]", "Plain [ref] words.",
@@ -144,6 +149,7 @@ final class IncrementalGateTests: XCTestCase {
         case "guards": pieces = ["\n", "\n\n", "===", "---", "    ", "  ", "> ", "- ", "<div>", "<!--", "-->", "<pre>", "</pre>", "[ref]: /u", "x"]
         case "cutDashEquals": pieces = ["-", "=", "---", "===", "- ", "-\n", "=\n", "- - -", "\n"]
         case "mathConvergence": pieces = ["$", "$$", "$$\n", "\n$$", "\\$", "`", "\n"]
+        case "cutQuote": pieces = ["> ", ">", "\n> ", "\n>", "> [!NOTE] ", "[!WARNING]", "===", "---", "\n", "\n\n", "|", "| - |", "```", "- ", "x", " ", "    "]
         case "footnoteWindow": pieces = ["    ", "\t", "[^1]: ", "\n    x", "\n", "[^1]"]
         case "refDocument", "refWindow": pieces = ["]:", "[ref]: /u\n", "[REF]", "[re f]", "]", "[", "\n", " ", ":"]
         default: pieces = IncrementalAnalysisTests.biasedPieces
