@@ -16,7 +16,7 @@ struct EditorHarness {
     let box: TextBox
 
     init(text: String, dark: Bool = false, size: NSSize = NSSize(width: 960, height: 760), font: FontChoice = .avenirNext, fileURL: URL? = nil,
-         stats: DocumentStatsModel? = nil) {
+         stats: DocumentStatsModel? = nil, settings: EditorSettings? = nil, sourceMode: Bool = false) {
         _ = NSApplication.shared
         WindowSweeper.install()
         let b = TextBox(text)
@@ -35,7 +35,8 @@ struct EditorHarness {
         window = w
         c.fileURL = fileURL
         c.statsModel = stats                               // (before `attach`, as `makeNSView` does)
-        c.attach(scroll: s, textView: tv, settings: EditorSettings(font: font, size: 17, lineHeight: 1.45, width: 720), initialText: text)
+        c.attach(scroll: s, textView: tv, settings: settings ?? EditorSettings(font: font, size: 17, lineHeight: 1.45, width: 720), initialText: text,
+                 sourceMode: sourceMode)
         w.orderFront(nil)
         c.appearanceDidChange()
     }

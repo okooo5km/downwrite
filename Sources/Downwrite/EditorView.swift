@@ -297,17 +297,18 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     func update(text newText: String, settings s: EditorSettings, sourceMode wanted: Bool? = nil) {
         guard let tv = textView else { return }
         if let wanted, wanted != sourceMode { setSourceMode(wanted) }
-        var reanalyzeNeeded = false
+        var textChanged = false, settingsChanged = false
         if !Self.sameUnits(tv.string, newText) {
             applyExternalText(newText)
-            reanalyzeNeeded = true
+            textChanged = true
         }
         if s != settings {
             applySettings(s)
             _ = refreshPalette()                      // a different light/dark theme may have been chosen
-            reanalyzeNeeded = true
+            settingsChanged = true
         }
-        if reanalyzeNeeded { reanalyze() }
+        // (A change of settings alone shows the same text another way: `refreshLook` keeps the analysis.)
+        if textChanged { reanalyze() } else if settingsChanged { refreshLook() }
     }
 
     /// Switches between the formatted editor and the source view. The text, the caret and undo are untouched; only what
@@ -319,7 +320,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         // A grid cell that has the keyboard goes away with the grids (its text is already in the document).
         if tableOverlay.hasFocus { tv.window?.makeFirstResponder(tv) }
         sourceTableFirstLine = nil
-        reanalyze()
+        refreshLook()                             // (the same text drawn another way: nothing is analysed)
         tv.setSelectedRange(selection)
         tv.scrollRangeToVisible(selection)
     }
@@ -434,7 +435,26 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         return true
     }
 
-    func reanalyze() {
+    /// The text changed (or may have): analyses it and brings everything drawn in line with the analysis.
+    func reanalyze() { refresh(keepingAnalysis: false) }
+
+    /// The look changed and the text did not (a setting, the palette, the source view): everything `reanalyze` does but the analysis,
+    /// which is a function of the text alone (`MarkdownAnalyzer.Builder` is given the text and nothing else; no setting, width, fold or
+    /// palette reaches Core's analysis). The analysis, `analysisState` and the safety net's wait and generation (EditorReconcile.swift)
+    /// stay exactly as they are. If the storage is not the analysed text after all, or an edit is recorded, this is `reanalyze`.
+    func refreshLook() { refresh(keepingAnalysis: true) }
+
+    /// Whether `analysis` is the analysis of `text`, the storage's text: the same UTF-16 units as the text it was made from (never
+    /// `String ==`, which is canonical equivalence), with no edit recorded since and no analysis waiting to be adopted.
+    private func analysisIsCurrent(for text: String) -> Bool {
+        editedSinceStyle.range == nil && adoptedAnalysis == nil && debounce == nil
+            && analysis.length == (text as NSString).length && Self.sameUnits(text, analyzedText)
+    }
+
+    /// For tests: how many times the look was refreshed with the analysis kept.
+    private(set) var analysesKept = 0
+
+    private func refresh(keepingAnalysis: Bool) {
         guard let tv = textView else { return }
         let text = tv.string
         let previous = analysis
@@ -442,10 +462,14 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         let wasReanalyzing = isReanalyzing
         isReanalyzing = true
         styleWritesDuringAnalysis = 0
-        closeFootnotePopover()                    // (its reference belongs to the old text)
-        analysis = analyzeText(text)              // (incremental when proven: EditorIncrementalAnalysis.swift)
-        carryFolds(from: previous, previousText: analyzedText, to: text)
-        analyzedText = text
+        closeFootnotePopover()                    // (its reference belongs to the old text, and to the old look)
+        if keepingAnalysis, analysisIsCurrent(for: text) {
+            analysesKept += 1                     // (same text: same analysis, same folds)
+        } else {
+            analysis = analyzeText(text)          // (incremental when proven: EditorIncrementalAnalysis.swift)
+            carryFolds(from: previous, previousText: analyzedText, to: text)
+            analyzedText = text
+        }
         (tv.layoutManager as? DWLayoutManager)?.hoveredFoldRange = nil        // (its offsets may have moved; the next mouse move sets it)
         tableOfContents = analysis.tableOfContents
         scheduleTOCPublish()
@@ -560,7 +584,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
     }
 
     func appearanceDidChange() {
-        if refreshPalette() { reanalyze() }
+        if refreshPalette() { refreshLook() }
     }
 
     private func reservedHeightsChanged() {

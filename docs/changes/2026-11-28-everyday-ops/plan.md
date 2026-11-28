@@ -94,6 +94,72 @@ view on and off. Verify: `fullAnalyses`/`incrementalAnalyses` unchanged across e
 the styled storage equal to a fresh editor's with the new settings (the existing equivalence helpers). Mutation: keep the analysis.
 Risk: low. Anything that a setting feeds into the analysis must be found first (none known: the analysis takes only the text).
 
+#### E1 as built
+
+**What the analysis reads (shown from the source before anything was changed).** Every path to an analysis starts at
+`EditorCoordinator.analyzeText(_ text:)` (`Sources/Downwrite/EditorIncrementalAnalysis.swift:20`), called from one place, the
+pipeline in `EditorView.swift`. It calls one of: `MarkdownAnalyzer.analyze(text)` (`:23`, switch off; `:46`, the tests' check),
+`IncrementalAnalysis.analyze(text, after: state, edit:)` (`:41`) and `IncrementalAnalysis.analyzeFully(text)` (`:55`); the safety net
+calls `reconcileAnalyze(text)`, which is `analyzeFully` (`EditorView.swift:210`, `EditorReconcile.swift:49`). Their inputs:
+
+- `MarkdownAnalyzer.analyze(_ text: String)` (`Sources/DownwriteCore/MarkdownAnalyzer.swift:11`) is `Builder(text)`, `run()`,
+  `finish()`; `analyzeParts(_ text:, window:)` (`:29`) is the same builder with `windowMode`/`recordsBlockStarts`, both set by
+  `IncrementalAnalysis` from the text's own cuts. `Builder.init(_ text: String, subMode:)` (`:166`) takes the text and nothing else;
+  `subMode` is the builder's own recursion into a footnote body (`:394`).
+- `IncrementalAnalysis.analyzeFully(_ text:)` (`IncrementalAnalysis.swift:65`) reads `text`; `analyze(_:after:edit:)` (`:73`) reads
+  the text, the previous `AnalysisState` (itself made from the previous text) and the edit, which `analyzeText` builds from
+  `editedSinceStyle` (the storage's own character edits) and the text.
+- `DownwriteCore` and `DownwriteDiagrams` import only Foundation and Markdown: no AppKit, no `UserDefaults`, no appearance. The
+  only process-wide state the analysis touches: `DataTableSyntax`'s card cache (`DataTables.swift:146`, a memo keyed by the fence's
+  own code), the emoji table (a constant), cmark's extension registration, and two test-only statics in `IncrementalAnalysis`
+  (`disabledChecks`, `debugReasons` from the environment, `:389`–`390`: one switches checks off for the fuzz, the other only prints).
+
+So no setting, column width, math column, fold state, source mode or palette reaches `analyze`/`analyzeParts`/`IncrementalAnalysis`:
+those are read after the analysis, by `preview.setFolds`, the overlays' syncs, `syncMathColumn` and the styler. (Seen on the way,
+not part of this item: that card cache is keyed by a `String`, so two fences whose code is canonically equivalent but not the same
+units share an entry; `carryFolds` compares the texts with `!=`. Both are about text, not settings.)
+
+**What changed.** `reanalyze()` became one pipeline, `refresh(keepingAnalysis:)`, with two entries: `reanalyze()` (as before) and
+`refreshLook()`, which skips `analyzeText` and the fold carry when `analysisIsCurrent(for:)`: the storage is the same UTF-16 units
+as `analyzedText` (`sameUnits`), no edit is recorded in `editedSinceStyle`, and no adopted or debounced analysis is waiting;
+otherwise it analyses, as `reanalyze` does. `update(text:settings:)` calls `reanalyze` when the text changed and `refreshLook` when
+only the settings did; `setSourceMode` and `appearanceDidChange` call `refreshLook`. Everything after the analysis is the same code
+for both (folds, hidden lines, the four overlays' syncs, heights, collapsed blocks, the restyle, code blocks, callout, footnote
+menu). `analyzeText` is the only thing that writes `analysisState`, restarts the reconcile timer or bumps `reconcileGeneration`, so
+a kept analysis leaves all three alone: a safety-net run that was due still runs when it was due, and still counts.
+
+Not changed (same text, still analysed): "Edit as Markdown" on a table and leaving it (`showTableSource`, `endTableSource`, the
+branch in `selectionChanged`). They are the same kind of change; they were not in this item's list and have no test here.
+
+**Tests** (`Tests/DownwriteTests/SettingsChangeTests.swift`, 11): for font size, line height, column width, font, a theme within
+the appearance, light→dark and dark→light, an imported theme's new `themeRevision` (the palette follows) and the source view on, and
+on then off, each after an incremental analysis has left a safety-net run owed: `fullAnalyses`, `incrementalAnalyses`, the
+analysis's and the state's array buffers (the same storage, not an equal one made again), `reconcileGeneration`,
+`reconcilesStarted`, the timer object and its not being cancelled are all unchanged; then the storage (attribute for attribute),
+the reserved heights, collapsed blocks, grid sizes, the text view's height and all four `layoutProblems()` equal an editor opened
+with the new settings. Also: the safety net runs once and counts after a settings change; a text change with a settings change in
+one `update` analyses once; a storage that is not the analysed text (U+212B written over U+00C5: equal as `String`s) is analysed.
+`EditorHarness` takes `settings:` and `sourceMode:`.
+
+**Mutation, run and seen to fail:** the analysis restored (`if false, keepingAnalysis, …`): 9 of the 11 tests fail, 21 assertions
+(every "analyses nothing" case and the safety-net one, whose owed run the full analysis cancels); the two that should pass under it
+pass (text with settings, the storage that is not the analysed text).
+
+**Probe** (`PerfProbeTests.testLookChanges`, which is committed with E2a because it also reads the grids' counters; debug build, `bench.md`, view in the middle, CPU ms of the synchronous call, median of
+12; "before" is the mutation, which is the old behaviour):
+
+| change | before | after |
+|---|---|---|
+| appearance | 275 | 189 |
+| theme | 276 | 192 |
+| font size | 284 | 198 |
+| line height | 151 | 65 |
+| column width | 152 | 65 |
+| source view on | 128 | 39 |
+| source view off | 333 | 253 |
+
+(A debug build's analysis is about 86 ms, against 33–38 in the release app; the real-app numbers are measured separately.)
+
 ### E2. A palette change touches no geometry (causes 2 and 3; appearance)
 
 (a) `TableOverlay` on a palette-only change (`StyleStamp` differs in palette only): awake grids recolour their cells' attributes
