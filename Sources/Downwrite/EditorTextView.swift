@@ -300,12 +300,42 @@ final class EditorTextView: NSTextView {
         // After the text, so the copy control covers whatever the first line of its card puts under it.
         (layoutManager as? DWLayoutManager)?.drawCodeCopyControls(in: dirtyRect, origin: textContainerOrigin)
         (layoutManager as? DWLayoutManager)?.drawDropMarker(in: dirtyRect, origin: textContainerOrigin)
+        drawHostedCards(in: dirtyRect)
         guard string.isEmpty, !hasMarkedText(), let coordinator, let styler = coordinator.styler else { return }
         let attrs: [NSAttributedString.Key: Any] = [
             .font: coordinator.typography.font(),
             .foregroundColor: styler.palette.marker.nsColor.withAlphaComponent(0.8),
         ]
         "Start writing…".draw(at: NSPoint(x: textContainerOrigin.x, y: textContainerOrigin.y), withAttributes: attrs)
+    }
+
+    /// The `[TOC]` cards in the text view are drawn here, in the text view's own backing store, each at its frame (`TOCCardView`
+    /// has no drawing of its own, so no backing store of its own). After the text and everything else the text view draws: a card
+    /// was a subview, above all of it.
+    private func drawHostedCards(in dirtyRect: NSRect) {
+        for case let card as TOCCardView in subviews where card.isDrawn {
+            let frame = card.frame
+            guard frame.insetBy(dx: 0, dy: -card.drawReach).intersects(dirtyRect) else { continue }
+            NSGraphicsContext.saveGraphicsState()
+            let move = NSAffineTransform()
+            move.translateX(by: frame.minX, yBy: frame.minY)
+            move.concat()
+            card.drawCard(dirtyRect.offsetBy(dx: -frame.minX, dy: -frame.minY))
+            NSGraphicsContext.restoreGraphicsState()
+            hostedCardDraws += 1
+        }
+    }
+
+    /// Cards drawn by `drawHostedCards` since the text view was made (tests).
+    private(set) var hostedCardDraws = 0
+    /// Each rectangle a card drawn by the text view asked to have drawn again (tests).
+    var onCardInvalidated: ((NSRect) -> Void)?
+
+    /// A card the text view draws changed its picture, its place or whether it shows: `rect` (the text view's coordinates) is
+    /// drawn again.
+    func cardNeedsDisplay(in rect: NSRect) {
+        setNeedsDisplay(rect)
+        onCardInvalidated?(rect)
     }
 
     /// Fold chevrons and chips are drawn here, before the text: they reach into the margins, outside the layout manager's clip.

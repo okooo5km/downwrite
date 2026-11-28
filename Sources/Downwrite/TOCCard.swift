@@ -77,7 +77,7 @@ final class TOCCardView: NSView {
             changed = true
         }
         if changed {
-            needsDisplay = true
+            hostNeedsDisplay()
             window?.invalidateCursorRects(for: self)
         }
     }
@@ -93,13 +93,56 @@ final class TOCCardView: NSView {
         }
     }
 
+    // MARK: Drawn by the text view
+
+    // The card has no `draw(_:)` of its own: the text view it is in draws it, inside its own drawing (`EditorTextView.draw`,
+    // `drawCard`). A view that draws is given a backing store of its own the size of its visible part, in the window's pixel
+    // format: 12.9 MB for this card on `bench.md` (729×573 pt at 2x, 8 bytes a pixel), which the text view's store already covers
+    // (2026-11-28-everyday-ops, E4b). The view stays for what a view is for: clicks, cursor rectangles, the accessibility rows, and
+    // its frame, which is where the card is. So everything that changes the picture tells the text view which part to draw again.
+
+    /// Whether the text view draws the card: not folded away or behind the literal `[TOC]` (`isHidden`), and not parked.
+    var isDrawn: Bool { !isHidden && !isParked }
+
+    /// How far above and below its frame the card's drawing can reach (a title taller than its row, in the first or last row).
+    var drawReach: CGFloat { drawSlack }
+
+    /// Asks the text view to draw `rect` (the card's frame when nil; its coordinates) again, grown by `drawReach`.
+    private func hostNeedsDisplay(_ rect: NSRect? = nil) {
+        guard let host = superview as? EditorTextView else { return }
+        host.cardNeedsDisplay(in: (rect ?? frame).insetBy(dx: 0, dy: -drawReach))
+    }
+
+    override var isHidden: Bool {
+        didSet { if isHidden != oldValue { hostNeedsDisplay() } }
+    }
+
+    /// (`isParked` is an alpha of 0, which hides nothing the text view draws: `isDrawn` reads it.)
+    override var alphaValue: CGFloat {
+        didSet { if alphaValue != oldValue { hostNeedsDisplay() } }
+    }
+
+    override func setFrameOrigin(_ newOrigin: NSPoint) {
+        let old = frame
+        super.setFrameOrigin(newOrigin)
+        if frame != old { hostNeedsDisplay(old); hostNeedsDisplay() }
+    }
+
     override func setFrameSize(_ newSize: NSSize) {
-        let widthChanged = newSize.width != frame.width
+        let old = frame
         super.setFrameSize(newSize)
-        if widthChanged {
-            needsDisplay = true
-            window?.invalidateCursorRects(for: self)
-        }
+        if frame != old { hostNeedsDisplay(old); hostNeedsDisplay() }
+        if frame.width != old.width { window?.invalidateCursorRects(for: self) }
+    }
+
+    override func viewWillMove(toSuperview newSuperview: NSView?) {
+        hostNeedsDisplay()                                      // (the text view it leaves)
+        super.viewWillMove(toSuperview: newSuperview)
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        hostNeedsDisplay()
     }
 
     // MARK: Drawing
@@ -148,7 +191,9 @@ final class TOCCardView: NSView {
         return size
     }
 
-    override func draw(_ dirtyRect: NSRect) {
+    /// Draws the card in its own coordinates (the caller has moved the context to the card's origin); `dirtyRect` is what has to
+    /// be drawn again, in those coordinates.
+    func drawCard(_ dirtyRect: NSRect) {
         let card = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: Self.cornerRadius, yRadius: Self.cornerRadius)
         palette.codeBackground.nsColor.setFill()
         card.fill()

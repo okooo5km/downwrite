@@ -697,7 +697,7 @@ extension PerfProbeTests {
                 for strip in strips {
                     cg.saveGState(); cg.clip(to: strip)
                     let c0 = threadCPUSeconds()
-                    c.draw(strip)
+                    c.drawCard(strip)
                     times.append(threadCPUSeconds() - c0)
                     cg.restoreGState()
                 }

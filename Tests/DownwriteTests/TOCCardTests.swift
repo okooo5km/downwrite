@@ -212,7 +212,7 @@ final class TOCCardTests: XCTestCase {
         return card
     }
 
-    /// The card drawn into a bitmap of its own size at `scale`, one `draw(_:)` per rect with the context clipped to it (what
+    /// The card drawn into a bitmap of its own size at `scale`, one `drawCard(_:)` per rect with the context clipped to it (what
     /// AppKit does for a partial redraw). The bitmap's bytes.
     private func render(_ card: TOCCardView, rects: [NSRect], scale: Int = 1) throws -> [UInt8] {
         let w = Int(card.bounds.width) * scale, h = Int(card.bounds.height) * scale
@@ -228,7 +228,7 @@ final class TOCCardTests: XCTestCase {
         for rect in rects {
             cg.saveGState()
             cg.clip(to: rect)
-            card.draw(rect)
+            card.drawCard(rect)
             cg.restoreGState()
         }
         NSGraphicsContext.current?.flushGraphics()
@@ -465,5 +465,143 @@ final class TOCCardTests: XCTestCase {
         try check("after a strip was drawn")
         _ = try render(card, rects: [card.bounds])
         try check("after a full draw")
+    }
+
+    // MARK: Drawn by the text view (E4b)
+
+    /// A view with a `draw(_:)` of its own is given its own backing store (12.9 MB for the card of `bench.md`); the card must have
+    /// none, so that it is drawn into the text view's.
+    func testTheCardHasNoDrawingOfItsOwn() {
+        let draw = #selector(NSView.draw(_:))
+        XCTAssertEqual(TOCCardView.instanceMethod(for: draw), NSView.instanceMethod(for: draw), "TOCCardView overrides draw(_:)")
+        let palette = Palette.palette(for: .light)
+        XCTAssertFalse(TOCCardView(palette: palette, font: .systemFont(ofSize: 15)).wantsLayer, "no layer of its own is asked for")
+    }
+
+    /// The text view drawn into a bitmap, and how many pixels of `rect` (its coordinates) are not the page's (the pixel at 2, 2).
+    private func inked(_ h: EditorHarness, in rect: NSRect) -> (other: Int, total: Int) {
+        let tv: EditorTextView = h.textView
+        tv.layoutManager!.ensureLayout(for: tv.textContainer!)
+        let rep = tv.bitmapImageRepForCachingDisplay(in: tv.bounds)!
+        tv.cacheDisplay(in: tv.bounds, to: rep)
+        let scale = CGFloat(rep.pixelsWide) / tv.bounds.width
+        let page = rep.colorAt(x: 2, y: 2)
+        var other = 0, total = 0
+        for y in stride(from: Int(rect.minY * scale) + 1, to: Int(rect.maxY * scale) - 1, by: 1) {
+            for x in stride(from: Int(rect.minX * scale) + 1, to: Int(rect.maxX * scale) - 1, by: 1) {
+                total += 1
+                if rep.colorAt(x: x, y: y) != page { other += 1 }
+            }
+        }
+        return (other, total)
+    }
+
+    func testTheTextViewDrawsTheCardInItsFrameAndOnlyWhileItShows() async throws {
+        let h = make()
+        _ = await settled(h)
+        let c = try XCTUnwrap(card(h))
+        XCTAssertEqual(c.superview, h.textView)
+        let frame = c.frame
+        // The inside of the card (clear of its rounded corners) is the card's fill and its titles: nothing of the page.
+        let inside = frame.insetBy(dx: 14, dy: 4)
+        var draws = h.textView.hostedCardDraws
+        let shown = inked(h, in: inside)
+        XCTAssertEqual(shown.other, shown.total, "the card covers its frame in the text view's own picture")
+        XCTAssertGreaterThan(h.textView.hostedCardDraws, draws)
+        // The first row holds its title's ink: pixels that are not the row's commonest colour (the fill).
+        XCTAssertGreaterThan(titleInk(h, in: c.rowRect(0).offsetBy(dx: frame.minX, dy: frame.minY)), 40, "the first title is drawn")
+        // Parked (a live resize): not drawn, the page shows.
+        c.isParked = true
+        draws = h.textView.hostedCardDraws
+        XCTAssertEqual(inked(h, in: inside).other, 0, "a parked card is not drawn")
+        XCTAssertEqual(h.textView.hostedCardDraws, draws)
+        c.isParked = false
+        XCTAssertEqual(inked(h, in: inside).other, shown.total)
+        // Hidden (a fold, the caret on its line): not drawn.
+        c.isHidden = true
+        XCTAssertEqual(inked(h, in: inside).other, 0, "a hidden card is not drawn")
+        c.isHidden = false
+        // Out of the text view: not drawn.
+        c.removeFromSuperview()
+        XCTAssertEqual(inked(h, in: inside).other, 0, "a card that is not in the text view is not drawn")
+        h.textView.addSubview(c)
+        XCTAssertEqual(inked(h, in: inside).other, shown.total)
+        // Just outside the frame the page shows: the card is drawn at its frame, not elsewhere.
+        XCTAssertEqual(inked(h, in: NSRect(x: frame.minX, y: frame.maxY + 1, width: frame.width, height: 3)).other, 0)
+    }
+
+    private func titleInk(_ h: EditorHarness, in rect: NSRect) -> Int {
+        let tv: EditorTextView = h.textView
+        let rep = tv.bitmapImageRepForCachingDisplay(in: tv.bounds)!
+        tv.cacheDisplay(in: tv.bounds, to: rep)
+        let scale = CGFloat(rep.pixelsWide) / tv.bounds.width
+        var counts: [String: Int] = [:]
+        for y in Int(rect.minY * scale)..<Int(rect.maxY * scale) {
+            for x in Int((rect.minX + 14) * scale)..<Int((rect.minX + 200) * scale) { counts["\(String(describing: rep.colorAt(x: x, y: y)))", default: 0] += 1 }
+        }
+        return counts.values.reduce(0, +) - (counts.values.max() ?? 0)
+    }
+
+    /// Everything that changes the card's picture, its place or whether it shows asks the text view to draw the card's rectangle
+    /// again: the text view does not know by itself (the card is not a view that draws).
+    func testEveryChangeOfTheCardAsksTheTextViewToDrawItsRectangle() async throws {
+        let h = make()
+        _ = await settled(h)
+        let c = try XCTUnwrap(card(h))
+        var rects: [NSRect] = []
+        h.textView.onCardInvalidated = { rects.append($0) }
+        func covered(_ frame: NSRect) -> Bool { rects.contains { $0.contains(frame) } }
+        func during(_ what: String, old: Bool = true, new: Bool = true, _ body: () -> Void, file: StaticString = #filePath, line: UInt = #line) async {
+            let before = c.frame
+            rects = []
+            body()
+            _ = await settled(h)
+            if old { XCTAssertTrue(covered(before), "\(what): the card's rectangle before, \(before), is drawn again; asked for \(rects)", file: file, line: line) }
+            if new { XCTAssertTrue(covered(c.frame), "\(what): the card's rectangle, \(c.frame), is drawn again; asked for \(rects)", file: file, line: line) }
+        }
+        // Its rows: a heading renamed (same number of rows, the card stays where it is).
+        await during("a heading renamed") {
+            h.select(h.index(of: "Three") + 5)
+            h.type("s")
+        }
+        XCTAssertEqual(c.rows.map(\.title), ["One", "Two", "Threes"])
+        // Its palette.
+        await during("the appearance") {
+            h.window.appearance = NSAppearance(named: .darkAqua)
+            h.coordinator.appearanceDidChange()
+        }
+        // Its place: a line above it.
+        let before = c.frame
+        await during("a line typed above") {
+            h.select(h.index(of: "## Two"))
+            h.textView.insertText("words\n\n", replacementRange: NSRange(location: NSNotFound, length: 0))
+        }
+        XCTAssertGreaterThan(c.frame.minY, before.minY, "precondition: the card moved")
+        // Whether it shows: the caret on its line and off it.
+        await during("the caret on its line", new: false) { h.select(h.index(of: "[TOC]") + 2) }
+        XCTAssertTrue(c.isHidden)
+        rects = []
+        h.select(h.index(of: "Body"))
+        _ = await settled(h)
+        XCTAssertTrue(covered(c.frame), "the caret off its line: \(rects)")
+        // Parked and shown again.
+        rects = []
+        c.isParked = true
+        XCTAssertTrue(covered(c.frame), "parked: \(rects)")
+        rects = []
+        c.isParked = false
+        XCTAssertTrue(covered(c.frame), "shown again: \(rects)")
+        // Taken out of the text view (the source view) and put back.
+        let frame = c.frame
+        rects = []
+        c.removeFromSuperview()
+        XCTAssertTrue(covered(frame), "taken out: \(rects)")
+        rects = []
+        h.textView.addSubview(c)
+        XCTAssertTrue(covered(frame), "put back: \(rects)")
+        // A new size alone.
+        rects = []
+        c.setFrameSize(NSSize(width: frame.width, height: frame.height + 28))
+        XCTAssertTrue(covered(c.frame), "taller: \(rects)")
     }
 }

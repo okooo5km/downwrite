@@ -555,6 +555,70 @@ at 2x, median CPU ms of one strip's `draw`): every row measured **0.743** (62 ro
 (0.83 rows a draw); with the sizes kept **0.042** (0 rows). What is left is the card's fill and stroke and drawing the one or two
 titles.
 
+#### E4b as built (spike, kept; not as row bands)
+
+**The cause.** It is not the card's height and not a special path for large layers. On this system (macOS 27, a 4K display at
+2x) the backing store of *every* view that draws is such a surface: an IOSurface named `CA Whippet Drawable`, shared with the
+WindowServer, in the window's pixel format (`RGhA`, half-float, 8 bytes a pixel), the size of the view's visible part. The window's
+own 1880×1376 px surface (19.8 MB) is the text view and everything flattened into it; `TOCCardView` overrode `draw(_:)`, so it got
+a second one for its visible 729×573 pt. Measured in the real app (release build, own bundle ID, `bench.md`, 12 s after launch, no
+events; scratch switches read from the environment, removed again):
+
+| variant | IOSurface | surfaces |
+|---|---|---|
+| as it was | 32.8–33.5 MB (4 runs) | 1880×1376 (19.8 MB) + 1458×1147 (12.9 MB) |
+| card frame capped at 400 pt | 32.7 | the same two: the view does not clip, its rows were drawn past its frame and the surface followed what was drawn (screenshot) |
+| `wantsLayer = true`, `.onSetNeedsDisplay` (as `DiagramCanvas`) | 32.7 | the same two |
+| `draw(_:)` returns at once (nothing drawn, card invisible) | 19.8 | the window's alone |
+| `canDrawSubviewsIntoLayer` on the text view | 20.0 | the window's alone (not pursued: it flattens every subview, the grids' cell text views included) |
+| the text view draws the card, the card's `draw(_:)` draws nothing | 19.8–20.0 | the window's alone |
+
+So (a) is answered (no: height is not it, and an earlier run with a 132 pt card, `first60.md`, already had a 1458×283 px surface
+of its own), (b) changes nothing but for the flattening switch, and (c), row bands, would only have cut the same kind of surface
+into pieces: each band a surface of its own at 8 bytes a pixel, their sum on screen at least the 12.9 MB. What removes the surface
+is the card not being a view that draws.
+
+**What it does now.** `TOCCardView` has no `draw(_:)`: its drawing is `drawCard(_:)` (the E4a routine, unchanged), called by
+`EditorTextView.draw` after the text, the copy controls and the drop marker (`drawHostedCards`), with the context moved to the
+card's frame, for each `TOCCardView` among its subviews that `isDrawn` (not `isHidden`, not parked) and whose frame, grown by
+`drawReach` (a title taller than its row), touches the dirty rect. The card is drawn into the text view's own store, which
+covers that part of the window anyway. The view itself stays, for clicks, cursor rectangles, the accessibility rows and its frame.
+Since the text view cannot know when the card's picture changes, the card says so (`hostNeedsDisplay` →
+`EditorTextView.cardNeedsDisplay(in:)`): new rows, palette or font (`apply`), a new origin or size (the old rectangle and the new),
+`isHidden`, `alphaValue` (parking is an alpha of 0, which hides nothing the text view draws, so `isDrawn` reads `isParked`), and
+going into or out of the text view. Seams: `EditorTextView.hostedCardDraws`, `onCardInvalidated`.
+
+**Criteria.**
+
+1. IOSurface with the card on screen down by at least 6 MB: pass. 32.8–33.5 → 19.9 MB (two runs, 19.9 both; one surface), the
+   12.9 MB surface gone whole; `footprint` 104–105 → 91 MB in the same runs.
+2. The card's picture: the E4a pixel tests pass unchanged but for the name of the call (`drawCard` for `draw`): the routine is the
+   same. In the window: a capture of the whole window before and after (`screencapture -l`, 1880×1480 px, two launches each, the
+   two of a kind identical to the pixel) differs in 685 pixels, each by one level of 255 in one channel; 316 of them are in the
+   document's title above the card, which this change does not draw, the rest along glyph edges down the window. One surface or
+   two is composited a hair differently; nothing the eye can find (looked at both).
+3. Click targets and VoiceOver rows: `TOCCardTests` (22, the 20 there before unchanged), `TOCTests` 16, `OpeningTests` 8,
+   `EditorLifetimeTests` 3, `FoldTests` 74 pass; `LiveResizeTests` 8 too (parking).
+4. Scrolling draw cost: `PerfProbeTests.testTOCCardStripDraw` 0.037 ms a strip with nothing measured yet, 0.031 with the sizes
+   kept (E4a recorded 0.050 and 0.042 for the same routine: not worse). The probe times the card's routine; what the text view
+   adds around it (a loop over its subviews, a transform) is not in it and was not measured on its own.
+
+**Tests** (`TOCCardTests`, 2 more and one check): the card class has no `draw(_:)` of its own and asks for no layer; in an editor,
+the text view's own picture has the card's fill over the whole inside of the card's frame and the first title's ink, the page just
+under the frame, and the page in the frame while the card is parked, hidden, or out of the text view; and every change (a heading
+renamed, the appearance, a line typed above, the caret on its line and off it, parked and shown, taken out and put back, a new
+height) asks the text view for a rectangle that contains the card's frame, the old one too when it moved or hid.
+
+**Mutations, run and seen to fail** (13, each alone): the text view does not draw the cards; `isDrawn` ignores parking; ignores
+`isHidden`; the card drawn 6 pt off; `apply` asks for no redraw; nor `isHidden`; nor a new origin; nor the old rectangle on a move;
+nor `alphaValue`; nor leaving the text view; nor entering it; nor a new size; a `draw(_:)` on the card.
+
+**Not sure of.** Nothing was typed or scrolled in the real app with this build (the measurement needs no input, and none was
+sent): that the card follows an edit, a fold and a scroll on screen rests on the tests above, which see what is asked to be drawn
+again and what a full redraw draws, not the window. That a view without `draw(_:)` gets no backing store is observed, not
+documented. Other cards that draw (formula cards, CSV cards, diagram canvases, the grids' cells) each have such a surface while
+they are near the screen; none was on the first screen of `bench.md`, and they were not looked at here.
+
 ### E5. Corner resize below the column width (cause 3)
 
 The cost is contiguous layout of the prefix at every width step: 24–31 ms a step in the middle of bench.md, so about 35 fps in that
