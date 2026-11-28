@@ -1,6 +1,26 @@
 # Plan: everyday operations (2026-11-28)
 
-Status: draft, to be read by the coordinating session before any product code.
+Status: read by the coordinating session 2026-11-28, go (the three decisions below are its own, within the scope the maintainer
+gave; the maintainer has been told and may overrule them).
+
+Decided on that reading:
+
+1. An operation that cannot reach 70 ms without giving up contiguous layout or "typing never moves the view" is recorded as not
+   reached, with its cause and its measurement.
+2. E5b may be tried (two hours). Added kill criteria: the frame that restores contiguous layout at the end of the drag is measured
+   and reported, and must not be worse than today's worst frame during the drag; during the drag, cards and grids within the
+   placement reach are where contiguous layout puts them (`layoutProblems`), and after it everything equals a fresh editor's. Before
+   it is extended to font size, line height or column width, the coordinating session is asked.
+3. E2b may be tried (one hour). Added kill criteria: a real edit right after a colour-only edit (typing, paste, undo) leaves the
+   layout equal to a fresh editor's; `TypingStabilityTests` and `IncrementalRestyleTests` pass. If it does not hold it is removed,
+   not propped up with special cases.
+
+Also required: E1 starts by showing from the source that the analysis takes only the text (no setting, column width, math column or
+fold reaches `analyze`/`analyzeParts`), written into this plan, and a settings change with the same text must neither reset
+`analysisState` nor restart or rerun the reconcile timer. E3b has a test with two tables of identical content (paired in order,
+neither takes the other's focus or selection). E3c's cache is bounded, released when the window closes, and resident memory is
+measured again. E4a has tests that the VoiceOver rows and click targets are unchanged. Every item: the mutation is run and seen to
+fail first, then the numbers before and after.
 
 Measured in the real app (release build of main at 85cc24f, own bundle ID, 120 Hz, `bench.md` with the view in the middle unless
 said). *Longest* is the longest interval between two display ticks after the operation, median of 3, two launches. *Net* is the
