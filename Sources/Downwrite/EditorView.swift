@@ -42,6 +42,7 @@ struct EditorView: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
+        noteRender(\.editorUpdates)
         context.coordinator.text = $text
         context.coordinator.fileURL = fileURL
         context.coordinator.toc = toc

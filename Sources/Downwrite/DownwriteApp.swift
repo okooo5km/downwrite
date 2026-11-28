@@ -9,7 +9,7 @@ struct DownwriteApp: App {
 
     var body: some Scene {
         DocumentGroup(newDocument: MarkdownDocument()) { file in
-            EditorScene(document: file.$document, fileURL: file.fileURL)
+            EditorScene.window(for: file.$document, fileURL: file.fileURL)
         }
         .defaultSize(width: 940, height: 740)
         .commands {
@@ -28,9 +28,51 @@ struct DownwriteApp: App {
 
 // MARK: - Window content
 
-struct EditorScene: View {
-    @Binding var document: MarkdownDocument
+/// The window's way to the document: the binding, compared by which load of the document it is, never by its text (2026-11-27-perf-pass,
+/// stage 8). Typing writes the document through the binding on every key, and DocumentGroup then builds the window's content again;
+/// compared by value, the scene's input changed on every key, so SwiftUI compared two document-long strings and ran the scene's body
+/// (the editor's `updateNSView`, the toolbar, the window readers) for a change the editor itself had made. The text flows from the
+/// editor into the document through the binding; the other way only a new load (a revert, a reload from disk) brings text the editor
+/// does not have, and that is a new `MarkdownDocument.load`.
+struct DocumentHandle: Equatable {
+    let binding: Binding<MarkdownDocument>
+    let load: UUID
+
+    init(_ binding: Binding<MarkdownDocument>) {
+        self.binding = binding
+        load = binding.wrappedValue.load
+    }
+
+    static func == (a: DocumentHandle, b: DocumentHandle) -> Bool { a.load == b.load }
+}
+
+/// How often the window's views ran their bodies or updated the editor: a test seam (`SceneUpdateTests`), counted in debug builds only.
+@MainActor final class RenderCounts {
+    static let shared = RenderCounts()
+    var editorScene = 0
+    var editorUpdates = 0
+    var statusPill = 0
+}
+
+/// Notes one run of a view's body (or of the editor's `updateNSView`) in debug builds; nothing in release.
+@MainActor @inline(__always) func noteRender(_ count: ReferenceWritableKeyPath<RenderCounts, Int>) {
+    #if DEBUG
+    RenderCounts.shared[keyPath: count] += 1
+    #endif
+}
+
+struct EditorScene: View, Equatable {
+    let document: DocumentHandle
     var fileURL: URL?
+
+    /// The scene's inputs: which document (by load, see `DocumentHandle`) and its file. Its own state (settings, models) is not compared:
+    /// SwiftUI tracks that itself.
+    nonisolated static func == (a: EditorScene, b: EditorScene) -> Bool { a.document == b.document && a.fileURL == b.fileURL }
+
+    /// A document window's content, as `DocumentGroup` builds it on every change of the document (shared with `SceneUpdateTests`).
+    static func window(for document: Binding<MarkdownDocument>, fileURL: URL?) -> some View {
+        EditorScene(document: DocumentHandle(document), fileURL: fileURL).equatable()
+    }
 
     @AppStorage(Prefs.font) private var fontRaw = FontChoice.avenirNext.rawValue
     @AppStorage(Prefs.fontSize) private var fontSize = 17.0
@@ -40,13 +82,16 @@ struct EditorScene: View {
     @AppStorage(Prefs.lightTheme) private var lightTheme = ThemeCatalog.defaultLightID
     @AppStorage(Prefs.darkTheme) private var darkTheme = ThemeCatalog.defaultDarkID
     @AppStorage(Prefs.showTOC) private var showTOC = false
-    @StateObject private var toc = TOCModel()
+    // The window's models are `@State`, not `@StateObject`: this body reads none of their published values (the sidebar, the pill and
+    // the menus observe them themselves), and a `@StateObject` subscribes the whole scene, so every word count or caret move between
+    // sections ran this body and compared the editor's text binding again.
+    @State private var toc = TOCModel()
     /// The status pill's word count, fed by the editor off the key path (`EditorStats.swift`).
-    @StateObject private var stats = DocumentStatsModel()
+    @State private var stats = DocumentStatsModel()
     /// Whether Go to Footnote / Back to Footnote Reference have something to act on in this window.
-    @StateObject private var footnoteMenu = FootnoteMenuState()
+    @State private var footnoteMenu = FootnoteMenuState()
     /// Print…, Export as PDF… and Export as HTML… for this window (see `DocumentOutput.swift`).
-    @StateObject private var output = DocumentOutputController()
+    @State private var output = DocumentOutputController()
     @ObservedObject private var themeStore = ThemeStore.shared
     /// The source view is per window and starts off.
     @State private var sourceMode = false
@@ -59,7 +104,8 @@ struct EditorScene: View {
     }
 
     var body: some View {
-        EditorView(text: $document.text, settings: settings, fileURL: fileURL, toc: toc, stats: stats, footnoteMenu: footnoteMenu, sourceMode: sourceMode)
+        let _ = noteRender(\.editorScene)
+        EditorView(text: document.binding.text, settings: settings, fileURL: fileURL, toc: toc, stats: stats, footnoteMenu: footnoteMenu, sourceMode: sourceMode)
             // The editor starts *below* the toolbar/tab bar. The title bar is transparent (so the page colour runs behind the
             // toolbar), which means anything scrolled under it would show straight through.
             .ignoresSafeArea(.container, edges: [.leading, .trailing, .bottom])
@@ -114,7 +160,7 @@ extension EditorScene {
     /// disk), and the file the window is for *now* (an untitled document that is saved gets its folder from then on).
     fileprivate func configureOutput(for window: NSWindow?) {
         output.attach(window: window)
-        let text = $document
+        let text = document.binding                   // (read when an output starts, so it is the text of that moment)
         output.snapshot = { [weak window] in
             let nsDocument = window.flatMap { NSDocumentController.shared.document(for: $0) }
             let url = nsDocument?.fileURL

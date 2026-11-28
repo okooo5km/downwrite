@@ -65,6 +65,7 @@ struct StatusPill: View {
     @ObservedObject var model: DocumentStatsModel
 
     var body: some View {
+        let _ = noteRender(\.statusPill)
         let words = model.stats?.words ?? 0
         let minutes = model.stats?.readingMinutes ?? 0
         HStack(spacing: 6) {

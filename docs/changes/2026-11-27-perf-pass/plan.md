@@ -412,7 +412,28 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   no debounce (counts 2…13 during typing), counting on the key path, no generation check (3 words shown for 4), no count at attach,
   no count at reload.
 
+- Stage 8, item 2 (2026-11-28): SwiftUI per key. `DocumentGroup` builds the window's content again whenever the document changes,
+  and typing changes it on every key (the editor writes the binding). The scene took `file.$document` as `@Binding` and the editor
+  `$document.text`: compared by value (AttributeGraph dispatches to `String ==`, a canonical-equivalence compare of two document-long
+  strings up to the caret, about 470 samples, 1.5 ms a key), so `EditorScene.body` ran on every key and with it the editor's
+  `updateNSView` (which re-entered `update(text:settings:)`, `sameUnits` of the whole text, and found nothing to do), both window
+  readers (`WindowReader` re-assigned the output snapshot each time) and the toolbar. Now the scene's input is a `DocumentHandle`
+  compared by `MarkdownDocument.load` (new for every read from disk, kept by edits), and `EditorScene` is `Equatable` on (handle,
+  file URL), so a key runs none of it; a revert or a reload is a new load and arrives through `update(text:)` as before. The scene's
+  four models became `@State` (a `@StateObject` subscribes the whole scene: each word count ran the body again). What `DocumentGroup`
+  itself still does per key (writing the value into its box, marking the document edited, running the content closure and our
+  `==`) is not ours to remove. Guard `SceneUpdateTests` (an `NSHostingView` holding `EditorScene.window(for:fileURL:)` over a store
+  that stands in for `DocumentGroup`; `RenderCounts`, debug only): 22 keys run no scene body, no `updateNSView` and no pill body, the
+  count after the pause runs only the pill; a new load reaches the editor. Mutations, each seen failing: scene `==` always false
+  (22 extra bodies, 44 extra updates), the load made per read, the handle compared by text length too, the stats model a
+  `@StateObject` (one extra body at the count). Removing `.equatable()` alone fails nothing: SwiftUI already uses an `Equatable`
+  view's `==`; it is kept as the explicit statement.
+
 ### Behaviour changes
+
+- The status pill's word count (2026-11-28, stage 8 item 1). Before: updated with every key. Now: 200 ms after typing pauses (plus the
+  time to count on a background queue, about 15 ms for bench.md in a release build), and at once when a document opens or reloads;
+  while typing goes on the pill keeps the last count.
 
 - A change that only renormalises the text (2026-11-28, `fix(editor)`). Before: typing or pasting `e` + U+0301 over `é` (or U+00C5
   over U+212B, the same length) never reached the document binding, so the document was not marked edited and the new bytes were
