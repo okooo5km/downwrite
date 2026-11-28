@@ -170,8 +170,8 @@ final class TableCellView: NSTextView, NSTextViewDelegate {
         defer { isStyling = false }
         let overlay = grid?.overlay ?? measuringFor
         if reanalyze || analysis.length != storage.length {
-            analysis = MarkdownAnalyzer.analyzeTableCell(string)
-            overlay?.counts.cellAnalyses += 1
+            // (Kept by the overlay for the next time this text is styled: `TableOverlay.cellAnalysis`.)
+            analysis = overlay?.cellAnalysis(of: string, typing: focused) ?? MarkdownAnalyzer.analyzeTableCell(string)
         }
         overlay?.counts.cellStylings += 1
         let sel = effectiveSelection

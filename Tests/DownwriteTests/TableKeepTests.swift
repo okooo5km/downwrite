@@ -334,7 +334,7 @@ final class TableKeepTests: XCTestCase {
         try XCTUnwrap(h.textView.undoManager).undo()
         check("a table added at the end and removed")
         XCTAssertEqual(overlay.counts.awakeMeasures, counts.awakeMeasures, "neither twin measured by any of it")
-        XCTAssertEqual(overlay.counts.cellAnalyses - counts.cellAnalyses, 4, "only the pasted table's cells analysed")
+        XCTAssertEqual(overlay.counts.cellAnalyses + overlay.counts.cellAnalysisHits - counts.cellAnalyses - counts.cellAnalysisHits, 4, "only the pasted table's cells styled in full")
 
         // Marked text (an input method composing) in the second table's cell survives an edit above.
         cell.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0), replacementRange: NSRange(location: 4, length: 0))
@@ -403,5 +403,83 @@ final class TableKeepTests: XCTestCase {
         h.window.makeFirstResponder(h.textView)
         h.textView.setSelectedRange(NSRange(location: 0, length: 0))
         assertLikeAFreshEditor(h, "a twin edited in place")
+    }
+
+    // MARK: E3c, a cell's analysis is kept
+
+    private func cellCount(_ h: EditorHarness) -> Int { h.coordinator.tableOverlay.grids.reduce(0) { $0 + $1.model.rowCount * $1.model.columnCount } }
+
+    /// A font size change styles and measures every cell again, and analyses none: each text was analysed when the document opened.
+    func testAFontChangeAnalysesNoCell() {
+        let h = harness()
+        let overlay = h.coordinator.tableOverlay!
+        let cells = cellCount(h)
+        XCTAssertGreaterThan(overlay.counts.cellAnalyses, 100, "the cells were analysed on opening")
+        XCTAssertLessThanOrEqual(overlay.cellAnalysisCache.count, cells)
+        let counts = overlay.counts
+        var bigger = Self.base
+        bigger.size = 20
+        h.coordinator.update(text: h.textView.string, settings: bigger)
+        XCTAssertEqual(overlay.counts.cellAnalyses, counts.cellAnalyses, "no cell analysed")
+        XCTAssertGreaterThanOrEqual(overlay.counts.cellAnalysisHits - counts.cellAnalysisHits, cells, "every cell's analysis found")
+        XCTAssertEqual(overlay.counts.asleepMeasures + overlay.counts.awakeMeasures - counts.asleepMeasures - counts.awakeMeasures, overlay.grids.count, "every grid measured")
+        assertLikeAFreshEditor(h, "a font size change")
+        // The tables whose cells measure in every way (two normalisations of the same letters among them), awake and compared.
+        let y = overlay.grids[overlay.grids.count - 4].frame.minY - 60
+        h.scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+        h.scroll.reflectScrolledClipView(h.scroll.contentView)
+        assertLikeAFreshEditor(h, "a font size change, the variety tables on screen")
+        XCTAssertEqual(overlay.counts.cellAnalyses, counts.cellAnalyses, "nor when they wake")
+    }
+
+    /// Everything deleted and the deletion undone: every table comes back with the cells it had, and none is analysed.
+    func testUndoOfDeletingEverythingAnalysesNoCell() throws {
+        let h = harness()
+        let overlay = h.coordinator.tableOverlay!
+        let cells = cellCount(h), grids = overlay.grids.count
+        h.textView.insertText("", replacementRange: NSRange(location: 0, length: (h.textView.string as NSString).length))
+        XCTAssertTrue(overlay.grids.isEmpty)
+        settle(h)
+        let counts = overlay.counts
+        try XCTUnwrap(h.textView.undoManager).undo()
+        XCTAssertEqual(h.textView.string, Self.text)
+        XCTAssertEqual(overlay.grids.count, grids)
+        XCTAssertEqual(overlay.counts.cellAnalyses, counts.cellAnalyses, "no cell analysed")
+        XCTAssertGreaterThanOrEqual(overlay.counts.cellAnalysisHits - counts.cellAnalysisHits, cells)
+        XCTAssertEqual(overlay.counts.asleepStylings - counts.asleepStylings >= cells - 64, true, "every cell styled and measured")
+        h.textView.setSelectedRange(NSRange(location: 0, length: 0))
+        h.scroll.contentView.scroll(to: .zero)
+        h.scroll.reflectScrolledClipView(h.scroll.contentView)
+        assertLikeAFreshEditor(h, "everything deleted and brought back")
+    }
+
+    /// The analyses are this editor's own: another editor on the same text analyses its cells itself, a cell being typed in is
+    /// analysed on every key and not kept, and closing the window empties the cache.
+    func testTheCacheIsTheEditorsOwnAndGoesWithItsWindow() {
+        let a = harness(Self.twins)
+        let first = a.coordinator.tableOverlay!
+        XCTAssertGreaterThan(first.cellAnalysisCache.count, 0)
+        XCTAssertLessThanOrEqual(first.cellAnalysisCache.count, 10, "ten different texts in twenty cells")
+        let b = harness(Self.twins)
+        let second = b.coordinator.tableOverlay!
+        XCTAssertFalse(first.cellAnalysisCache === second.cellAnalysisCache)
+        XCTAssertGreaterThanOrEqual(second.counts.cellAnalyses, 10, "the second editor analyses its own cells")
+        XCTAssertEqual(second.counts.cellAnalyses, first.counts.cellAnalyses, "as many as the first did: nothing came from it")
+
+        // Typing in a cell: analysed on every key, and none of the passing texts is kept.
+        let grid = first.grids[2]
+        grid.focus(TableCellPosition(row: 1, column: 0), atEnd: true)
+        let cell = grid.cells[1][0]
+        let kept = first.cellAnalysisCache.count, analyses = first.counts.cellAnalyses
+        for ch in ["a", "b", "*", "c", "*"] { cell.insertText(ch, replacementRange: cell.selectedRange()) }
+        XCTAssertEqual(cell.string, "xab*c*")
+        XCTAssertGreaterThanOrEqual(first.counts.cellAnalyses - analyses, 5)
+        XCTAssertEqual(first.cellAnalysisCache.count, kept, "none of the texts typed through is kept")
+        a.window.makeFirstResponder(a.textView)
+
+        a.coordinator.windowWillClose()
+        XCTAssertEqual(first.cellAnalysisCache.count, 0)
+        XCTAssertEqual(first.cellAnalysisCache.units, 0)
+        XCTAssertGreaterThan(second.cellAnalysisCache.count, 0, "the other editor's is its own")
     }
 }

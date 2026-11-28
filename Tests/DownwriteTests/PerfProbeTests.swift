@@ -584,4 +584,74 @@ extension PerfProbeTests {
         }
         print("PROBE: palette pieces, per round: \(notes.joined(separator: " | "))")
     }
+
+    /// Everyday edits on a document with tables (2026-11-28-everyday-ops, E3): CPU ms of the synchronous call for leaving the source
+    /// view, a paste of 200 lines in the middle and its undo, a font size step, and deleting everything and undoing it; then what
+    /// the cell-analysis cache holds. `DW_E3=off` switches the three E3 changes off through their seams (the numbers before).
+    func testEverydayEdits() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["DW_PERF"] != nil)
+        let text = try String(contentsOfFile: try XCTUnwrap(ProcessInfo.processInfo.environment["DW_PERF_DOC"]), encoding: .utf8)
+        let off = ProcessInfo.processInfo.environment["DW_E3"] == "off"
+        let h = EditorHarness(text: text, size: NSSize(width: 1100, height: 800))
+        closeWhenDone(h)
+        let c = h.coordinator, o = c.tableOverlay!
+        o.voiceOverOverride = false
+        if off { o.keepsGridsThroughSourceView = false; o.matchesGridsByTable = false; o.cachesCellAnalyses = false }
+        h.textView.layoutManager!.ensureLayout(for: h.textView.textContainer!)
+        func idle(_ turns: Int = 12) async { for _ in 0..<turns { RunLoop.current.run(until: Date().addingTimeInterval(0.01)); await Task.yield() } }
+        await idle(60)
+        func toTheMiddle() {
+            let clip = h.scroll.contentView
+            clip.scroll(to: NSPoint(x: 0, y: max(0, h.textView.frame.height / 2)))
+            h.scroll.reflectScrolledClipView(clip)
+        }
+        toTheMiddle()
+        await idle(60)
+        var times: [String: [Double]] = [:], notes: [String: String] = [:]
+        func timed(_ name: String, _ body: () -> Void) {
+            let before = o.counts
+            let t0 = threadCPUSeconds()
+            body()
+            times[name, default: []].append(threadCPUSeconds() - t0)
+            let a = o.counts
+            notes[name] = "gridMeasures=\(a.asleepMeasures - before.asleepMeasures)+\(a.awakeMeasures - before.awakeMeasures) asleepStylings=\(a.asleepStylings - before.asleepStylings) cellAnalyses=\(a.cellAnalyses - before.cellAnalyses) hits=\(a.cellAnalysisHits - before.cellAnalysisHits)"
+        }
+        let base = EditorSettings(font: .avenirNext, size: 17, lineHeight: 1.45, width: 720)
+        var bigger = base
+        bigger.size = 18
+        let lines = text.components(separatedBy: "\n")
+        let chunk = lines[800..<1000].joined(separator: "\n") + "\n"
+        let at = (lines[..<900].joined(separator: "\n") as NSString).length + 1
+        let undo = try XCTUnwrap(h.textView.undoManager)
+        for _ in 0..<6 {
+            c.setSourceMode(true); await idle()
+            timed("source view off") { c.setSourceMode(false) }; await idle()
+            toTheMiddle(); await idle()
+            timed("paste 200 lines") { h.textView.insertText(chunk, replacementRange: NSRange(location: at, length: 0)) }; await idle()
+            timed("undo of the paste") { undo.undo() }; await idle()
+            toTheMiddle(); await idle()
+            timed("font size step") { c.update(text: h.textView.string, settings: bigger) }; await idle()
+            timed("font size step") { c.update(text: h.textView.string, settings: base) }; await idle()
+            timed("delete all") { h.textView.insertText("", replacementRange: NSRange(location: 0, length: (h.textView.string as NSString).length)) }; await idle()
+            timed("undo of delete all") { undo.undo() }; await idle()
+            XCTAssertEqual(h.textView.string, text)
+            toTheMiddle(); await idle()
+        }
+        for name in ["source view off", "paste 200 lines", "undo of the paste", "font size step", "delete all", "undo of delete all"] {
+            let s = (times[name] ?? []).dropFirst().sorted()
+            print(String(format: "PROBE: E3 %@ %@ cpu_ms median=%.1f min=%.1f max=%.1f n=%d | last: %@", off ? "before" : "after", name,
+                         s[s.count / 2] * 1000, s[0] * 1000, s[s.count - 1] * 1000, s.count, notes[name] ?? ""))
+        }
+        // What the cache holds for this document: the heap in use before and after a cache is filled with every cell of every table.
+        let cells = MarkdownAnalyzer.analyze(text).tables.compactMap(\.model).flatMap { m in (0..<m.rowCount).flatMap { r in (0..<m.columnCount).map { m.cell(r, $0) } } }
+        func heap() -> Int { var stats = malloc_statistics_t(); malloc_zone_statistics(nil, &stats); return stats.size_in_use }
+        let analysed = cells.map { MarkdownAnalyzer.analyzeTableCell($0) }          // (so the fill below allocates only what the cache keeps)
+        let before = heap()
+        let cache = TableCellAnalysisCache()
+        cache.analyze = { _ in analysed[0] }
+        for (k, cell) in cells.enumerated() { cache.analyze = { _ in analysed[k] }; _ = cache.analysis(of: cell) }
+        let held = heap() - before
+        print("PROBE: E3c cache on this document: \(cells.count) cells, \(cache.count) texts, \(cache.units) units, heap +\(held) bytes; the editor's own: \(o.cellAnalysisCache.count) texts, \(o.cellAnalysisCache.units) units")
+        withExtendedLifetime((cache, analysed)) {}
+    }
 }

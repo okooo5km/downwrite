@@ -365,6 +365,62 @@ untouched. Each ends like a fresh editor (`assertLikeAFreshEditor`), `layoutProb
 Not changed: `TableGridView.cellTextChanged` and `TableCellView.configure` still compare with `String` equality, so a cell retyped
 in another normalisation is not written back; that is older than this change.
 
+#### E3c as built
+
+**What it is.** `TableCellAnalysisCache` (Core, `Sources/DownwriteCore/TableCellAnalysisCache.swift`): the result of
+`MarkdownAnalyzer.analyzeTableCell` by the cell text's code units. The key hashes the text's UTF-8 bytes and compares them
+(`HighlightCache.sameUnits`), never `String ==`/`hash`. One per `TableOverlay` (`cellAnalysisCache`), so per editor and on the main
+thread only; the analyzer itself got no state and stays as usable off the main thread as it was. `TableCellView.restyleCell` asks
+`TableOverlay.cellAnalysis(of:typing:)`: a cell that has the keyboard is analysed directly and not kept (every key is a text that
+does not come again), every other cell (a grid's own, one made ahead, the measurer) goes through the cache. Emptied by
+`releaseCells()`, which `windowWillClose` calls, and never filled after the window closed.
+
+**The bound.** Two generations: a text found in the older one moves to the newer, and when the newer holds `generationEntries`
+(1,536) texts or `generationUnits` (96,000) units the older is dropped. So a document keeps every cell while it has at most 1,536
+different cell texts, and at most 3,072 texts and 192,000 units are ever held; a text over 512 units is not kept (one long cell
+must not push hundreds of short ones out). 1,536 because `bench.md` has 1,060 cells (621 different texts) and a generation must
+hold a whole document's for a font change to find them all; twice that as the ceiling is the price of dropping without a list of
+ages. A cell with nothing to style (most) is kept as its length alone (`MarkdownAnalyzer.plainTableCell(length:)` makes the
+analysis again, equal by construction: an entry is plain only if the analysis `==` that); others keep the analysis itself.
+
+**Memory on `bench.md`** (probe, heap in use before and after a cache is filled with the 1,060 cells, the analyses made
+beforehand): 621 texts, 6,294 units, **49,296 bytes**. The editor's own cache held the same 621 texts after the probe's edits.
+
+**Tests.** Core `TableCellAnalysisCacheTests` (5): what it returns equals the analyzer's for 17 kinds of cell, three rounds, each
+analysed once; an NFC text next to its NFD twin, both orders, each gets an analysis of its own length, and U+212B next to U+00C5
+(the same length) are two keys; bounded (20,000 different texts: never over twice a generation in texts or units; by units with
+long texts; a text over the longest is analysed every time and never kept; `removeAll`); a document's cells all stay (a full
+generation styled four times: one analysis each); what is used stays through the generations and what is not goes. App
+`TableKeepTests` (3 more): a font size change analyses no cell (`cellAnalyses` unchanged, a hit per cell, every grid measured,
+like a fresh editor, also with the variety tables on screen); everything deleted and undone analyses no cell, every table back
+like a fresh editor; the cache is the editor's own (a second editor on the same text analyses as many cells as the first), typing
+in a cell analyses every key and keeps none of the texts, and closing the window empties it. `PaletteChangeTests`' font tests now
+count analyses and hits together.
+
+**Mutations, run and seen to fail:**
+
+- keyed by `String` (`==` and `hash` of the text): Core, 16 assertions in the canonical-equivalence test and the equality test
+  (`café` and `cafe` + U+0301 are in its list). **No app test failed**: the NFC and NFD cells of the variety tables are plain, and a
+  plain analysis of the wrong length styles the same. The Core tests are what guards the key;
+- unbounded (the older generation never dropped): Core, 28,911 assertions (the bound test, and "what is not used goes").
+
+#### E3: probe
+
+`PerfProbeTests.testEverydayEdits` (debug build, `bench.md`, view in the middle, CPU ms of the synchronous call, median of 5, of
+11 for the font; "before" is the same build with the three seams off, which is the behaviour at bbe3f98):
+
+| operation | before | after | grids measured, cells analysed (before → after) |
+|---|---|---|---|
+| source view off | 259.7 | 129.5 | 25, 1,060 → 0 asleep and the 1 that wakes, 0 (24 hits) |
+| paste 200 lines in the middle | 312.3 | 237.0 | 17, 687 → 4 (the pasted tables), 0 (160 hits: the pasted lines are a copy of lines 800 to 1,000) |
+| undo of that paste | 165.1 | 95.6 | 13, 537 → 0, 0 |
+| font size step | 228.6 | 161.7 | 25, 1,060 → 25, 0 (1,060 hits) |
+| delete all | 11.3 | 10.7 | |
+| undo of delete all | 393.9 | 327.4 | 25, 1,060 → 25, 0 (1,060 hits) |
+
+The real-app longest blocks are measured separately. E4a (the `[TOC]` card) is not done in this sitting: nothing of it is
+changed, and its probe (`TOCCardView.draw` of a 20 pt strip) is not written.
+
 ### E4. `[TOC]` card: draw what is visible, and shrink its surface
 
 (a) `draw` works out the rows from the dirty rect (rows are a fixed height) and measures only those. Expected: 0.47 → under 0.1 ms a

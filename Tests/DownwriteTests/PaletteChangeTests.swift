@@ -205,7 +205,8 @@ final class PaletteChangeTests: XCTestCase {
         XCTAssertEqual(overlay.counts.recolours, counts.recolours, "not a recolour")
         XCTAssertGreaterThanOrEqual(overlay.counts.asleepMeasures + overlay.counts.awakeMeasures - counts.asleepMeasures - counts.awakeMeasures, grids.count,
                                     "every grid measured again")
-        XCTAssertGreaterThanOrEqual(overlay.counts.cellAnalyses - counts.cellAnalyses, cells, "every cell styled in full again")
+        // (Styled in full with the analysis of its text, which the overlay kept from the first time: E3c.)
+        XCTAssertGreaterThanOrEqual(overlay.counts.cellAnalyses + overlay.counts.cellAnalysisHits - counts.cellAnalyses - counts.cellAnalysisHits, cells, "every cell styled in full again")
         XCTAssertTrue(overlay.grids.elementsEqual(grids, by: ===))
         var changed = 0
         for (k, grid) in grids.enumerated() {

@@ -78,10 +78,32 @@ final class TableOverlay {
         var asleepLayouts = 0
         /// Times any cell view (a grid's own, one made ahead, the measurer) analysed its text (`analyzeTableCell`) and styled it.
         var cellAnalyses = 0, cellStylings = 0
+        /// Times a cell's analysis was taken from `cellAnalysisCache` instead (the text had been analysed before).
+        var cellAnalysisHits = 0
         /// Times an awake grid's cells were only given the new colours (`TableGridView.recolour`).
         var recolours = 0
     }
     var counts = Counts()
+
+    /// The analyses of the cells' texts, for a cell styled again with the text it had (a font change, a table that comes back with an
+    /// undo, a grid that wakes): `TableCellAnalysisCache` (Core), by code units, bounded. This editor's own, emptied when the window
+    /// closes; the analyzer keeps no state for it.
+    let cellAnalysisCache = TableCellAnalysisCache()
+    /// Test seam: false analyses every time, as before.
+    var cachesCellAnalyses = true
+
+    /// The analysis of a cell's text. `typing`: the cell is being edited, so its text is one of a run of texts that will not come
+    /// again (every key another); it is analysed without being kept.
+    func cellAnalysis(of text: String, typing: Bool) -> MarkdownAnalysis {
+        guard cachesCellAnalyses, !typing, !coordinator.isClosed else {
+            counts.cellAnalyses += 1
+            return MarkdownAnalyzer.analyzeTableCell(text)
+        }
+        let misses = cellAnalysisCache.misses
+        let analysis = cellAnalysisCache.analysis(of: text)
+        if cellAnalysisCache.misses == misses { counts.cellAnalysisHits += 1 } else { counts.cellAnalyses += 1 }
+        return analysis
+    }
 
     /// Cell views given back by sleeping grids, reset, for the next grid that wakes: scrolling through tables reuses views instead of
     /// making a text system per cell per screen. Bounded; emptied when the window closes.
@@ -141,6 +163,7 @@ final class TableOverlay {
         retired = []
         measuringCell?.takeTextSystemApart()
         measuringCell = nil
+        cellAnalysisCache.removeAll()
     }
 
     /// Cell views alive in this overlay: in awake grids, in the pool, and the measurer (tests).
