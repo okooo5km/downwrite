@@ -496,6 +496,20 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
 
   No deciding case exists that the fuzz could find, so the check stays as defence in depth, said so beside it with the number.
 
+- Stage 8, closing item 3 (2026-11-28): reverts, Save As and state restoration with `DocumentHandle`. From the code: File ▸ Revert To
+  ▸ Last Saved Version and Browse All Versions both end in `NSDocument.revert(toContentsOf:ofType:)`, which SwiftUI's document
+  answers by reading the file into a new `MarkdownDocument` through `init(configuration:)` (a new `load`), so the scene runs and the
+  editor takes the text through `update(text:)` as for a reload from disk; the e2e step 4b drives that same method in the real app
+  and passed on this branch (the save, append, atomic replace and put-back checks). State restoration opens a new window: a new scene,
+  `makeNSView` with the restored text. Save As, a rename or a move keep the document value and change `fileURL`, a scene input.
+  Tests added to `SceneUpdateTests`: a new load of the same text runs the scene once and writes nothing (no restyle, no analysis,
+  the selection kept); a new file URL reaches the coordinator (whose `didSet` re-syncs the cards). Mutations, each seen failing:
+  `DocumentHandle.==` always true (both new-load tests), `update(text:)` reanalysing unconditionally and setting the text when it
+  is the same (the same-text test), `updateNSView` not passing the URL (the URL test). A scene `==` that ignores the URL fails nothing,
+  and that is correct: SwiftUI also compares the view field by field (through each field's `==`), and either finding a change runs
+  the body (measured: one scene body for the URL change under that mutation). Hand checks for the maintainer: Browse All Versions
+  (the versions browser), and quitting with a window open then relaunching (state restoration).
+
 ### Behaviour changes
 
 - The status pill's word count (2026-11-28, stage 8 item 1). Before: updated with every key. Now: 200 ms after typing pauses (plus the

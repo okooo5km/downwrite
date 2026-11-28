@@ -11,10 +11,14 @@ import AppKit
 @MainActor
 final class SceneUpdateTests: XCTestCase {
     /// Stands in for `DocumentGroup`: holds the document and builds the window's content again whenever it changes.
-    private final class Store: ObservableObject { @Published var document: MarkdownDocument; init(_ d: MarkdownDocument) { document = d } }
+    private final class Store: ObservableObject {
+        @Published var document: MarkdownDocument
+        @Published var fileURL: URL?
+        init(_ d: MarkdownDocument) { document = d }
+    }
     private struct Host: View {
         @ObservedObject var store: Store
-        var body: some View { EditorScene.window(for: $store.document, fileURL: nil) }
+        var body: some View { EditorScene.window(for: $store.document, fileURL: store.fileURL) }
     }
 
     private func spin(for seconds: TimeInterval) {
@@ -89,5 +93,35 @@ final class SceneUpdateTests: XCTestCase {
         store.document = MarkdownDocument(text: "new text from disk")
         XCTAssertTrue(spin { tv.string == "new text from disk" }, "a revert or a reload is shown")
         XCTAssertGreaterThan(RenderCounts.shared.editorScene, scene)
+    }
+
+    /// A revert to text the editor already has (Revert To ▸ Last Saved Version right after a save, a reload that changed nothing) is a
+    /// new load of the same text: the scene runs once, and the editor writes nothing (no restyle, the caret where it was).
+    func testANewLoadOfTheSameTextChangesNothing() throws {
+        let (store, _, tv) = make("same text here, with **bold**")
+        let c = try XCTUnwrap(tv.coordinator)
+        tv.setSelectedRange(NSRange(location: 7, length: 2))
+        spin(for: 0.1)
+        let scene = RenderCounts.shared.editorScene, full = c.fullRestyles, incremental = c.incrementalRestyles, analyses = c.fullAnalyses + c.incrementalAnalyses
+        store.document = MarkdownDocument(text: "same text here, with **bold**")
+        XCTAssertTrue(spin { RenderCounts.shared.editorScene > scene }, "the new load reached the scene")
+        spin(for: 0.1)
+        XCTAssertEqual(tv.string, "same text here, with **bold**")
+        XCTAssertEqual(tv.selectedRange(), NSRange(location: 7, length: 2), "the selection is kept")
+        XCTAssertEqual(c.fullRestyles, full, "nothing restyled")
+        XCTAssertEqual(c.incrementalRestyles, incremental)
+        XCTAssertEqual(c.fullAnalyses + c.incrementalAnalyses, analyses, "nothing analysed again")
+    }
+
+    /// Save As, a rename or a move gives the window a new file URL with the same document: the scene runs and the editor gets it
+    /// (its `didSet` re-syncs the cards against the new folder).
+    func testANewFileURLReachesTheEditor() throws {
+        let (store, _, tv) = make("text")
+        let c = try XCTUnwrap(tv.coordinator)
+        let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("renamed-\(UUID().uuidString).md")
+        let scene = RenderCounts.shared.editorScene
+        store.fileURL = url
+        XCTAssertTrue(spin { c.fileURL == url }, "the editor has the new file")
+        XCTAssertGreaterThan(RenderCounts.shared.editorScene, scene, "the scene ran for it")
     }
 }
