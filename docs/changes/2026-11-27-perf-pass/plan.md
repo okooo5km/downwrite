@@ -429,6 +429,18 @@ launch scripts live outside the repo (scratchpad, copied to the sessions' shared
   `@StateObject` (one extra body at the count). Removing `.equatable()` alone fails nothing: SwiftUI already uses an `Equatable`
   view's `==`; it is kept as the explicit statement.
 
+- Stage 8, item 3 (2026-11-28): CI time. `IncrementalAnalysisTests.testRandomEditsOverEveryCorpusEqualAFullAnalysis` took 285.8 s
+  in a debug build (8,000 chained edits, each paying two or three full analyses), which alone ran `ci-local --no-e2e` out of its
+  10-minute test limit. Now 850 edits, 20.8 s in debug: 60 per corpus (10 corpora), 10 on the mixed document (it holds math.md,
+  whose formulas never settle, so every edit is a full analysis, equal by construction, at about 0.5 s a step: 120 edits were
+  49 s), 100 on the mixed document without math.md, 40 on the reference-definition document, 100 on prose; 545 of 810 counted edits
+  took the window; every edit kind made at least 72 times (type 390, delete 155, paste 87, join 74, cut 72, replace 72, asserted
+  ≥ 20 each). `DW_FUZZ` set runs the old 8,000. Mutations on the shrunk test: `isCut` without `!fenceOpen[k]` and without the
+  link-reference-document refusal fail it; `isCut` without `blockStarts[k]` passes it but fails `testAdversarialEdits`; a `>` line
+  counted as a clean start passes the shrunk test, the whole incremental suite and the large 8,000-edit version (285.9 s): no
+  test covers that check (as for `-`/`=`, it may be defence in depth; not shown either way). The other Core tests over 5 s in
+  debug are not from stage 7 except `IncrementalGateTests.testShortGate` (9.3 s): `HighlightInvariantTests` 15.7 and 13.0 s.
+
 ### Behaviour changes
 
 - The status pill's word count (2026-11-28, stage 8 item 1). Before: updated with every key. Now: 200 ms after typing pauses (plus the

@@ -50,6 +50,10 @@ final class IncrementalAnalysisTests: XCTestCase {
                          "\\", "<b>", "</b>", "<div>", "<!--", "-->", "---\n", "+++\n", "===", "    ", "[TOC]", "=", "<", "\n- ",
                          ": def\n", "```csv\n", "```math\n"]
 
+    /// How many edits of each kind `randomEdit` made (type, delete, paste, join, cut, replace), so a shrunk chain can show it still
+    /// makes every kind.
+    nonisolated(unsafe) static var editKinds: [String: Int] = [:]
+
     /// One random edit of `text`: typed pieces, deletions, multi-line pastes of the document's own lines, replacements, joins and splits.
     static func randomEdit(_ text: NSString, _ r: inout Rng) -> (NSRange, String) {
         let n = text.length
@@ -62,7 +66,9 @@ final class IncrementalAnalysisTests: XCTestCase {
         if r.int(8) == 0 { at = r.int(2) == 0 ? 0 : n }
         var range = NSRange(location: at, length: 0)
         var insert = ""
-        switch r.int(11) {
+        let kind = r.int(11)
+        editKinds[["type", "type", "type", "type", "type", "delete", "delete", "paste", "join", "cut", "replace"][kind], default: 0] += 1
+        switch kind {
         case 0...4: insert = pieces[r.int(pieces.count)]
         case 5, 6: range.length = boundary(min(n, at + 1 + r.int(r.int(2) == 0 ? 2 : 40))) - at
         case 7:
@@ -125,6 +131,8 @@ final class IncrementalAnalysisTests: XCTestCase {
     /// Chains `edits` random edits from `text`; every step equal to a full analysis. Returns (incremental, total, reasons).
     @discardableResult
     func chain(_ text: String, label: String, edits: Int, seed: UInt64, file: StaticString = #filePath, line: UInt = #line) -> (Int, Int, [String: Int]) {
+        let started = Date()
+        defer { print("CHAIN-TIME: \(label) \(edits) edits \(String(format: "%.1f", Date().timeIntervalSince(started))) s, \(text.utf16.count) units") }
         var r = Rng(state: seed)
         var current = text as NSString
         var state = IncrementalAnalysis.analyzeFully(text)
@@ -193,32 +201,43 @@ final class IncrementalAnalysisTests: XCTestCase {
         }
     }
 
+    /// Every corpus, the mixed documents and long prose, each a chain of random edits from a fixed seed. Always on, it is sized for
+    /// CI: 850 edits, about 21 s in a debug build (each step pays two or three full analyses). The mixed document holds math.md,
+    /// whose formulas never settle, so every one of its edits is a full analysis (equal by construction) at about 0.5 s a step: it
+    /// gets 10; the same document without math.md is the one whose edits take the window. The large version (8,000 edits, 285 s in debug, which alone ran
+    /// `ci-local` out of its test time) runs when `DW_FUZZ` is set, the gate's own switch.
     func testRandomEditsOverEveryCorpusEqualAFullAnalysis() throws {
+        let large = ProcessInfo.processInfo.environment["DW_FUZZ"] != nil
+        let (perCorpus, mixedEdits, richEdits, refEdits, proseEdits) = large ? (400, 1_200, 2_000, 200, 600) : (60, 10, 100, 40, 100)
+        Self.editKinds = [:]
         var fast = 0, total = 0
         var reasons: [String: Int] = [:]
         for (i, name) in Self.corpora.enumerated() {
-            let (f, t, why) = chain(try Self.fixture(name), label: name, edits: 400, seed: UInt64(2_000 + i))
+            let (f, t, why) = chain(try Self.fixture(name), label: name, edits: perCorpus, seed: UInt64(2_000 + i))
             fast += f; total += t
             reasons.merge(why, uniquingKeysWith: +)
             print("INCREMENTAL-ANALYSIS: \(name): \(f) of \(t)")
         }
-        let (f, t, why) = chain(try Self.mixed(), label: "mixed", edits: 1_200, seed: 99)
+        let (f, t, why) = chain(try Self.mixed(), label: "mixed", edits: mixedEdits, seed: 99)
         fast += f; total += t
         reasons.merge(why, uniquingKeysWith: +)
         let rich = try Self.mixed().replacingOccurrences(of: try Self.fixture("math.md"), with: "$$\nx\n$$\n\nInline $a+b$ here.\n")
             .replacingOccurrences(of: "]: https://x", with: "] https://x").replacingOccurrences(of: "[!NOTE]: x", with: "[!NOTE] x")
-        let (f1, t1, why1) = chain(rich, label: "mixed without math.md", edits: 2_000, seed: 31)
+        let (f1, t1, why1) = chain(rich, label: "mixed without math.md", edits: richEdits, seed: 31)
         fast += f1; total += t1
         reasons.merge(why1, uniquingKeysWith: +)
         print("INCREMENTAL-ANALYSIS: rich: \(f1) of \(t1)")
         // Link reference definitions far from the references that use them: always analysed in full, and still equal.
         let refs = "[link]: https://example.com\n[other]: /x \"T\"\n\n" + Self.prose(sections: 8).replacingOccurrences(of: "a [link](https://example.com/", with: "[link] and [text][other] (")
-        chain(refs, label: "reference definitions", edits: 200, seed: 13)
-        let (f2, t2, why2) = chain(Self.prose(sections: 30), label: "prose", edits: 600, seed: 7)
+        chain(refs, label: "reference definitions", edits: refEdits, seed: 13)
+        let (f2, t2, why2) = chain(Self.prose(sections: 30), label: "prose", edits: proseEdits, seed: 7)
         fast += f2; total += t2
         reasons.merge(why2, uniquingKeysWith: +)
-        print("INCREMENTAL-ANALYSIS: \(fast) of \(total) random edits took the window; fallbacks: \(reasons.sorted { $0.value > $1.value })")
+        print("INCREMENTAL-ANALYSIS: \(fast) of \(total) random edits took the window; kinds \(Self.editKinds.sorted { $0.key < $1.key }); fallbacks: \(reasons.sorted { $0.value > $1.value })")
         XCTAssertGreaterThan(fast, total / 3, "a guard that always falls back proves nothing")
+        for kind in ["type", "delete", "paste", "join", "cut", "replace"] {
+            XCTAssertGreaterThanOrEqual(Self.editKinds[kind] ?? 0, 20, "every kind of edit is made: \(kind)")
+        }
     }
 
     /// Ordinary typing in prose: a character typed at the end of each prose line of the mixed document and of a long footnote-free one,
