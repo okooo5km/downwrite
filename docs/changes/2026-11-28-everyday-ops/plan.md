@@ -683,6 +683,14 @@ with at most 8 columns the font does not depend on the width, so those widths co
 measurements of the sleeping grids up to the reach (the 31 ms of `TableGridView.relayout`) are the grids *above* the view, whose
 room decides where the text in view is; they are measured from kept sizes (54 cell layouts in 529 grid measurements).
 
+**That leftover, done after E5b:** `DataTableCardLayout` keeps every shown cell's unwrapped width (`cellWidths`) and a layout made
+for another width takes them from the card's last one (`init(…reusing:)`) when the style, the font size and the wrapping are the
+same; a table of more than 8 columns, whose font follows the width, is measured again when its font changes. `DiagramOverlay
+.reposition` in the probe above: 1.80–1.89 → 0.75 ms a step (3 CSV cards up to the reach). `CSVCardTests
+.testAWidthChangeKeepsTheCellsUnwrappedWidthsWhereTheFontStays` (counter `tableCellWidthsMeasured`; a 2-column and a 30-column
+card through three widths, each layout equal to one measured from nothing). Mutations, run: never reusing fails it (66 cells
+measured for 60, 6 for 0); reusing whatever the font size fails it (0 for 60, and the wide card is not a fresh one's layout).
+
 **So for the worst frame:** the floor of a step below the column width is the layout of the text above the view (E5b's question),
 plus one layout of the rest in the steps where a room changes; repositioning adds about 2 ms.
 

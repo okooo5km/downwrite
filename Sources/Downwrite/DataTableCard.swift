@@ -24,11 +24,18 @@ struct DataTableCardLayout {
     let headerAttributes: [NSAttributedString.Key: Any]
     let footerAttributes: [NSAttributedString.Key: Any]
     let lineHeight: CGFloat
+    /// Every shown cell's width unwrapped (its longest line; 0 for an empty cell), by row and column. It depends on the text and the
+    /// font, not on the card's width, so a card measured again for another width takes it from its last layout (`reusing`).
+    let cellWidths: [[CGFloat]]
+    /// How many cells this layout measured unwrapped itself (0 when it took them from the layout before; tests and probes).
+    let cellWidthsMeasured: Int
 
     /// The card's whole height: the rows, then the footer line if part of the table is not shown.
     var height: CGFloat { (rowY.last ?? 0) + footerHeight }
 
-    init(table: DataTable, style: DataTableCardStyle, width: CGFloat) {
+    /// `previous` is a layout of the same table: its cells' unwrapped widths are kept when its font is this one's (the same style,
+    /// the same font size and wrapping, which for more than `equalColumnsAbove` columns depend on the width).
+    init(table: DataTable, style: DataTableCardStyle, width: CGFloat, reusing previous: DataTableCardLayout? = nil) {
         let shown = DataTableCard.shown(table)
         self.shown = shown
         self.width = width
@@ -66,12 +73,25 @@ struct DataTableCardLayout {
         // Natural widths: each column's longest line unwrapped. Measured only when they decide the columns.
         var natural = [Double](repeating: 0, count: n)
         var widths = [[CGFloat]](repeating: [CGFloat](repeating: 0, count: n), count: shown.rows.count)
-        for (r, row) in shown.rows.enumerated() {
-            let attrs = r == 0 ? headerAttributes : bodyAttributes
-            for (c, cell) in row.enumerated() where !cell.isEmpty {
-                let w = Self.unwrappedWidth(cell, attrs)
-                widths[r][c] = w
-                if !metrics.equalColumns { natural[c] = max(natural[c], Double(w + 2 * padX)) }
+        var measured = 0
+        if let previous, previous.style == style, previous.metrics.fontSize == metrics.fontSize,
+           previous.metrics.equalColumns == metrics.equalColumns, previous.cellWidths.count == shown.rows.count,
+           previous.cellWidths.first?.count ?? n == n {
+            widths = previous.cellWidths
+        } else {
+            for (r, row) in shown.rows.enumerated() {
+                let attrs = r == 0 ? headerAttributes : bodyAttributes
+                for (c, cell) in row.enumerated() where !cell.isEmpty {
+                    widths[r][c] = Self.unwrappedWidth(cell, attrs)
+                    measured += 1
+                }
+            }
+        }
+        cellWidths = widths
+        cellWidthsMeasured = measured
+        if !metrics.equalColumns {
+            for (r, row) in shown.rows.enumerated() {
+                for (c, cell) in row.enumerated() where !cell.isEmpty { natural[c] = max(natural[c], Double(widths[r][c] + 2 * padX)) }
             }
         }
         let minimum = [Double](repeating: Double(size + 2 * padX), count: n)
