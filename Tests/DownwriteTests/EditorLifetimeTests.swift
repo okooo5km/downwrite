@@ -79,6 +79,39 @@ final class EditorLifetimeTests: XCTestCase {
         XCTAssertTrue(released, "still alive: \(alive) of \(all)")
     }
 
+    /// Closed while the source view shows: the grids that wait for the formatted view (E3a) go with the editor.
+    func testClosingInTheSourceViewReleasesTheGridsThatWait() {
+        var refs: [Weak] = []
+        autoreleasepool {
+            let h = EditorHarness(text: OpeningTests.document(), size: NSSize(width: 960, height: 700))
+            h.coordinator.tableOverlay.voiceOverOverride = false
+            let tv = h.textView
+            tv.layoutManager!.ensureLayout(for: tv.textContainer!)
+            _ = spin(timeout: 10) { !tv.awaitsFullLayout }
+            let c = h.coordinator, o = c.tableOverlay!
+            o.reposition()
+            o.wakesNearGridsOverTime = false          // (the grids near the screen awake now, with their cell views)
+            let grids = o.grids
+            XCTAssertTrue(grids.contains { !$0.isAsleep }, "\(o.counts)")
+            let cells = grids.flatMap { Array($0.cells.joined()) }
+            refs = [Weak(c, "EditorCoordinator"), Weak(o, "TableOverlay"), Weak(tv, "EditorTextView")]
+            refs += grids.map { Weak($0, "TableGridView") }
+            for cell in cells {
+                refs.append(Weak(cell, "TableCellView"))
+                refs.append(Weak(cell.textStorage, "cell NSTextStorage"))
+                refs.append(Weak(cell.layoutManager, "cell layout manager"))
+            }
+            XCTAssertTrue(refs.allSatisfy { $0.object != nil })
+            c.setSourceMode(true)
+            XCTAssertEqual(o.shelved?.count, grids.count)
+            h.window.isReleasedWhenClosed = false
+            h.window.close()
+        }
+        let released = spin(timeout: 10) { refs.allSatisfy { $0.object == nil } }
+        let alive = Dictionary(grouping: refs.filter { $0.object != nil }.map(\.name), by: { $0 }).mapValues(\.count)
+        XCTAssertTrue(released, "still alive: \(alive)")
+    }
+
     /// An editor whose view is put in another window after its window closed comes back: the file check runs again, the cards near
     /// the screen are in the text view again, and closing the new window strips them again.
     func testAnEditorShownInAWindowAgainAfterItsWindowClosedComesBack() async {

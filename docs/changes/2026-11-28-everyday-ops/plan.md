@@ -264,6 +264,52 @@ E1, −25 to −30 analysis of cells; the measuring and the layout stay); undo o
 Verify: counters per case (measures, cell analyses), sizes equal to a fresh editor's after each operation, `layoutProblems()` empty,
 the canonical-equivalence case (NFC next to NFD cell text) for the cache. Mutations: drop the model match; key the cache by `String`.
 
+#### E3a as built
+
+**What the source view did to the grids.** `TableOverlay.gridBlocks` is empty in the source view, so the first `sync` there removed
+every grid (`grids.removeLast()` until none was left: the views released, their cells' text systems taken apart in `deinit`), and
+the `sync` on the way back made 25 new grids and measured each in full with the measuring cell: 1,060 `analyzeTableCell`, 1,060
+stylings, 25 grid measurements on `bench.md`, for tables whose text had not changed.
+
+**What it does now.** The first `sync` of the source view puts the grids away (`TableOverlay.shelve` → `shelved`): each gives the
+keyboard back if it had it, leaves the text view and is put to sleep by `TableGridView.putAway()`. `grids` is empty as before, so
+nothing in the source view finds a grid (no room reserved, no focus, no placement, the self-test's "no table grids in the source
+view" holds). A grid that waits keeps its model, column widths, row heights, table size, total height, the width it was measured
+for and, if it was asleep, what it kept of its cells (`sleepingCells`). It keeps no cell view: an awake grid's views and the ones
+made ahead are taken apart there, not given to the pool, so `liveCellViewCount` in the source view is the pool and the measurer,
+what it was (the test compares the two). The first `sync` after the source view takes the same grids back and then runs the loop
+every sync runs, so a grid is styled and measured only if its table's model differs (edited in the source view), and laid out for
+the width if the column changed. Later syncs in the source view return before the style signature is read, so `lastSignature`
+stays the font the waiting grids were measured with: a font or size chosen in the source view measures every grid on the way back
+(`restyle`), a palette chosen there measures none (the recolour path of E2a; waiting grids are asleep, so there is nothing to
+recolour). Grids are still paired with tables by their order here (E3b changes that): a table added or removed in the source view
+measures the ones after it.
+
+The grids near the screen wake on the way back as they do when a document opens (`updateAttachment`: their cells are made and
+styled, 24 on `bench.md`), since a waiting grid has no views. Giving them to the pool instead would save making them again but
+would hold up to 150 more cell views in the source view than before; not done.
+
+Seam: `TableOverlay.keepsGridsThroughSourceView` (false: forget the grids on the way in, the old behaviour; the probe's "before").
+
+**Tests** (`Tests/DownwriteTests/TableKeepTests.swift`, 5, on 20 plain tables and the variety tables): into the source view and
+back, the same grid objects, no sleeping grid measured, styled or laid out, only the grids near the screen woken and only their
+cells styled, every size and frame as before, kept styled texts kept, and in the source view no grid, no room, no cell view in a
+waiting grid and no more cell views alive than the pool and the measurer; a cell edited in the source view measures that one grid
+on the way back (16 stylings), a table removed and one added there end as a fresh editor has them; a font size chosen there
+measures every grid, with other row heights; a palette chosen there measures none; a column width chosen there is followed. Each
+ends with `assertLikeAFreshEditor`: as many grids, each showing its table, sizes, frames, asleep and attached as in an editor
+opened on that text with those settings and scrolled to the same place, every awake cell the same attributed text, the text as
+tall, `layoutProblems()` empty. `EditorLifetimeTests.testClosingInTheSourceViewReleasesTheGridsThatWait`: closed in the source
+view, the coordinator, overlay, text view, every waiting grid and every cell view, storage and layout manager they had are released.
+
+**Mutation, run and seen to fail:** the grids forgotten on the way in (`keepsGridsThroughSourceView = false`): 4 of the 5 tests
+fail, 41 assertions (25 sleeping grids measured again, 404 stylings, new grid objects; the font test fails on identity, the
+column-width test passes, as it should: it asserts only that the width is followed). Not run as a mutation: recording the style
+signature while the grids wait (the font test is what would catch it).
+
+Found on the way, not changed: with the caret at the very end of a document that ends in an empty line, the text view is 33 pt
+taller than a fresh editor's (the extra line fragment takes the typing attributes' height); the same with the old behaviour.
+
 ### E4. `[TOC]` card: draw what is visible, and shrink its surface
 
 (a) `draw` works out the rows from the dirty rect (rows are a fixed height) and measures only those. Expected: 0.47 → under 0.1 ms a

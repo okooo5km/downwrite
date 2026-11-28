@@ -145,7 +145,7 @@ final class TableOverlay {
 
     /// Cell views alive in this overlay: in awake grids, in the pool, and the measurer (tests).
     var liveCellViewCount: Int {
-        grids.reduce(0) { $0 + $1.cells.reduce(0) { $0 + $1.count } + $1.warmCells.count } + pool.count + retired.count + (measuringCell == nil ? 0 : 1)
+        (grids + (shelved ?? [])).reduce(0) { $0 + $1.cells.reduce(0) { $0 + $1.count } + $1.warmCells.count } + pool.count + retired.count + (measuringCell == nil ? 0 : 1)
     }
 
     var styler: MarkdownStyler { coordinator.styler }
@@ -170,6 +170,13 @@ final class TableOverlay {
     /// Re-reads the document's tables into the grids (creating, updating and removing views as needed).
     func sync() {
         guard let tv = textView else { return }
+        if coordinator.sourceMode { shelve(); consumePendingFocus(); return }
+        if let kept = shelved {
+            // Back from the source view: the grids are the ones that were here, and below each is compared with its table as after
+            // any edit. `lastSignature` is still what they were measured with, so a font changed meanwhile measures them all.
+            grids = kept
+            shelved = nil
+        }
         let blocks = gridBlocks
         while grids.count > blocks.count {
             let gone = grids.removeLast()
@@ -208,6 +215,30 @@ final class TableOverlay {
         }
         highlightSelection()
         consumePendingFocus()
+    }
+
+    /// The grids of the formatted view while the source view shows (nil: it does not). The source view has no grids (`grids` is empty:
+    /// nothing is placed, attached, focused or given room), but leaving it used to make and measure every one again, 105 ms of the
+    /// 182 ms that took on `bench.md`. They wait here instead, asleep and out of the view hierarchy, each with its model and every
+    /// size it holds (and what a sleeping grid keeps of its cells), and with no cell view: an awake grid's views and the ones made
+    /// ahead are taken apart, not pooled, so the source view holds no more views than it did.
+    private(set) var shelved: [TableGridView]?
+
+    /// Test seam: false forgets the grids on entering the source view, as before.
+    var keepsGridsThroughSourceView = true
+
+    /// The source view is showing: the grids are put away (once; the later syncs of the source view find nothing to do). Nothing of
+    /// the style is recorded while they are away, so `lastSignature` stays the font they were measured with.
+    private func shelve() {
+        guard shelved == nil else { return }
+        guard let tv = textView else { return }
+        for grid in grids {
+            if grid.hasFocus { tv.window?.makeFirstResponder(tv) }
+            grid.removeFromSuperview()
+            grid.putAway()
+        }
+        shelved = keepsGridsThroughSourceView ? grids : []
+        grids = []
     }
 
     /// Hides and shows the grids to match the folds. A cell that has the keyboard when its table goes gives it back.

@@ -762,7 +762,7 @@ final class TableGridView: NSView {
 
     /// Gives the cell views back to the overlay's pool. Never while the grid is in a view (it would be drawn without its cells), and
     /// not while it has the keyboard, unless `force` (the window is closing).
-    func sleep(force: Bool = false) {
+    func sleep(force: Bool = false, recycling: Bool = true) {
         guard !isAsleep, superview == nil, force || !holdsKeyboard else { return }
         let views = Array(cells.joined())
         cells = []
@@ -773,8 +773,17 @@ final class TableGridView: NSView {
         overlay?.counts.sleeps += 1
         for cell in views {
             cell.removeFromSuperview()
-            if let overlay { overlay.recycle(cell) } else { cell.takeTextSystemApart() }
+            if recycling, let overlay { overlay.recycle(cell) } else { cell.grid = nil; cell.takeTextSystemApart() }
         }
+    }
+
+    /// The source view is showing (`TableOverlay.shelve`): asleep, with the model and every size kept, and the cell views (and the
+    /// ones made ahead) taken apart instead of going to the pool. The grid is out of the view hierarchy already.
+    func putAway() {
+        let ahead = warmCells
+        warmCells = []
+        for cell in ahead { cell.grid = nil; cell.takeTextSystemApart() }
+        sleep(force: true, recycling: false)
     }
 
     var tableRect: NSRect { NSRect(x: GridMetrics.leftGutter, y: GridMetrics.top, width: tableSize.width, height: tableSize.height) }
