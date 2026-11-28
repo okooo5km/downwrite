@@ -198,10 +198,17 @@ final class EditorTextView: NSTextView {
     /// text past `placementReach` is not laid out: the next width step then generated the glyphs of most of the document again (0.7 s
     /// per step in a test window on `bench.md` scrolled to the middle, a 1–4 s freeze in the app), where laying out the rest at once
     /// costs about 15 ms. Only restyles call this (a grid or card whose room changed), not every width step.
+    ///
+    /// Tried again in E5a (2026-11-28-everyday-ops), on `bench.md` in the middle, a drag from 780 to 620 pt and back: laying out only
+    /// as far as `placementReach` after the edit, or nothing, makes the layout of the text above the view 1,119 ms a step (median;
+    /// 25 ms with this), so the layout of the rest stays, though it is past the reach.
     func finishLayoutAfterLiveResizeEdit() {
         guard isLiveResizing, placesNearCardsOnlyDuringLiveResize, let lm = layoutManager, let container = textContainer else { return }
+        liveResizeFullLayouts += 1
         lm.ensureLayout(for: container)
     }
+    /// Times a restyle during a live resize laid out the rest of the text (tests and probes).
+    private(set) var liveResizeFullLayouts = 0
 
     /// Centres the column: the side inset, and the container's width (the view's width less both insets), set here only when it
     /// changes. With the container tracking the view, every width step set its size twice (AppKit with the old inset, then the new
@@ -284,7 +291,11 @@ final class EditorTextView: NSTextView {
 
     // MARK: Placeholder
 
+    /// Times `draw(_:)` ran (tests and probes: when a width step is drawn).
+    private(set) var drawCount = 0
+
     override func draw(_ dirtyRect: NSRect) {
+        drawCount += 1
         super.draw(dirtyRect)
         // After the text, so the copy control covers whatever the first line of its card puts under it.
         (layoutManager as? DWLayoutManager)?.drawCodeCopyControls(in: dirtyRect, origin: textContainerOrigin)

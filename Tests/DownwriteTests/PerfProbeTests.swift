@@ -704,4 +704,86 @@ extension PerfProbeTests {
         print(String(format: "PERF: toc-card strip draw cpu_ms median: every row measured %.3f (%.1f rows a draw) | first time %.3f (%.2f rows) | sizes kept %.3f (%.2f rows)",
                      old.ms, old.measured, cold.ms, cold.measured, warm.ms, warm.measured))
     }
+
+    /// E5a: a live resize below the column width with the view in the middle (780 → 758 → 780 pt of window, 2 pt steps, twice).
+    /// Each step as the app runs it: the frame is set (AppKit lays the view tree out), the window draws (TextKit lays the text out
+    /// to the bottom of the view inside the draw), then the reposition the width change scheduled runs, here piece by piece, then
+    /// whatever that scheduled, then a second draw if anything was invalidated. CPU ms per step, and what was measured and laid out.
+    func testLiveResizeBelowColumn() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["DW_PERF"] != nil)
+        var widths: [CGFloat] = []
+        for _ in 0..<2 { widths += stride(from: 778, through: 758, by: -2).map { CGFloat($0) } + stride(from: 760, through: 780, by: 2).map { CGFloat($0) } }
+        try await liveResizeBelowColumn("live-below", widths: widths)
+        // Further down, where the grids near the screen wrap again and their room changes (the text is restyled during the drag).
+        widths = []
+        for _ in 0..<2 { widths += stride(from: 772, through: 620, by: -8).map { CGFloat($0) } + stride(from: 628, through: 780, by: 8).map { CGFloat($0) } }
+        try await liveResizeBelowColumn("live-deep", widths: widths)
+    }
+
+    private func liveResizeBelowColumn(_ label: String, widths: [CGFloat]) async throws {
+        let h = makeHarness(try benchText(), size: NSSize(width: 1096, height: 800))
+        let tv = h.textView, c = h.coordinator, lm = tv.layoutManager!
+        c.tableOverlay.voiceOverOverride = false
+        lm.backgroundLayoutEnabled = false               // (a drag runs the run loop in event-tracking mode: no background layout)
+        layoutAll(h)
+        _ = await settle(h, timeout: 25)
+        layoutAll(h)
+        let clip = h.scroll.contentView
+        clip.scroll(to: NSPoint(x: 0, y: max(0, (tv.frame.height - clip.bounds.height) / 2).rounded()))
+        h.scroll.reflectScrolledClipView(clip)
+        h.window.displayIfNeeded()
+        await pump(8)
+        let length = h.storage.length
+        let base = h.window.frame
+        var layoutS = Series()
+        var setS = Series(), draw1 = Series(), dg = Series(), mt = Series(), tb = Series(), tc = Series(), rest = Series(), draw2 = Series(), repo = Series(), tot = Series()
+        var drawsInSetFrame = 0, drawsPerStep: [Int] = [], unlaidAfterReposition: [Int] = [], reaches: [Int] = [], edits = 0
+        let token = NotificationCenter.default.addObserver(forName: NSTextStorage.didProcessEditingNotification, object: h.storage, queue: nil) { _ in edits += 1 }
+        defer { NotificationCenter.default.removeObserver(token) }
+        var f = base; f.size.width = 780
+        h.window.setFrame(f, display: true)
+        await pump(6)
+        tv.viewWillStartLiveResize()
+        let counts0 = c.tableOverlay.counts, csv0 = c.overlay.tableLayoutsMeasured, full0 = tv.liveResizeFullLayouts
+        let ty0 = c.styler.mathCache.typesetCount + c.mathOverlay.cache.typesetCount
+        for (i, w) in widths.enumerated() {
+            f.size.width = w
+            let d0 = tv.drawCount
+            let t1 = timed { h.window.setFrame(f, display: false) }
+            drawsInSetFrame += tv.drawCount - d0
+            let t2 = timed { h.window.displayIfNeeded() }
+            // What the draw asks of TextKit first (in the app the draw comes with the commit; here it is asked by hand so that the
+            // layout of the text above the view is not charged to the first overlay).
+            let t2b = timed { _ = lm.glyphRange(forBoundingRect: tv.visibleRect.offsetBy(dx: -tv.textContainerOrigin.x, dy: -tv.textContainerOrigin.y), in: tv.textContainer!) }
+            let an = c.analysis
+            let t3 = timed { c.overlay.reposition(analysis: an) }
+            let t4 = timed { c.mathOverlay.reposition(analysis: an) }
+            let t5 = timed { c.tableOverlay.reposition() }
+            let t6 = timed { c.tocOverlay.reposition() }
+            unlaidAfterReposition.append(lm.firstUnlaidCharacterIndex())
+            let t7 = await timedA { for _ in 0..<3 { _ = RunLoop.main.run(mode: .eventTracking, before: Date().addingTimeInterval(0.002)); await Task.yield() } }
+            reaches.append(tv.placementReach() ?? -1)
+            let t8 = timed { h.window.displayIfNeeded() }
+            drawsPerStep.append(tv.drawCount - d0)
+            guard i > 1 else { continue }
+            func add(_ s: inout Series, _ t: (cpu: Double, wall: Double)) { s.cpu.append(t.cpu); s.wall.append(t.wall) }
+            add(&setS, t1); add(&draw1, t2); add(&layoutS, t2b); add(&dg, t3); add(&mt, t4); add(&tb, t5); add(&tc, t6); add(&rest, t7); add(&draw2, t8)
+            let r = t3.cpu + t4.cpu + t5.cpu + t6.cpu + t7.cpu
+            repo.cpu.append(r); repo.wall.append(r)
+            let all = t1.cpu + t2.cpu + t2b.cpu + r + t8.cpu
+            tot.cpu.append(all); tot.wall.append(all)
+        }
+        let counts = c.tableOverlay.counts
+        let endT = await timedA { tv.viewDidEndLiveResize(); await self.pump(6); h.window.displayIfNeeded() }
+        func sum(_ s: Series) -> String { ms(s.cpu.reduce(0, +)) }
+        report("\(label).setFrame", setS); report("\(label).displayIfNeeded", draw1); report("\(label).layout to the view's bottom", layoutS)
+        report("\(label).diagramOverlay.reposition", dg); report("\(label).mathOverlay.reposition", mt)
+        report("\(label).tableOverlay.reposition", tb); report("\(label).tocOverlay.reposition", tc)
+        report("\(label).scheduled(second reposition, math column)", rest); report("\(label).second draw", draw2)
+        report("\(label).REPOSITION PART", repo); report("\(label).TOTAL", tot)
+        print("PERF: \(label) sums over \(tot.cpu.count) steps, cpu ms: setFrame \(sum(setS)) displayIfNeeded \(sum(draw1)) layout to the view's bottom \(sum(layoutS)) diagram \(sum(dg)) math \(sum(mt)) table \(sum(tb)) toc \(sum(tc)) scheduled \(sum(rest)) draw2 \(sum(draw2)) | reposition part \(sum(repo)) total \(sum(tot))")
+        let fullSteps = unlaidAfterReposition.filter { $0 >= length }.count
+        print("PERF: \(label) counters over \(widths.count) steps: draws inside setFrame \(drawsInSetFrame), draws per step \(Set(drawsPerStep).sorted()), storage edits \(edits), full layouts after an edit \(tv.liveResizeFullLayouts - full0), steps that left the whole text laid out \(fullSteps), grids asleep measured \(counts.asleepMeasures - counts0.asleepMeasures) (cell layouts \(counts.asleepLayouts - counts0.asleepLayouts), stylings \(counts.asleepStylings - counts0.asleepStylings)), awake measured \(counts.awakeMeasures - counts0.awakeMeasures), wakes \(counts.wakes - counts0.wakes), csv layouts \(c.overlay.tableLayoutsMeasured - csv0), formulas typeset \(c.styler.mathCache.typesetCount + c.mathOverlay.cache.typesetCount - ty0)")
+        print("PERF: \(label) length \(length), reach median \(reaches.sorted()[reaches.count / 2]), first unlaid after reposition median \(unlaidAfterReposition.sorted()[unlaidAfterReposition.count / 2]) min \(unlaidAfterReposition.min() ?? 0); end of drag cpu ms \(ms(endT.cpu))")
+    }
 }

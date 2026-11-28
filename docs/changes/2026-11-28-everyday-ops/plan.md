@@ -488,6 +488,84 @@ drag. Kill: the visible text moves by a pixel against the anchored character dur
 height estimate makes the scroller or a card jump; anything about typing changes. If killed, (a) is what this change delivers and
 the floor is recorded.
 
+#### E5a as built
+
+**Investigation first (nothing in the product's behaviour was changed by this item; what it leaves is the findings, a probe, two
+counters and the tests).** Sources: the real-app sample of the drag (`ops2/out/resize-mid-bench-z1-resize.sample`, 1 ms, main at
+85cc24f) read again by call path, and an in-process drag (`PerfProbeTests.testLiveResizeBelowColumn`: `bench.md`, 1096 pt window,
+view in the middle, `viewWillStartLiveResize`, background layout off as in event-tracking mode; each step sets the frame, asks for
+the layout the draw asks for, runs the four overlays' `reposition` one by one, then the run loop). Debug build, CPU ms.
+
+**(2) Several width steps in one frame: AppKit's and Core Animation's, not ours.** In the sample every width step enters as
+`-[NSWindow(NSWindowResizing) _resizeChangedForDirectTouch:…]` (a gesture recogniser's action, one per mouse event) →
+`_setFrameCommon:display:fromServer:` → `_layoutViewTree`, which is where our `setFrameSize` runs; that path draws nothing. All of
+`EditorTextView.draw` (633 of 633 samples) is under `CA::Transaction::flush_as_runloop_observer` → `CA::Layer::display_if_needed`
+→ `-[NSViewBackingLayer display]`: the ordinary commit at the end of a turn of the run loop. Nothing of ours calls `display` or
+`displayIfNeeded` on a width step (the one `displayIfNeeded` in the sources is the table grid's own column-drag loop;
+`-[NSWindow displayIfNeeded]` is 5 samples). In process the same: `setFrame(display: false)` draws 0 times, the overlays' reposition
+0 times, and the next turn of the run loop draws once (`EditorTextView.drawCount`; a test). So "2–6 draws in one long frame" is 2–6
+resize events, each handled in its own turn and each followed by its own commit, between two display-link callbacks on a main
+thread that is busy 25–30 ms a step. To draw one width per refresh the editor would have to hold back the frame AppKit has already
+given its view (the container not following the view), which is the fight the brief rules out. Not changed. Whether those commits
+reach the screen as frames of their own is not known from the frame log (it logs display-link callbacks, not presented frames).
+
+**(1) What repositioning asks for.** Steps between 780 and 758 pt (the app's drag turns at 757), where no card's room changes:
+
+| per step (median of 42) | CPU ms |
+|---|---|
+| layout from the start to the bottom of the view (the standing cost; charged to whoever asks first) | 27.25 |
+| `DiagramOverlay.reposition` (the reach's extra screen of layout, 3 CSV cards measured) | 1.80 |
+| `TableOverlay.reposition` (12 sleeping grids up to the reach measured from kept sizes, 1 awake) | 0.43 |
+| `MathOverlay`, `TOCCardOverlay` | 0.06, 0.02 |
+| the run loop after it (the draw's commit, the scheduled reposition finding nothing to do, the math column check) | 7.16 |
+
+After the reposition the first character not laid out is 42,860 of 86,258 (the reach is 42,851): nothing is asked past the reach,
+no storage edit, no layout of the rest, no formula typeset, no grid past the reach measured. So where no room changes the
+repositioning is 2.3 ms of a 37 ms step and already keeps to the reach.
+
+Steps that change a grid's room (a drag on to 620 pt and back in 8 pt steps: 68 storage edits in 80 steps, 44 steps): `TableOverlay
+.reposition` is 42 ms a step (median; max 63). All of it is `reservedHeightsChanged` → `finishLayoutAfterLiveResizeEdit` →
+`ensureLayout(for: container)`: the text past the reach laid out at once after the restyle. This is the 66 ms of
+`reservedHeightsChanged → ensureLayout` in the app's sample (42 of the 99 samples under `TableOverlay.reposition`), and it is the
+one thing in a step that goes past the reach. **It cannot go**, measured again: with the layout after the edit limited to the
+reach, or left out, the layout of the text above the view becomes 1,119 ms a step (median; 1,122 with nothing; 25 with the full
+layout), the TextKit behaviour CLAUDE.md records. So a step that restyles lays the whole text out once, and that is the cheapest
+known. (A pass can restyle twice, CSV rooms from `DiagramOverlay` and then grid rooms from `TableOverlay`, each followed by that
+layout; the second should find only its own lines to fill. Not measured apart.)
+
+Left, small, not done: `remeasureTablesIfWidthChanged` measures every cell's unwrapped width again on each width step for the CSV
+cards up to the reach (`DataTableCardLayout.init` → `unwrappedWidth`; the 26 ms of the app's drag, part of the 1.8 ms above);
+with at most 8 columns the font does not depend on the width, so those widths could be kept from the card's last layout. The
+measurements of the sleeping grids up to the reach (the 31 ms of `TableGridView.relayout`) are the grids *above* the view, whose
+room decides where the text in view is; they are measured from kept sizes (54 cell layouts in 529 grid measurements).
+
+**So for the worst frame:** the floor of a step below the column width is the layout of the text above the view (E5b's question),
+plus one layout of the rest in the steps where a room changes; repositioning adds about 2 ms.
+
+**Code:** `EditorTextView.drawCount` and `liveResizeFullLayouts` (counters), a note at `finishLayoutAfterLiveResizeEdit` with the
+measurement; `PerfProbeTests.testLiveResizeBelowColumn`.
+
+**Tests** (`LiveResizeTests`, 2 more, the mixed document of about 1,700 lines, view in the middle, background layout off):
+- a drag 776 → 600 → 772 in 20 steps, each step's reposition run by hand with no draw between the width and the check: the width
+  step starts the layout again; where nothing is restyled the first character not laid out is at most the reach (+2,000) and no
+  layout of the rest ran; where a room changed it did (said so, with the reason); no grid past the reach is measured in the step
+  (its `maxTableWidth` is what it was) and it is out of sight; grids within the reach follow the column; grid measurements in the
+  step are at most the grids within the reach (plus one per grid woken), CSV measurements at most the CSV blocks within it; the
+  cards in view have no `layoutProblems(lines:)`, and every card near the screen is where an editor taken through the same widths
+  outside a live resize has it. After `viewDidEndLiveResize`: every card shows, and every card's frame, every grid's width and
+  height, the rooms (`preview.heights`) and the text's height equal an editor opened at the final width; `layoutProblems()` empty.
+  (The reach moves with the text when a room changes, so a step is held to the further of the reach before it and after it.)
+- a width step draws nothing in `setFrame` nor in the reposition, and at most twice in the turns after it.
+
+**Mutations, run:**
+
+- everything placed during the drag (`placesOnlyNearCards` ignores the live resize): fails the new drag test and the existing
+  top-of-document test, 6 assertions;
+- the end-of-drag reposition left out (`viewDidEndLiveResize` only unparks): fails the existing top-of-document test (85
+  assertions) and **not** the new one: in the middle the cards are placed anyway. Most likely (read from the code, not traced)
+  a layout after the drag ends reports its completion and `layoutManager(_:didCompleteLayoutFor:atEnd:)` schedules a reposition
+  that is no longer held to the reach. The existing test is the one that guards the line. Not strengthened here.
+
 ### E6. What stays, said plainly
 
 - Font size, line height and column width change every line's geometry: the prefix must be laid out again (55–90 ms in the middle

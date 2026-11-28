@@ -350,4 +350,173 @@ final class LiveResizeTests: XCTestCase {
     }
 
     static let maxStepRatio = 3.0
+
+    // MARK: Below the column width, in the middle (2026-11-28-everyday-ops, E5a)
+
+    /// The source lines in view (those the visible rect's glyphs belong to).
+    private func visibleLines(_ h: EditorHarness) -> ClosedRange<Int> {
+        let tv = h.textView, lm = tv.layoutManager!, origin = tv.textContainerOrigin
+        let glyphs = lm.glyphRange(forBoundingRect: tv.visibleRect.offsetBy(dx: -origin.x, dy: -origin.y), in: tv.textContainer!)
+        let chars = lm.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        let lines = h.coordinator.analysis.lines
+        let first = lines.firstIndex { NSMaxRange($0.range) >= chars.location } ?? 0
+        let last = lines.lastIndex { $0.range.location <= NSMaxRange(chars) } ?? first
+        return first...max(first, last)
+    }
+
+    private func problems(_ h: EditorHarness, lines: ClosedRange<Int>) -> [String] {
+        let c = h.coordinator, a = c.analysis
+        return c.tableOverlay.layoutProblems(lines: lines) + c.overlay.layoutProblems(analysis: a, lines: lines)
+            + c.mathOverlay.layoutProblems(analysis: a, lines: lines) + c.tocOverlay.layoutProblems(lines: lines)
+    }
+
+    private func scrollToMiddle(_ h: EditorHarness) {
+        let clip = h.scroll.contentView
+        clip.scroll(to: NSPoint(x: 0, y: ((h.textView.frame.height - clip.bounds.height) / 2).rounded()))
+        h.scroll.reflectScrolledClipView(clip)
+    }
+
+    /// A drag below the column width with the view in the middle of the document. Every step changes the column, so TextKit's
+    /// layout starts again from the top. The repositioning of a step, alone (nothing is drawn between the width and the check),
+    /// asks for layout only as far as the placement reach, unless it had to restyle a line whose room changed (then the rest is
+    /// laid out at once, see `finishLayoutAfterLiveResizeEdit`: without that the next step costs forty times as much); no grid past
+    /// the reach is measured or placed; every card in view is where the text says, and where an editor that is not in a live
+    /// resize has it at that width. When the drag ends everything is as in an editor opened at the final width.
+    func testADragBelowTheColumnInTheMiddleAsksForNothingPastTheReach() async throws {
+        let text = Self.mixedDocument(sections: 80)
+        let live = harness(text, backgroundLayout: false)
+        await settle(live)
+        let eager = harness(text, backgroundLayout: false)          // (the same steps outside a live resize: everything placed)
+        await settle(eager)
+        for h in [live, eager] { setWidth(h, 780); await pump(); scrollToMiddle(h); await pump() }
+        let tv = live.textView, lm = tv.layoutManager!, c = live.coordinator, length = live.storage.length
+        let startWidth = c.tableOverlay.grids.map(\.maxTableWidth)
+        XCTAssertEqual(Set(startWidth), [720], "every grid is measured for the full column before the drag")
+        var edits = 0
+        let token = NotificationCenter.default.addObserver(forName: NSTextStorage.didProcessEditingNotification, object: live.storage, queue: nil) { _ in
+            MainActor.assumeIsolated { edits += 1 }
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+
+        tv.viewWillStartLiveResize()
+        var stepsWithinReach = 0, stepsThatRestyled = 0, placedDuring = 0
+        let widths: [CGFloat] = [776, 772, 768, 764, 760, 756, 740, 716, 690, 660, 630, 600, 630, 660, 690, 716, 740, 756, 764, 772]
+        for width in widths {
+            setWidth(live, width)
+            setWidth(eager, width)
+            XCTAssertLessThan(lm.firstUnlaidCharacterIndex(), length / 4, "the width step at \(width) starts the layout again")
+            let editsBefore = edits, fullBefore = tv.liveResizeFullLayouts, counts = c.tableOverlay.counts
+            let csvBefore = c.overlay.tableLayoutsMeasured
+            let widthBefore = c.tableOverlay.grids.map(\.maxTableWidth)
+            // (Asking lays the text out that far, which is what the reposition does first. A restyle moves the text under the
+            // view, and the reach with it, so a step is held to the further of the reach before it and after.)
+            let reachBefore = try XCTUnwrap(tv.placementReach())
+            // The reposition the width step scheduled, by hand: no draw, no other turn of the run loop in between.
+            c.overlay.reposition(analysis: c.analysis)
+            c.mathOverlay.reposition(analysis: c.analysis)
+            c.tableOverlay.reposition()
+            c.tocOverlay.reposition()
+            let unlaid = lm.firstUnlaidCharacterIndex()
+            let reachAfter = try XCTUnwrap(tv.placementReach())
+            let reach = max(reachBefore, reachAfter), nearer = min(reachBefore, reachAfter)
+            XCTAssertLessThan(reach, length * 3 / 4, "the reach at \(width) is a screen below the view, not the document's end")
+            if edits == editsBefore {
+                stepsWithinReach += 1
+                XCTAssertEqual(tv.liveResizeFullLayouts, fullBefore, "no restyle at \(width), so no layout of the rest")
+                // (TextKit lays out whole paragraphs, and a little more when it fills to a rect.)
+                XCTAssertLessThanOrEqual(unlaid, reach + 2_000, "repositioning at \(width) laid out \(unlaid) of \(length) characters, the reach is \(reach)")
+            } else {
+                stepsThatRestyled += 1
+                XCTAssertGreaterThan(tv.liveResizeFullLayouts, fullBefore, "a restyle during the drag at \(width) lays out the rest")
+            }
+            // Grids past the reach: not measured in this step (the width they had before it), and out of sight unless an earlier
+            // step had them within its reach; the grids within it follow the column. No grid is measured twice.
+            let blocks = c.tableOverlay.gridBlocks, lines = c.analysis.lines
+            var within = 0
+            for (k, grid) in c.tableOverlay.grids.enumerated() {
+                let location = lines[blocks[k].lastLine].range.location
+                if location > reach {
+                    XCTAssertTrue(grid.isParked, "grid \(k) past the reach is out of sight at \(width)")
+                    XCTAssertEqual(grid.maxTableWidth, widthBefore[k], "grid \(k) past the reach was measured at \(width)")
+                } else {
+                    within += 1
+                    if location <= nearer {
+                        XCTAssertFalse(grid.isParked, "grid \(k) within the reach at \(width)")
+                        XCTAssertEqual(grid.maxTableWidth, width - 60, accuracy: 0.6, "grid \(k) within the reach follows the column at \(width)")
+                    }
+                }
+            }
+            XCTAssertGreaterThan(c.tableOverlay.grids.count - within, 20, "grids past the reach")
+            let measured = c.tableOverlay.counts.asleepMeasures + c.tableOverlay.counts.awakeMeasures - counts.asleepMeasures - counts.awakeMeasures
+            // (A grid that comes near the screen wakes and is measured again with its own cells.)
+            let woken = c.tableOverlay.counts.wakes - counts.wakes
+            XCTAssertLessThanOrEqual(measured, within + woken, "\(measured) grid measurements at \(width) for \(within) grids within the reach, \(woken) woken")
+            XCTAssertLessThanOrEqual(c.overlay.tableLayoutsMeasured - csvBefore, c.analysis.dataTables.filter { $0.range.location <= reach }.count,
+                                     "CSV cards measured at \(width)")
+            // What is in view is consistent, and is where the editor outside a live resize has it.
+            await pump(4, tracking: true)
+            let inView = visibleLines(live)
+            let found = problems(live, lines: inView)
+            XCTAssertTrue(found.isEmpty, "at \(width), lines \(inView): " + found.joined(separator: "\n"))
+            let near = tv.nearVisibleRect
+            let want = cards(eager)
+            for (key, card) in cards(live) where card.shows && card.frame.intersects(near) {
+                guard let other = want[key] else { XCTFail("\(key) has no card outside the live resize"); continue }
+                placedDuring += 1
+                XCTAssertTrue(abs(card.frame.minY - other.frame.minY) <= 0.5 && abs(card.frame.minX - other.frame.minX) <= 0.5
+                                && abs(card.frame.width - other.frame.width) <= 0.5 && abs(card.frame.height - other.frame.height) <= 0.5,
+                              "at \(width): \(describe(key, card)), outside a live resize \(describe(key, other))")
+            }
+        }
+        XCTAssertGreaterThan(stepsWithinReach, 3, "steps that restyle nothing")
+        XCTAssertGreaterThan(stepsThatRestyled, 1, "steps that change a grid's room")
+        XCTAssertGreaterThan(placedDuring, widths.count * 3, "cards near the screen compared at every step")
+
+        tv.viewDidEndLiveResize()
+        await pump(10)
+        let after = cards(live)
+        XCTAssertEqual(after.values.filter { !$0.shows }.count, 0, "every card shows after the drag")
+        let fresh = harness(text, backgroundLayout: false)
+        setWidth(fresh, 772)
+        await settle(fresh)
+        let expected = cards(fresh)
+        XCTAssertEqual(Set(after.keys), Set(expected.keys))
+        for (key, want) in expected {
+            guard let got = after[key] else { continue }
+            XCTAssertTrue(got.shows == want.shows && abs(got.frame.minY - want.frame.minY) <= 0.5 && abs(got.frame.minX - want.frame.minX) <= 0.5
+                            && abs(got.frame.width - want.frame.width) <= 0.5 && abs(got.frame.height - want.frame.height) <= 0.5,
+                          "after the drag: \(describe(key, got)), in an editor opened at that width \(describe(key, want))")
+        }
+        XCTAssertEqual(c.tableOverlay.grids.map(\.maxTableWidth), fresh.coordinator.tableOverlay.grids.map(\.maxTableWidth))
+        XCTAssertEqual(c.tableOverlay.grids.map(\.totalHeight), fresh.coordinator.tableOverlay.grids.map(\.totalHeight))
+        XCTAssertEqual(c.preview.heights, fresh.coordinator.preview.heights, "the room every card reserves")
+        lm.ensureLayout(for: tv.textContainer!)
+        fresh.textView.layoutManager!.ensureLayout(for: fresh.textView.textContainer!)
+        XCTAssertEqual(lm.usedRect(for: tv.textContainer!).height, fresh.textView.layoutManager!.usedRect(for: fresh.textView.textContainer!).height,
+                       accuracy: 0.5, "the text is as tall")
+        XCTAssertTrue(problems(live).isEmpty, problems(live).joined(separator: "\n") + "\n" + live.geometryReport())
+    }
+
+    /// A width step draws nothing by itself: the frame is set, the view is marked, and the draw comes with the next commit (a turn
+    /// of the run loop), once, however the reposition goes. So several draws in one frame of a real drag are several resize events
+    /// each followed by its own commit (AppKit's and Core Animation's doing), not something the editor asks for.
+    func testAWidthStepIsDrawnOnceByTheNextCommitNotByTheEditor() async throws {
+        let h = harness(Self.mixedDocument(sections: 80), backgroundLayout: false)
+        await settle(h)
+        setWidth(h, 780); await pump(); scrollToMiddle(h); await pump()
+        h.textView.viewWillStartLiveResize()
+        for width in [776, 760, 740, 716, 740, 760] as [CGFloat] {
+            let before = h.textView.drawCount
+            setWidth(h, width)
+            XCTAssertEqual(h.textView.drawCount, before, "setting the frame to \(width) drew the text")
+            let c = h.coordinator
+            c.overlay.reposition(analysis: c.analysis); c.mathOverlay.reposition(analysis: c.analysis)
+            c.tableOverlay.reposition(); c.tocOverlay.reposition()
+            XCTAssertEqual(h.textView.drawCount, before, "repositioning at \(width) drew the text")
+            await pump(6, tracking: true)
+            XCTAssertLessThanOrEqual(h.textView.drawCount - before, 2, "the step at \(width) was drawn \(h.textView.drawCount - before) times")
+        }
+        h.textView.viewDidEndLiveResize()
+        await pump()
+    }
 }
