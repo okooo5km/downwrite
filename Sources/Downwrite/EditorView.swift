@@ -651,6 +651,7 @@ final class EditorCoordinator: NSObject, NSTextViewDelegate, NSLayoutManagerDele
         if tableOverlay.hasFocus { tv.window?.makeFirstResponder(tv) }
         let views: [NSView] = overlay.diagramViews + mathOverlay.cards + tocOverlay.cards + tableOverlay.grids + overlay.tableCardViews
         for v in views where v.superview != nil { v.removeFromSuperview() }
+        tableOverlay.releaseCells()                   // (every grid sleeps; the pool and the measurer are taken apart)
     }
 
     func scheduleReposition() {

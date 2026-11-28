@@ -120,6 +120,18 @@ final class GridAttachmentTests: XCTestCase {
             cpuSeconds { for _ in 0..<4000 { NotificationCenter.default.post(name: NSView.frameDidChangeNotification, object: dummy) } }.seconds
         }
         _ = postCost()
+        // The editors of the tests before this one are deallocated up to a second after their windows close, and their views answer
+        // these posts meanwhile (a post cost 0.4 µs, then 3 to 6 µs for 0.7 s, then 0.4 µs again, before this test's editor existed).
+        // Until grids slept, cells left behind by those tests made the baseline 54 µs and the ratio below 0.08 whatever this test's
+        // own cells did. The baseline is taken once a post has cost the same for a second and a half.
+        var quiet = 0, low = Double.infinity
+        let deadline = Date().addingTimeInterval(10)
+        while quiet < 15, Date() < deadline {
+            let cost = postCost()
+            low = min(low, cost)
+            quiet = cost < 2 * low ? quiet + 1 : 0
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
         let before = postCost()
         let h = harness()
         let overlay = h.coordinator.tableOverlay!

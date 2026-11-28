@@ -43,6 +43,54 @@ sleeping grid; an edit that changes a far table re-measures it without waking; f
 marked text, context menu on a grid that was asleep; VoiceOver override keeps all awake; live cell count on bench.md bounded; a closed
 window leaves no cells. Each guard's mutation is run and seen to fail (full output kept).
 
+#### A1 as built (departures and details)
+
+- A grid sleeps a further screen's height past the near rect, not as soon as it is detached: without that band a grid at the near
+  edge was made and freed on alternate scroll steps.
+- The measuring cell styles each cell of a sleeping grid once for a full measure (the styled text is kept for the height pass) and
+  once more only for an empty cell or one ending in a line break, whose extra line fragment reads the view's typing attributes; a
+  width change alone styles each cell once (natural widths are kept while asleep). Counted: opening 60 tables of 16 cells styles the
+  measuring cell 960 times and makes 32 cell views (two grids near the screen).
+- The measuring cell always takes the text it is given. A cell's own view keeps what was typed when the model's text means the
+  same, and `String` equality is canonical equivalence, so the measurer would have kept `K` for a cell holding KELVIN SIGN.
+- `wake()` returns whether the height changed and the caller tells the overlay after it is done with the grids (`updateAttachment`
+  after its loop), instead of calling `heightsChanged()` from inside.
+- `sleep()` refuses a grid that is in a view; `sleep(force:)` at window close does not ask about the keyboard.
+- Cells a table loses (a row or column removed) go to the pool too.
+- `resetForReuse()` drops the grid and sets `isStyling` before anything else, so unmarking input-method text cannot write the
+  document.
+- Not done: a sleeping grid whose table moves in the document (a table added or removed above) is measured again in full, because
+  grids are matched to tables by position; a theme change measures every sleeping grid though sizes cannot change. Both cost one
+  styling per cell and neither is on the typing path.
+- `GridAttachmentTests.testTableCellsDoNotWatchEveryViewsFrame` changed: it now waits for the editors of earlier tests to be gone
+  before it takes its baseline. On e5f83c1 the cells those tests left behind made the baseline 54 µs a post and the ratio 0.08
+  whatever the test's own cells did (measured: `before` 53.79 µs, `after` 4.07 µs); with sleeping the baseline is 0.4 µs, and a
+  transient of 3 to 6 µs from the previous test's editor, about 0.2 to 0.9 s after it closes, landed inside the measurement. The
+  limit (4) is unchanged; mutation M9 below shows the test still fails without `stopWatchingEveryViewsFrame`.
+
+#### Mutations run
+
+Each was applied, run with `--filter "GridSleepTests|EditorLifetimeTests|GridAttachmentTests"`, seen to fail, and restored.
+
+| # | mutation | failing test | assertion |
+|---|---|---|---|
+| M1 | `updateAttachment` never calls `sleep()` | `GridSleepTests.testFarGridsHaveNoCellsAndNearOnesDo` (and 8 more tests, 400 failures) | "at the end: grid N is far from the screen" ×56; "cell views alive after scrolling through every table" |
+| M2a | the measurer styles every cell as a body cell | `testSizesAreTheSameAsleepAndAwake` | "grid N, size N, width N, asleep then awake" ×11; "waking changed the height" ×2 |
+| M2b | the measurer's height pass uses the column width less 10 pt | `testSizesAreTheSameAsleepAndAwake` | "asleep then awake" ×38, "awake then asleep" ×38; also `layoutProblems` "overlaps the text below it" in 5 tests |
+| M2c | the measurer keeps its text when the new one means the same | `testTheMeasuringCellTakesEveryTextItIsGiven` | "the measuring cell kept the text of the cell before" ×4 (survived the size oracle: the canonically equivalent pairs in the corpus draw at the same width; this test was added for it) |
+| M2d | the kept styled text is used for empty cells too | none: **survived** | no size differs: an empty cell's height is the minimum line height whatever the typing attributes are (header and body are the same size). The special case stays for the argument, not for a measured difference |
+| M3 | `focus` does not wake | `GridAttachmentTests.testAGridOutOfTheWindowComesBackWhenItIsGivenTheKeyboard` | `XCTAssertTrue(far.superview === h.textView)`, then the test process stops on `far.cells[1][1]` (index out of range), so the `GridSleepTests` focus cases did not get to run |
+| M4a | `resetForReuse` keeps header and alignment | `testAReusedCellViewCarriesNothingOver` | `XCTAssertFalse(cell.isHeader)`; `("right") is not equal to ("none")` |
+| M4b | `resetForReuse` keeps the text | `testAReusedCellViewCarriesNothingOver` | `(":tada: 🎉 emoji") is not equal to ("")` and 20 more |
+| M4c | the first `configure` does not force a restyle | `testAReusedCellViewIsStyledInFullByItsFirstConfigure` | typing font `AvenirNext-Bold` (reused) and `Helvetica` (new) instead of `AvenirNext-Regular`; selection and insertion colours (added for it: the first run survived) |
+| M5 | `sync` measures every grid on every analysis | `testTypingInTheTextMeasuresNoGridAndWakesNone` | "typing in a paragraph measured, woke or made nothing in any grid"; "only the changed grid was measured" |
+| M6 | with VoiceOver on grids are attached but not woken | `testWithVoiceOverOnEveryGridIsAwake` | "with VoiceOver on every grid has its cells"; "on again, all awake" |
+| M7a | `releaseCells` leaves the pool and the measurer | `testAClosedEditorHoldsNoCellViewAndAReopenedOneMakesThemAgain` | "no cell view in a grid, in the pool or measuring" |
+| M7b | M7a, and the overlay's `deinit` leaves them too | same test, same assertion | `EditorLifetimeTests` did not fail: nothing but the overlay holds those views, so they go with it either way |
+| M7c | `releaseCells` does not put the grids to sleep | same test | "no cell view in a grid, in the pool or measuring"; the grids-all-asleep check |
+| M8 | no hysteresis (sleep at the near edge) | `testAGridAtTheNearEdgeKeepsItsCells` | "but it keeps its cells"; "no cell view was made, reused or given back, and nothing was measured" |
+| M9 | `stopWatchingEveryViewsFrame` does nothing | `GridAttachmentTests.testTableCellsDoNotWatchEveryViewsFrame` | "table cells are called on every view's frame change" (run to show the changed baseline still catches it) |
+
 ### A2. The extra surface
 
 Find which view owns the 1278×1147 px surface (view/layer dump of the running copy). Remove it only if it is ours and not needed;

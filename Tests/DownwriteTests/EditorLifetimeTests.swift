@@ -35,6 +35,12 @@ final class EditorLifetimeTests: XCTestCase {
             h.window.makeFirstResponder(tv)
             h.placeCaret(at: h.index(of: "The quiet river"))
             h.type("x")
+            // To the end and back, so grids have slept and woken with reused cell views; then every grid awake (VoiceOver on) and the
+            // far ones asleep again (off), which leaves cell views in the overlay's pool.
+            h.scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, tv.frame.height - h.scroll.contentView.bounds.height)))
+            _ = spin(timeout: 0.2) { false }
+            h.coordinator.tableOverlay.voiceOverOverride = true
+            h.coordinator.tableOverlay.voiceOverOverride = false
             h.scroll.contentView.scroll(to: NSPoint(x: 0, y: 3000))
             _ = spin(timeout: 0.2) { false }
             let c = h.coordinator
@@ -49,6 +55,14 @@ final class EditorLifetimeTests: XCTestCase {
                 refs.append(Weak(cell, "TableCellView attached=\(grid.superview != nil)"))
                 refs.append(Weak(cell.layoutManager, "cell layout manager attached=\(grid.superview != nil)"))
             } }
+            // The cell views no grid holds: the pool of the grids that sleep, and the one that measures them.
+            XCTAssertFalse(c.tableOverlay.pool.isEmpty, "some grid slept and gave its cells back: \(c.tableOverlay.counts)")
+            XCTAssertTrue(c.tableOverlay.grids.contains(where: \.isAsleep))
+            for (cell, name) in c.tableOverlay.pool.map({ ($0, "pooled") }) + [(c.tableOverlay.measurer, "measuring")] {
+                refs.append(Weak(cell.textStorage, "\(name) cell NSTextStorage"))
+                refs.append(Weak(cell, "\(name) TableCellView"))
+                refs.append(Weak(cell.layoutManager, "\(name) cell layout manager"))
+            }
             refs += c.mathOverlay.cards.map { Weak($0, "MathCardView attached=\($0.superview != nil) parked=\($0.isParked)") }
             XCTAssertTrue(refs.allSatisfy { $0.object != nil })
             h.window.isReleasedWhenClosed = false

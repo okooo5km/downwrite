@@ -56,7 +56,62 @@ final class TableOverlay {
 
     deinit {
         if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
+        // (As `TableGridView.deinit` does for its cells: a cell view that was never in a window leaves its text system alive.)
+        let cells = pool + [measuringCell].compactMap { $0 }
+        if Thread.isMainThread { MainActor.assumeIsolated { for cell in cells { cell.takeTextSystemApart() } } }
     }
+
+    // MARK: Sleeping grids' cells
+
+    /// What the grids did, for tests: views made and reused, measurements asleep and awake, wakes and sleeps.
+    struct Counts: Equatable {
+        var cellsMade = 0, cellsReused = 0, asleepMeasures = 0, awakeMeasures = 0, wakes = 0, sleeps = 0
+        /// Times the measuring cell was configured (analysed and styled) for a cell of a sleeping grid.
+        var asleepStylings = 0
+    }
+    var counts = Counts()
+
+    /// Cell views given back by sleeping grids, reset, for the next grid that wakes: scrolling through tables reuses views instead of
+    /// making a text system per cell per screen. Bounded; emptied when the window closes.
+    private(set) var pool: [TableCellView] = []
+    static let poolLimit = 150
+
+    private var measuringCell: TableCellView?
+
+    /// The one cell view that measures every sleeping grid (`TableGridView.relayout`). In no grid and never in a window.
+    var measurer: TableCellView {
+        if let measuringCell { return measuringCell }
+        let cell = TableCellView.make()
+        cell.measuringFor = self
+        cell.isMeasurer = true
+        measuringCell = cell
+        return cell
+    }
+
+    func dequeueCell() -> TableCellView {
+        if let cell = pool.popLast() { counts.cellsReused += 1; return cell }
+        counts.cellsMade += 1
+        return TableCellView.make()
+    }
+
+    func recycle(_ cell: TableCellView) {
+        cell.resetForReuse()
+        cell.stopWatchingEveryViewsFrame()          // (AppKit registers it again when the superview changes, to none as well)
+        if pool.count < Self.poolLimit, !coordinator.isClosed { pool.append(cell) } else { cell.takeTextSystemApart() }
+    }
+
+    /// Every grid sleeps and the pool and the measurer are taken apart (the window is closing). Grids wake again when the view is
+    /// shown in a window again and they are placed near the screen.
+    func releaseCells() {
+        for grid in grids where grid.superview == nil { grid.sleep(force: true) }
+        for cell in pool { cell.takeTextSystemApart() }
+        pool = []
+        measuringCell?.takeTextSystemApart()
+        measuringCell = nil
+    }
+
+    /// Cell views alive in this overlay: in awake grids, in the pool, and the measurer (tests).
+    var liveCellViewCount: Int { grids.reduce(0) { $0 + $1.cells.reduce(0) { $0 + $1.count } } + pool.count + (measuringCell == nil ? 0 : 1) }
 
     var styler: MarkdownStyler { coordinator.styler }
     private var analysis: MarkdownAnalysis { coordinator.analysis }
@@ -183,26 +238,40 @@ final class TableOverlay {
     // MARK: Attachment
 
     /// Keeps in the text view only the grids within a screen's height of the visible rect (and one that has the keyboard); the others
-    /// are taken out of the view hierarchy and keep their model, size, frame and room. Every grid is a stack of text views (one per
+    /// are taken out of the view hierarchy and keep their model, size, frame and room. A grid is woken (cells made) before it goes in,
+    /// and one out of the hierarchy that is more than a further screen's height away sleeps (gives its cells back): the screen between
+    /// the two distances is the hysteresis, so a grid at the edge of the near rect is attached and detached as the view scrolls by it
+    /// but never made and freed on alternate steps. With VoiceOver on every grid is in and awake. Every grid is a stack of text views (one per
     /// cell, about 1,100 views for 25 tables), and AppKit walks every view in the window on each step of a resize or move and posts
     /// geometry notifications for it: the largest cost of resizing a document with many tables, and the window-move stalls. The
     /// frames are still kept up to date by `reposition` (from the layout, not from the view), so a grid comes back in place.
     func updateAttachment() {
         guard let tv = textView, !coordinator.isClosed else { return }
         let near = tv.nearVisibleRect
+        let awake = near.insetBy(dx: 0, dy: -max(tv.visibleRect.height, 200))
         let all = keepsEveryGridAttached
+        var heightChanged = false
         for grid in grids {
             // (A grid never placed has an empty frame at the origin, which `intersects` counts as inside.)
-            let wanted = all || grid.hasFocus || (!grid.isParked && !grid.frame.isEmpty && grid.frame.intersects(near))
-            if wanted, grid.superview == nil { tv.addSubview(grid) }
-            else if !wanted, grid.superview != nil { grid.removeFromSuperview() }
+            let wanted = all || grid.holdsKeyboard || (!grid.isParked && !grid.frame.isEmpty && grid.frame.intersects(near))
+            if wanted {
+                if grid.wake() { heightChanged = true }
+                if grid.superview == nil { tv.addSubview(grid) }
+            } else {
+                if grid.superview != nil { grid.removeFromSuperview() }
+                if !grid.isAsleep, grid.frame.isEmpty || !grid.frame.intersects(awake) { grid.sleep() }
+            }
         }
         coordinator.updateCardAttachment()          // (the other cards follow the same rule: scrolling and VoiceOver reach them here)
+        // (After the loop: the restyle this asks for must find every grid where this pass left it.)
+        if heightChanged { onReservedHeightsChanged?() }
     }
 
     /// Puts `grid` back into the text view at once (it is about to take the keyboard).
     func attach(_ grid: TableGridView) {
+        let heightChanged = grid.wake()
         if grid.superview == nil, let tv = textView { tv.addSubview(grid) }
+        if heightChanged { onReservedHeightsChanged?() }
     }
 
     /// Grids that are in the view hierarchy now (tests).
