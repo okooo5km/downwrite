@@ -70,13 +70,38 @@ extension TableCommand {
 /// with the same hide-the-syntax behaviour as the main editor.
 final class TableCellView: NSTextView, NSTextViewDelegate {
     weak var grid: TableGridView?
+    /// Set on the overlay's one measuring cell (`TableOverlay.measurer`), which belongs to no grid: where it takes its styler from.
+    weak var measuringFor: TableOverlay?
     var position = TableCellPosition(row: 0, column: 0)
     private(set) var isHeader = false
     private(set) var cellAlignment = TableModel.Alignment.none
-    private var analysis = MarkdownAnalyzer.analyzeTableCell("")
+    private var analysis = TableCellView.emptyAnalysis
     private var lastHidden = Set<Int>()
     private var isStyling = false
     private var focused = false
+    /// A new or recycled view is styled in full by its first `configure`, whatever it is given, so a view's look never depends on what
+    /// it showed before (or on its having shown nothing): a reused view and a new one end up the same, and the same as the measurer's.
+    private var needsFirstStyle = true
+    /// True on the overlay's measuring cell. It has no accessibility names, and it always takes the text it is given: a cell's own view keeps what the user typed when that means the
+    /// same, the measurer shows one cell after another and must never keep the last one's text for the next.
+    var isMeasurer = false
+    /// True once `configure` has given the view its place in a table, until it is given back (`resetForReuse`); never on the
+    /// measurer. The accessibility names are worked out from the place when they are asked for (below) instead of being stored
+    /// through `setAccessibilityIdentifier` / `setAccessibilityLabel`: each of those calls costs about 0.02 ms whatever the value
+    /// (AppKit's `NSAccessibilitySetObjectValueForAttribute` formats a string on every call), which was 0.04 ms of the 0.11 ms it
+    /// takes to reset a cell and a tenth of configuring one.
+    private var isNamed = false
+
+    override func accessibilityIdentifier() -> String {
+        isNamed ? "table-cell-\(position.row)-\(position.column)" : super.accessibilityIdentifier()
+    }
+
+    override func accessibilityLabel() -> String? {
+        guard isNamed else { return super.accessibilityLabel() }
+        return isHeader ? "Table header, column \(position.column + 1)" : "Table cell, row \(position.row), column \(position.column + 1)"
+    }
+
+    private static let emptyAnalysis = MarkdownAnalyzer.analyzeTableCell("")
 
     static func make() -> TableCellView {
         let storage = NSTextStorage()
@@ -115,16 +140,11 @@ final class TableCellView: NSTextView, NSTextViewDelegate {
 
     /// Brings the view in line with the model. Text the user is typing is left alone when it already means the same.
     func configure(position p: TableCellPosition, text: String, header: Bool, alignment: TableModel.Alignment, force: Bool = false) {
-        // (Set only when they change: each call formats its string and goes through AppKit's accessibility attribute machinery, about a
-        // quarter of building the grids of a document with many tables. A cell view keeps its row and column, `TableGridView.apply`
-        // keeps views by index, so in practice they are set once, when the view is new.)
-        if p != position || header != isHeader || accessibilityIdentifier().isEmpty {
-            setAccessibilityIdentifier("table-cell-\(p.row)-\(p.column)")
-            setAccessibilityLabel(header ? "Table header, column \(p.column + 1)" : "Table cell, row \(p.row), column \(p.column + 1)")
-        }
+        isNamed = !isMeasurer          // (the names follow `position` and `isHeader`: see `accessibilityIdentifier()`)
         position = p
-        var restyle = force
-        if TableModel.normalize(string) != text {
+        var restyle = force || needsFirstStyle
+        needsFirstStyle = false
+        if isMeasurer || TableModel.normalize(string) != text {
             string = text
             if focused { setSelectedRange(NSRange(location: (text as NSString).length, length: 0)) }
             restyle = true
@@ -145,7 +165,7 @@ final class TableCellView: NSTextView, NSTextViewDelegate {
     private var effectiveSelection: NSRange { focused ? selectedRange() : NSRange(location: Int.max / 2, length: 0) }
 
     func restyleCell(reanalyze: Bool) {
-        guard let styler = grid?.styler, let storage = textStorage, !isStyling else { return }
+        guard let styler = grid?.styler ?? measuringFor?.styler, let storage = textStorage, !isStyling else { return }
         isStyling = true
         defer { isStyling = false }
         if reanalyze || analysis.length != storage.length { analysis = MarkdownAnalyzer.analyzeTableCell(string) }
@@ -164,6 +184,36 @@ final class TableCellView: NSTextView, NSTextViewDelegate {
         if markersMoved { grid?.cellMetricsChanged() }
     }
 
+    // MARK: Reuse
+
+    /// Back to what `make()` returns, for another cell of any table (`TableOverlay.recycle`): text, selection, position, header,
+    /// alignment, analysis, focus, names, frame and container. The look is redone in full by the next `configure` (`needsFirstStyle`).
+    func resetForReuse() {
+        // (First: with no grid and `isStyling` set, nothing below can reach the document through `textDidChange`.)
+        grid = nil
+        isStyling = true
+        if hasMarkedText() { unmarkText() }
+        string = ""
+        setSelectedRange(NSRange(location: 0, length: 0))
+        isStyling = false
+        position = TableCellPosition(row: 0, column: 0)
+        isHeader = false
+        cellAlignment = .none
+        analysis = Self.emptyAnalysis
+        lastHidden = []
+        focused = false
+        needsFirstStyle = true
+        isNamed = false
+        frame = NSRect(x: 0, y: 0, width: 100, height: 30)
+        textContainer?.containerSize = NSSize(width: 100, height: CGFloat.greatestFiniteMagnitude)
+    }
+
+    /// Takes the view's own text system apart (storage → layout manager): a cell text view that was never in a window otherwise leaves
+    /// them alive after it is gone (see `TableGridView.deinit`). The view is not used again.
+    func takeTextSystemApart() {
+        if let layout = layoutManager { textStorage?.removeLayoutManager(layout) }
+    }
+
     // MARK: Measuring
 
     var naturalWidth: CGFloat {
@@ -173,9 +223,28 @@ final class TableCellView: NSTextView, NSTextViewDelegate {
 
     func height(forColumnWidth width: CGFloat, minLine: CGFloat) -> CGFloat {
         guard let lm = layoutManager, let tc = textContainer else { return minLine + 2 * GridMetrics.padY }
-        tc.containerSize = NSSize(width: max(1, width - 2 * GridMetrics.padX), height: CGFloat.greatestFiniteMagnitude)
+        tc.containerSize = NSSize(width: Self.containerWidth(forColumnWidth: width), height: CGFloat.greatestFiniteMagnitude)
         lm.ensureLayout(for: tc)
         return max(lm.usedRect(for: tc).height, minLine) + 2 * GridMetrics.padY
+    }
+
+    static func containerWidth(forColumnWidth width: CGFloat) -> CGFloat { max(1, width - 2 * GridMetrics.padX) }
+
+    /// What the text laid out for a column `width` wide took: the height of the used rect (what `height(forColumnWidth:minLine:)`
+    /// reads, before the minimum line and the padding), and, when all of it is on one line, that line's width (0 for no text).
+    /// The same calls as `height(forColumnWidth:minLine:)`, so a height made from `usedHeight` is the height that would return.
+    func fit(forColumnWidth width: CGFloat) -> (usedHeight: CGFloat, oneLineWidth: CGFloat?) {
+        guard let lm = layoutManager, let tc = textContainer else { return (0, nil) }
+        tc.containerSize = NSSize(width: Self.containerWidth(forColumnWidth: width), height: CGFloat.greatestFiniteMagnitude)
+        lm.ensureLayout(for: tc)
+        let usedHeight = lm.usedRect(for: tc).height
+        let glyphs = lm.numberOfGlyphs
+        if glyphs == 0 { return (usedHeight, 0) }
+        // (A text that ends in a line break has a second, empty line: not one line.)
+        guard lm.extraLineFragmentTextContainer == nil else { return (usedHeight, nil) }
+        var first = NSRange(location: 0, length: 0)
+        let used = lm.lineFragmentUsedRect(forGlyphAt: 0, effectiveRange: &first)
+        return (usedHeight, NSMaxRange(first) >= glyphs ? used.width : nil)
     }
 
     // MARK: Superview
@@ -356,12 +425,58 @@ final class TableGridView: NSView {
     /// Weak: during teardown a focused cell can resign after the overlay (owned by the coordinator) is gone.
     weak var overlay: TableOverlay?
     private(set) var model: TableModel
+    /// The cell views, row by row. Empty while the grid sleeps (`isAsleep`): call `wake()` first to reach a cell.
     private(set) var cells: [[TableCellView]] = []
     /// Position among the document's grid tables.
     var order = 0
 
-    private var columnWidths: [CGFloat] = []
-    private var rowHeights: [CGFloat] = []
+    /// A sleeping grid has no cell views: it keeps its model and every size (column widths, row heights, table size, total height,
+    /// the width it was measured for), which the overlay's one measuring cell keeps up to date (`relayout`). A grid is made asleep and
+    /// woken (`wake`, cells made or taken from the overlay's pool and configured, `relayout`) only before it goes into the text view;
+    /// it goes back to sleep far from the screen (`TableOverlay.updateAttachment`). Never asleep while it has the keyboard or is in
+    /// the view hierarchy.
+    private(set) var isAsleep = true
+    /// Cell views made ahead for a sleeping grid that has come near the screen (`warm`), row by row in one list, each configured for
+    /// `model` and the current style and in no view yet. `wake()` takes them, so what is left for it is to put them in and lay out.
+    /// Dropped when the model or the style changes, when the grid goes far again, and when the window closes.
+    private(set) var warmCells: [TableCellView] = []
+    /// What a sleeping grid keeps of one cell between measurements, so that a change of the column width alone (a window resize)
+    /// neither analyses nor styles it again.
+    private struct SleepingCell {
+        /// The cell's natural width as the measurer found it.
+        var natural: CGFloat
+        /// The cell's styled text as the measurer made it, for laying out again at another width: kept only once the text has taken
+        /// more than one line or had to be styled again for a layout, since a text on one line is rarely laid out again
+        /// (`knownUsedHeight`) and a styled text is about 2.5 KB a cell. Never for an empty text or one that ends in a line break:
+        /// their layout also reads the view's typing attributes.
+        var text: NSAttributedString?
+        /// The column width of the last layout (negative: none yet), the used height it gave, and, when the text was all on one
+        /// line there, that line's width.
+        var width: CGFloat = -1
+        var usedHeight: CGFloat = 0
+        var oneLineWidth: CGFloat?
+
+        /// The used height at column width `w`, when the last layout says it without another: the same width, or a text that was
+        /// on one line and still fits on one (a line is as tall whatever room is left beside it). The line must fit with a point
+        /// to spare; anything closer is laid out.
+        func knownUsedHeight(forColumnWidth w: CGFloat) -> CGFloat? {
+            guard width >= 0 else { return nil }
+            if w == width { return usedHeight }
+            if let line = oneLineWidth, TableCellView.containerWidth(forColumnWidth: w) >= ceil(line) + 1 { return usedHeight }
+            return nil
+        }
+    }
+
+    /// While asleep: what the measurer found for each cell of the current model in the current style (nil: measure again in full).
+    /// Dropped whenever the model or the style changes (`apply`, `restyleAllCells`) and when the grid wakes or sleeps, never looked
+    /// up by a cell's text: it is the grid's own model's, position by position.
+    private var sleepingCells: [[SleepingCell]]?
+
+    /// Sleeping cells whose styled text is kept (tests).
+    var keptSleepingTexts: Int { sleepingCells?.joined().filter { $0.text != nil }.count ?? 0 }
+
+    private(set) var columnWidths: [CGFloat] = []
+    private(set) var rowHeights: [CGFloat] = []
     private(set) var tableSize = CGSize.zero
     private(set) var totalHeight: CGFloat = GridMetrics.top + GridMetrics.bottom
     private(set) var maxTableWidth: CGFloat = 0
@@ -395,7 +510,7 @@ final class TableGridView: NSView {
     /// leaves its text storage and layout manager alive after it is gone (211 of 1,060 cells' on `bench.md`, measured in
     /// `EditorLifetimeTests`), and a grid far from the screen is never in one.
     deinit {
-        let systems = cells.joined().compactMap { cell in cell.layoutManager.map { (cell.textStorage, $0) } }
+        let systems = (cells.joined() + warmCells).compactMap { cell in cell.layoutManager.map { (cell.textStorage, $0) } }
         for (storage, layout) in systems { storage?.removeLayoutManager(layout) }
     }
 
@@ -404,6 +519,13 @@ final class TableGridView: NSView {
     // MARK: Model → views
 
     func apply(model new: TableModel, forceRestyle: Bool = false) {
+        if isAsleep {
+            // No views to bring in line: the sizes are measured again by the next `relayout`.
+            dropWarmCells()
+            model = new
+            sleepingCells = nil
+            return
+        }
         let focusBefore = focusedPosition
         model = new
         isReconciling = true
@@ -415,12 +537,12 @@ final class TableGridView: NSView {
             }
         }
         // Rows and columns beyond the new shape go; missing ones are created.
-        while cells.count > new.rowCount { cells.removeLast().forEach { $0.removeFromSuperview() } }
+        while cells.count > new.rowCount { cells.removeLast().forEach { discard($0) } }
         for r in 0..<new.rowCount {
             if r >= cells.count { cells.append([]) }
-            while cells[r].count > new.columnCount { cells[r].removeLast().removeFromSuperview() }
+            while cells[r].count > new.columnCount { discard(cells[r].removeLast()) }
             while cells[r].count < new.columnCount {
-                let cell = TableCellView.make()
+                let cell = overlay?.dequeueCell() ?? TableCellView.make()
                 cell.grid = self
                 addSubview(cell)
                 cell.stopWatchingEveryViewsFrame()     // (AppKit's watch of every view's frame for a text view outside a clip view)
@@ -437,7 +559,14 @@ final class TableGridView: NSView {
         needsDisplay = true
     }
 
+    /// A cell view this grid no longer shows goes back to the overlay's pool (or is taken apart when there is no overlay).
+    private func discard(_ cell: TableCellView) {
+        cell.removeFromSuperview()
+        if let overlay { overlay.recycle(cell) } else { cell.takeTextSystemApart() }
+    }
+
     func restyleAllCells() {
+        if isAsleep { dropWarmCells(); sleepingCells = nil; return }      // (measured again, with the new style, by the next `relayout`)
         for row in cells { for cell in row { cell.restyleCell(reanalyze: false) } }
         needsDisplay = true
     }
@@ -445,11 +574,74 @@ final class TableGridView: NSView {
     // MARK: Layout
 
     /// Sizes columns and rows for `maxTableWidth` and positions the cells. Returns true when the height changed.
+    /// Awake, the cells measure themselves; asleep, the overlay's one measuring cell is configured as each cell would be (`configure`
+    /// → `naturalWidth` / `height(forColumnWidth:minLine:)`, the same calls), so the sizes are the same either way (`GridSleepTests`).
     @discardableResult
     func relayout(maxTableWidth width: CGFloat) -> Bool {
         maxTableWidth = width
-        guard cells.count == rowCount, cells.allSatisfy({ $0.count == columnCount }) else { return false }
-        let natural = (0..<columnCount).map { c in (0..<rowCount).map { cells[$0][c].naturalWidth }.max() ?? 0 }
+        let naturals: [[CGFloat]]
+        let cellHeight: (Int, Int, CGFloat, CGFloat) -> CGFloat
+        var kept: [[SleepingCell]] = []
+        if isAsleep {
+            guard let overlay else { return false }
+            let measurer = overlay.measurer
+            overlay.counts.asleepMeasures += 1
+            // The measurer's styled text of the cell it shows, when that text lays out as the cell's own would from the storage alone:
+            // an empty text, or one that ends in a line break, also gets an extra line fragment from the view's typing attributes,
+            // which are the last configured cell's, so such a cell is configured whenever it is laid out.
+            func styledText() -> NSAttributedString? {
+                guard let storage = measurer.textStorage, storage.length > 0, !Self.endsInLineBreak(storage.string) else { return nil }
+                return NSAttributedString(attributedString: storage)
+            }
+            // (A full measure styles each cell once; the styled texts serve the heights below, which need the column widths first.)
+            var styled: [[NSAttributedString?]]?
+            if let known = sleepingCells, known.count == rowCount, known.allSatisfy({ $0.count == columnCount }) {
+                kept = known
+            } else {
+                overlay.counts.asleepStylings += rowCount * columnCount
+                var texts: [[NSAttributedString?]] = []
+                for r in 0..<rowCount {
+                    var row: [SleepingCell] = [], rowTexts: [NSAttributedString?] = []
+                    for c in 0..<columnCount {
+                        configureMeasurer(measurer, r, c)
+                        row.append(SleepingCell(natural: measurer.naturalWidth))
+                        rowTexts.append(styledText())
+                    }
+                    kept.append(row); texts.append(rowTexts)
+                }
+                styled = texts
+            }
+            naturals = kept.map { $0.map(\.natural) }
+            cellHeight = { r, c, w, minLine in
+                // Known without a layout: the column kept its width, or the cell's one line still fits.
+                if let known = kept[r][c].knownUsedHeight(forColumnWidth: w) { return max(known, minLine) + 2 * GridMetrics.padY }
+                var text = kept[r][c].text ?? styled?[r][c]
+                var styledNow = false
+                if let text {
+                    measurer.textStorage?.setAttributedString(text)
+                } else {
+                    // An empty cell (once: nothing fits in less), or a one-line cell whose column has become too narrow for it, or
+                    // nearly (once: its text is kept below).
+                    overlay.counts.asleepStylings += 1
+                    self.configureMeasurer(measurer, r, c)
+                    text = styledText()
+                    styledNow = true
+                }
+                overlay.counts.asleepLayouts += 1
+                let fit = measurer.fit(forColumnWidth: w)
+                kept[r][c].width = w
+                kept[r][c].usedHeight = fit.usedHeight
+                kept[r][c].oneLineWidth = fit.oneLineWidth
+                if fit.oneLineWidth == nil || styledNow { kept[r][c].text = text }
+                return max(fit.usedHeight, minLine) + 2 * GridMetrics.padY
+            }
+        } else {
+            guard cells.count == rowCount, cells.allSatisfy({ $0.count == columnCount }) else { return false }
+            overlay?.counts.awakeMeasures += 1
+            naturals = cells.map { $0.map(\.naturalWidth) }
+            cellHeight = { [unowned self] r, c, w, minLine in self.cells[r][c].height(forColumnWidth: w, minLine: minLine) }
+        }
+        let natural = (0..<columnCount).map { c in (0..<rowCount).map { naturals[$0][c] }.max() ?? 0 }
         // Many columns shrink below the usual minimum (and wrap) rather than run off the edge of the text column.
         let minimum = max(GridMetrics.narrowestColumn, min(GridMetrics.minColumn, width / CGFloat(max(1, columnCount))))
         columnWidths = TableLayout.columnWidths(natural: natural.map { Double($0) }, available: Double(width),
@@ -457,17 +649,21 @@ final class TableGridView: NSView {
         guard let styler else { return false }
         let minLine = styler.cellLineHeight
         rowHeights = (0..<rowCount).map { r in
-            (0..<columnCount).map { cells[r][$0].height(forColumnWidth: columnWidths[$0], minLine: minLine) }.max() ?? (minLine + 2 * GridMetrics.padY)
+            (0..<columnCount).map { cellHeight(r, $0, columnWidths[$0], minLine) }.max() ?? (minLine + 2 * GridMetrics.padY)
         }
-        var y = GridMetrics.top
-        for r in 0..<rowCount {
-            var x = GridMetrics.leftGutter
-            for c in 0..<columnCount {
-                let frame = NSRect(x: x, y: y, width: columnWidths[c], height: rowHeights[r])
-                if cells[r][c].frame != frame { cells[r][c].frame = frame }
-                x += columnWidths[c]
+        if isAsleep {
+            sleepingCells = kept           // (with the heights just laid out, for the next width)
+        } else {
+            var y = GridMetrics.top
+            for r in 0..<rowCount {
+                var x = GridMetrics.leftGutter
+                for c in 0..<columnCount {
+                    let frame = NSRect(x: x, y: y, width: columnWidths[c], height: rowHeights[r])
+                    if cells[r][c].frame != frame { cells[r][c].frame = frame }
+                    x += columnWidths[c]
+                }
+                y += rowHeights[r]
             }
-            y += rowHeights[r]
         }
         tableSize = CGSize(width: columnWidths.reduce(0, +), height: rowHeights.reduce(0, +))
         let total = GridMetrics.top + tableSize.height + GridMetrics.bottom
@@ -476,6 +672,95 @@ final class TableGridView: NSView {
         needsDisplay = true
         window?.invalidateCursorRects(for: self)
         return changed
+    }
+
+    private static func endsInLineBreak(_ s: String) -> Bool {
+        guard let last = s.utf16.last else { return false }
+        return last == 10 || last == 13 || last == 0x85 || last == 0x2028 || last == 0x2029 || last == 0x0C || last == 0x0B
+    }
+
+    /// The measurer shows cell (r, c) as that cell's own view would, unfocused (a grid with the keyboard never sleeps).
+    private func configureMeasurer(_ measurer: TableCellView, _ r: Int, _ c: Int) {
+        measurer.configure(position: TableCellPosition(row: r, column: c), text: model.cell(r, c), header: r == 0,
+                           alignment: model.alignments[c], force: true)
+    }
+
+    // MARK: Sleeping
+
+    /// True while a cell has the keyboard or input-method text: such a grid stays awake and in the view hierarchy.
+    var holdsKeyboard: Bool {
+        hasFocus || cells.contains { row in row.contains { $0.hasMarkedText() || ($0.window != nil && $0.window?.firstResponder === $0) } }
+    }
+
+    /// Makes the cell views (from the overlay's pool when it has some) and measures with them: the code a new grid ran before grids
+    /// slept. Sizes come out as they were measured asleep (`GridSleepTests`); returns true if the height did change after all, and the
+    /// caller then tells the overlay (`heightsChanged`) once it is done with the grids.
+    @discardableResult
+    func wake() -> Bool {
+        guard isAsleep, let overlay else { return false }
+        isAsleep = false
+        sleepingCells = nil
+        overlay.counts.wakes += 1
+        // The cells made ahead go in first; `apply` makes the ones still missing and finds nothing to do for these.
+        let columns = max(1, columnCount)
+        for (k, cell) in warmCells.enumerated() {
+            if k % columns == 0 { cells.append([]) }
+            addSubview(cell)
+            cell.stopWatchingEveryViewsFrame()
+            cells[cells.count - 1].append(cell)
+        }
+        warmCells = []
+        apply(model: model)
+        return relayout(maxTableWidth: maxTableWidth)
+    }
+
+    /// Cells this sleeping grid still lacks before `wake()` has none to make.
+    var cellsLeftToWarm: Int { isAsleep ? max(0, rowCount * columnCount - warmCells.count) : 0 }
+
+    /// Makes and configures up to `limit` more of a sleeping grid's cells ahead of its wake, without putting them in a view or
+    /// measuring anything: `TableOverlay` spreads the cost of waking a grid that comes near the screen over several steps this way.
+    /// Returns how many it made.
+    @discardableResult
+    func warm(cells limit: Int) -> Int {
+        guard isAsleep, let overlay, columnCount > 0 else { return 0 }
+        let total = rowCount * columnCount
+        isReconciling = true          // (a cell showing its markers for the first time must not measure the grid: it is asleep)
+        defer { isReconciling = false }
+        var made = 0
+        while made < limit, warmCells.count < total {
+            let r = warmCells.count / columnCount, c = warmCells.count % columnCount
+            let cell = overlay.dequeueCell()
+            cell.grid = self
+            cell.stopWatchingEveryViewsFrame()
+            cell.configure(position: TableCellPosition(row: r, column: c), text: model.cell(r, c), header: r == 0, alignment: model.alignments[c])
+            warmCells.append(cell)
+            made += 1
+        }
+        return made
+    }
+
+    /// Gives the cells made ahead back (the table or the style changed, the grid is far again, or the window is closing).
+    func dropWarmCells() {
+        let views = warmCells
+        warmCells = []
+        for cell in views { if let overlay { overlay.recycle(cell) } else { cell.takeTextSystemApart() } }
+    }
+
+    /// Gives the cell views back to the overlay's pool. Never while the grid is in a view (it would be drawn without its cells), and
+    /// not while it has the keyboard, unless `force` (the window is closing).
+    func sleep(force: Bool = false) {
+        guard !isAsleep, superview == nil, force || !holdsKeyboard else { return }
+        let views = Array(cells.joined())
+        cells = []
+        isAsleep = true
+        sleepingCells = nil
+        focusedPosition = nil
+        hoverRow = nil; hoverColumn = nil; hoverAdd = nil; pointerInside = false; drag = nil
+        overlay?.counts.sleeps += 1
+        for cell in views {
+            cell.removeFromSuperview()
+            if let overlay { overlay.recycle(cell) } else { cell.takeTextSystemApart() }
+        }
     }
 
     var tableRect: NSRect { NSRect(x: GridMetrics.leftGutter, y: GridMetrics.top, width: tableSize.width, height: tableSize.height) }
@@ -731,6 +1016,7 @@ final class TableGridView: NSView {
     // MARK: Focus and navigation
 
     func focus(_ p: TableCellPosition, selection: NSRange? = nil, atEnd: Bool = false) {
+        if wake() { overlay?.heightsChanged() }                 // (a grid far from the screen has no cells)
         guard cells.indices.contains(p.row), cells[p.row].indices.contains(p.column) else { return }
         let cell = cells[p.row][p.column]
         if cell.window == nil { overlay?.attach(self) }        // (a grid far from the screen is out of the view hierarchy)
@@ -861,7 +1147,10 @@ final class TableGridView: NSView {
         NSRect(x: t.minX, y: t.minY, width: t.width, height: rowHeights[0]).fill()
         if let r = hoverRow, drag == nil { accent.withAlphaComponent(0.05).setFill(); rowRect(r).fill() }
         if let c = hoverColumn, drag == nil { accent.withAlphaComponent(0.05).setFill(); columnRect(c).fill() }
-        for pos in highlighted where model.contains(pos) { p.selection.nsColor.setFill(); cells[pos.row][pos.column].frame.fill() }
+        // (A sleeping grid is never in a window, so never drawn; the index checks are for a draw asked for by hand.)
+        for pos in highlighted where model.contains(pos) && pos.row < cells.count && pos.column < cells[pos.row].count {
+            p.selection.nsColor.setFill(); cells[pos.row][pos.column].frame.fill()
+        }
         if let d = drag {
             accent.withAlphaComponent(0.13).setFill()
             (d.isRow ? rowRect(d.index) : columnRect(d.index)).fill()
