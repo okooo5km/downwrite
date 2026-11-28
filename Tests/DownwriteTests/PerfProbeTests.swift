@@ -654,4 +654,54 @@ extension PerfProbeTests {
         print("PROBE: E3c cache on this document: \(cells.count) cells, \(cache.count) texts, \(cache.units) units, heap +\(held) bytes; the editor's own: \(o.cellAnalysisCache.count) texts, \(o.cellAnalysisCache.units) units")
         withExtendedLifetime((cache, analysed)) {}
     }
+
+    /// E4a: CPU per partial redraw of the `[TOC]` card of the document (20 pt strips at 2x, each clipped as AppKit clips a
+    /// partial redraw), measuring every row as before, with nothing measured yet, and with the sizes kept.
+    func testTOCCardStripDraw() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["DW_PERF"] != nil)
+        let rows = MarkdownAnalyzer.analyze(try benchText()).tableOfContents.rows
+        let palette = Palette.palette(for: .light), font = NSFont.systemFont(ofSize: 15)
+        func make() -> TOCCardView {
+            let c = TOCCardView(palette: palette, font: font)
+            c.apply(rows: rows, palette: palette, font: font)
+            c.frame = NSRect(x: 0, y: 0, width: 720, height: c.cardHeight)
+            return c
+        }
+        let size = make().bounds.size
+        let w = Int(size.width) * 2, h = Int(size.height) * 2
+        let rep = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8, samplesPerPixel: 4,
+                                                 hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: w * 4, bitsPerPixel: 32))
+        let cg = try XCTUnwrap(NSGraphicsContext(bitmapImageRep: rep)).cgContext
+        cg.translateBy(x: 0, y: CGFloat(h)); cg.scaleBy(x: 2, y: -2)
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: cg, flipped: true)
+        var strips: [NSRect] = [], y: CGFloat = 7
+        while y + 20 <= size.height { strips.append(NSRect(x: 0, y: y, width: size.width, height: 20)); y += 20 }
+        /// Median CPU ms of one strip draw over `passes` passes down the card.
+        func perStrip(passes: Int, _ card: () -> TOCCardView) -> (ms: Double, measured: Double) {
+            var times: [Double] = [], measured = 0
+            for _ in 0..<passes {
+                let c = card(), before = c.rowsMeasured
+                for strip in strips {
+                    cg.saveGState(); cg.clip(to: strip)
+                    let c0 = threadCPUSeconds()
+                    c.draw(strip)
+                    times.append(threadCPUSeconds() - c0)
+                    cg.restoreGState()
+                }
+                measured += c.rowsMeasured - before
+            }
+            return (median(times) * 1000, Double(measured) / Double(passes * strips.count))
+        }
+        _ = perStrip(passes: 2) { make() }
+        let old = perStrip(passes: 12) { let c = make(); c.measuresEveryRowOnDraw = true; return c }
+        let cold = perStrip(passes: 12) { make() }
+        let kept = make()
+        _ = perStrip(passes: 1) { kept }
+        let warm = perStrip(passes: 12) { kept }
+        print(String(format: "PERF: toc-card rows=%d card=%.0fx%.0f strips=%d", rows.count, size.width, size.height, strips.count))
+        print(String(format: "PERF: toc-card strip draw cpu_ms median: every row measured %.3f (%.1f rows a draw) | first time %.3f (%.2f rows) | sizes kept %.3f (%.2f rows)",
+                     old.ms, old.measured, cold.ms, cold.measured, warm.ms, warm.measured))
+    }
 }

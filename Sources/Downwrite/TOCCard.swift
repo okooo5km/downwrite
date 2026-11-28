@@ -68,9 +68,14 @@ final class TOCCardView: NSView {
     /// Takes new content; redraws only when something changed (typing outside the headings must not touch the card).
     func apply(rows newRows: [TOCRow], palette newPalette: Palette, font newFont: NSFont) {
         var changed = false
-        if rows != newRows { rows = newRows; rebuildElements(); changed = true }
+        if rows != newRows { rows = newRows; rebuildElements(); titleSizes = []; changed = true }
         if palette != newPalette { palette = newPalette; changed = true }
-        if !font.isEqual(newFont) { font = newFont; changed = true }
+        if !font.isEqual(newFont) {
+            font = newFont
+            titleSizes = []
+            fontLineHeight = NSLayoutManager().defaultLineHeight(for: newFont)
+            changed = true
+        }
         if changed {
             needsDisplay = true
             window?.invalidateCursorRects(for: self)
@@ -99,6 +104,50 @@ final class TOCCardView: NSView {
 
     // MARK: Drawing
 
+    /// Rows whose title was measured (`size(withAttributes:)`) since the card was made: a counter for tests and probes.
+    private(set) var rowsMeasured = 0
+    /// Test seam: draw as the card did before E4a, measuring every row's title on every draw and keeping nothing. The reference
+    /// the pixel tests compare with, and the probe's "before".
+    var measuresEveryRowOnDraw = false
+    /// Each row's measured title, by row index; nil until a draw needs it. A size depends on the title and the font only, so
+    /// `apply` empties it when the rows or the font change (never for a palette or a width).
+    private var titleSizes: [NSSize?] = []
+    /// The font's own line height, for `drawSlack`.
+    private lazy var fontLineHeight: CGFloat = NSLayoutManager().defaultLineHeight(for: font)
+
+    /// How far above and below its row a title's box is allowed to reach and still be found by a partial redraw. The box is the
+    /// measured line, centred in the row: it stays inside the row unless the line is taller than the row (a fallback font for
+    /// another script, or a font with a very tall line), and then it sticks out by half the difference on each side. Half a row
+    /// (or half the font's own line, if that is more) covers the font's own line whatever its height and a fallback font's line up
+    /// to twice the row's height, 3.2 times the font size.
+    private var drawSlack: CGFloat { max(rowHeight, fontLineHeight) / 2 }
+
+    /// The rows a redraw of `dirtyRect` has to look at: those whose row, grown by `drawSlack`, touches it. Rows are a fixed
+    /// height, so this is arithmetic; whether a row is really drawn is still decided by its measured box, as before.
+    func rowsToDraw(in dirtyRect: NSRect) -> Range<Int> {
+        let count = lineCount
+        if measuresEveryRowOnDraw { return 0..<count }
+        let h = rowHeight, slack = drawSlack
+        guard h > 0, dirtyRect.height > 0 else { return 0..<0 }
+        // Row k spans [pad + k·h, pad + (k+1)·h); grown by the slack it touches the rect when its top is under the rect's bottom
+        // and its bottom is over the rect's top (strictly, as `intersects` is).
+        let first = Int(floor((dirtyRect.minY - slack - Self.verticalPadding) / h))
+        let last = Int(ceil((dirtyRect.maxY + slack - Self.verticalPadding) / h)) - 1
+        let lo = max(0, first), hi = min(count - 1, last)
+        return lo <= hi ? lo..<(hi + 1) : 0..<0
+    }
+
+    private func titleSize(_ text: String, row index: Int, attributes: [NSAttributedString.Key: Any]) -> NSSize {
+        if !measuresEveryRowOnDraw, index < titleSizes.count, let size = titleSizes[index] { return size }
+        rowsMeasured += 1
+        let size = (text as NSString).size(withAttributes: attributes)
+        if !measuresEveryRowOnDraw {
+            if titleSizes.count != lineCount { titleSizes = Array(repeating: nil, count: lineCount) }
+            titleSizes[index] = size
+        }
+        return size
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         let card = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: Self.cornerRadius, yRadius: Self.cornerRadius)
         palette.codeBackground.nsColor.setFill()
@@ -113,15 +162,17 @@ final class TOCCardView: NSView {
             let r = rowRect(index)
             let x = Self.horizontalPadding + CGFloat(depth) * Self.indent
             let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .paragraphStyle: style]
-            let size = (text as NSString).size(withAttributes: attrs)
+            let size = titleSize(text, row: index, attributes: attrs)
             let box = NSRect(x: x, y: r.minY + (r.height - size.height) / 2, width: max(0, bounds.width - x - Self.horizontalPadding), height: size.height)
             guard box.width > 0, box.intersects(dirtyRect) else { return }
             (text as NSString).draw(with: box, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attrs)
         }
+        let visible = rowsToDraw(in: dirtyRect)
         if rows.isEmpty {
-            draw("No headings", row: 0, depth: 0, color: palette.secondaryText.nsColor)
+            if visible.contains(0) { draw("No headings", row: 0, depth: 0, color: palette.secondaryText.nsColor) }
         } else {
-            for (k, row) in rows.enumerated() {
+            for k in visible {
+                let row = rows[k]
                 let blank = row.title.isEmpty
                 draw(blank ? "Untitled" : row.title, row: k, depth: row.depth,
                      color: blank ? palette.secondaryText.nsColor : palette.text.nsColor)

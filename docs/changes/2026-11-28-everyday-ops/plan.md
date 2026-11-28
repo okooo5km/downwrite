@@ -418,8 +418,7 @@ count analyses and hits together.
 | delete all | 11.3 | 10.7 | |
 | undo of delete all | 393.9 | 327.4 | 25, 1,060 → 25, 0 (1,060 hits) |
 
-The real-app longest blocks are measured separately. E4a (the `[TOC]` card) is not done in this sitting: nothing of it is
-changed, and its probe (`TOCCardView.draw` of a 20 pt strip) is not written.
+The real-app longest blocks are measured separately.
 
 ### E4. `[TOC]` card: draw what is visible, and shrink its surface
 
@@ -428,6 +427,53 @@ call. (b) Spike (one hour): what makes Core Animation back the card with a drawa
 row-band subviews of at most a few hundred points, only the bands near the screen in the hierarchy; measure IOSurface with vmmap.
 Kept only if the surface total drops by at least 6 MB with the card on screen, and the card looks the same pixel for pixel, clicks
 and VoiceOver rows unchanged (`TOCCard` tests). If not, record and leave the card as it is.
+
+#### E4a as built
+
+**What it did.** `TOCCardView.draw` ran every row through `size(withAttributes:)` to place its box, and only then asked whether
+the box touched the dirty rect: 62 measurements a draw on `bench.md`, for the one or two rows a scroll step uncovers.
+
+**What it does now.** Rows are a fixed height, so `rowsToDraw(in:)` is arithmetic: the rows whose row, grown by `drawSlack` above
+and below, touches the dirty rect. Only those are measured, and whether each is drawn is still decided by its measured box, the
+test the old drawing made. The slack is there because a box is the measured line centred in its row and sticks out of the row when
+the line is taller than it (a fallback font for another script; a font with a very tall line): half a row, or half the font's own
+line height if that is more. That covers the font's own line whatever its height (Zapfino's is taller than two rows, and is a
+test) and a fallback font's line up to twice the row's height, 3.2 times the font size; a fallback line taller than that would be
+missed by a partial redraw of the next row but one (not measured which fallback fonts, if any, are that tall). A measured size is kept per row (`titleSizes`, filled as rows are drawn) and dropped when the rows or the font change; a
+palette or a width changes no size. So a scroll down the card measures each row once and a second pass none. Nothing else reads a
+title's width: click targets and the VoiceOver frames are the row rectangles, full width, as before.
+
+Seams: `rowsMeasured` (counter), `measuresEveryRowOnDraw` (the old drawing: every row, nothing kept; the tests' reference and the
+probe's "before").
+
+**Departure from the brief.** "A full draw against the union of 20 pt strip draws" is not pixel-identical for the *old* drawing
+either: CoreText rasterises a line cut by the clip a little differently, 12 of 1.26 million pixels at 20 pt strips (1x), all at
+glyph edges on strip boundaries. So the tests compare like with like, the new drawing against the old for the same rects, byte for
+byte, and against one full draw only loosely (under 250 pixels; a missing row is more).
+
+**Tests** (`TOCCardTests`, 7 more; a 62-row card on its own, with a blank heading, titles too long for the column, CJK, Thai, an
+emoji and combining marks, drawn into a bitmap with the context clipped to each rect as AppKit clips a partial redraw): a full
+redraw, light and dark, 1x and 2x, and the "No headings" card are byte for byte the reference's, also drawn a second time from the
+kept sizes; strips of 1, 7, 20, 24, 33 and 100 pt at several offsets against the rows, 1x and 2x, are the reference's for the same
+strips, and each 20 pt strip alone on a card that has drawn nothing; a Zapfino card (a line taller than the row) in strips; a 20 pt
+strip measures at most 3 rows wherever it is, a pass over the card measures each row once, a second pass and a rect off the rows
+none; a palette and a width measure nothing, a font and new rows measure again, each equal to a fresh card; which heading a click
+selects at the top edge, in the top and bottom padding, at each row's top edge, just above its bottom edge, exactly between two
+rows and in the left and right padding, before any draw, after a strip and after a full draw; the VoiceOver rows (count, labels,
+role, parent, frame of each of the 62 rows, press) at the same three moments.
+
+**Mutations, run and seen to fail:**
+
+- every row measured (`rowsToDraw` returns all rows): the counter test, 149 assertions; the pixel tests pass, as they should;
+- the range one row short at the bottom (`- 2` for `- 1`): 4 tests, 60 assertions (full redraw, strips, Zapfino, kept sizes);
+- the range one row short at the top (`first + 1`): the same 4 tests, 62 assertions;
+- no slack: the Zapfino test alone (3 assertions); nothing else has a line taller than its row;
+- sizes not dropped on a font change: the kept-sizes test (3 assertions).
+
+**Probe** (`PerfProbeTests.testTOCCardStripDraw`; debug build, the 62 rows of `bench.md` at 15 pt, 720×1,508 pt, 75 strips of 20 pt
+at 2x, median CPU ms of one strip's `draw`): every row measured **0.743** (62 rows a draw); now, nothing measured yet **0.050**
+(0.83 rows a draw); with the sizes kept **0.042** (0 rows). What is left is the card's fill and stroke and drawing the one or two
+titles.
 
 ### E5. Corner resize below the column width (cause 3)
 
