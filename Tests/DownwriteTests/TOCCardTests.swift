@@ -128,6 +128,26 @@ final class TOCCardTests: XCTestCase {
         XCTAssertEqual(h.textView.selectedRange().location, NSMaxRange(h.coordinator.analysis.headings[1].range))
     }
 
+    /// VoiceOver puts its cursor where AppKit says a row is on the screen, and AppKit works that out from the frame in the parent's
+    /// space, which has its origin at the bottom left though the card is flipped: the rows were reported mirrored top to bottom.
+    func testVoiceOverFindsEachRowWhereItIsDrawn() async throws {
+        let h = make()
+        let c = try XCTUnwrap(card(h))
+        _ = await settled(h)
+        XCTAssertEqual(c.superview, h.textView)
+        let kids = try XCTUnwrap(c.accessibilityChildren() as? [TOCRowElement])
+        XCTAssertEqual(kids.count, 3)
+        for (k, kid) in kids.enumerated() {
+            let drawn = NSAccessibility.screenRect(fromView: c, rect: c.rowRect(k))
+            let told = kid.accessibilityFrame()
+            XCTAssertEqual(told.minX, drawn.minX, accuracy: 0.5, "row \(k)")
+            XCTAssertEqual(told.minY, drawn.minY, accuracy: 0.5, "row \(k)")
+            XCTAssertEqual(told.width, drawn.width, accuracy: 0.5, "row \(k)")
+            XCTAssertEqual(told.height, drawn.height, accuracy: 0.5, "row \(k)")
+        }
+        XCTAssertGreaterThan(kids[0].accessibilityFrame().minY, kids[2].accessibilityFrame().minY, "the first row is the highest on the screen")
+    }
+
     func testRowsHaveAPointingHandCursorRect() throws {
         let h = make()
         let c = try XCTUnwrap(card(h))
@@ -452,7 +472,7 @@ final class TOCCardTests: XCTestCase {
             XCTAssertTrue(kids.allSatisfy { $0.accessibilityRole() == .button }, note)
             XCTAssertTrue(kids.allSatisfy { ($0.accessibilityParent() as? TOCCardView) === card }, note)
             for (k, kid) in kids.enumerated() {
-                XCTAssertEqual(kid.accessibilityFrameInParentSpace(), card.rowRect(k), "row \(k)'s frame, \(note)")
+                XCTAssertEqual(kid.accessibilityFrameInParentSpace(), card.accessibilityRowRect(k), "row \(k)'s frame, \(note)")
             }
             selected = []
             XCTAssertTrue(kids[47].accessibilityPerformPress())

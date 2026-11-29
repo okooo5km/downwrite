@@ -241,8 +241,15 @@ final class TOCCardView: NSView {
     // MARK: Accessibility
 
     override func accessibilityChildren() -> [Any]? {
-        for (k, e) in elements.enumerated() { e.setAccessibilityFrameInParentSpace(rowRect(k)) }
+        for (k, e) in elements.enumerated() { e.setAccessibilityFrameInParentSpace(accessibilityRowRect(k)) }
         return elements
+    }
+
+    /// Row `index` in the space AppKit reads an element's parent-space frame in: the view's bounds with the origin at the bottom
+    /// left, whatever `isFlipped` says. Handing it `rowRect` put VoiceOver's cursor on the row mirrored from top to bottom.
+    func accessibilityRowRect(_ index: Int) -> NSRect {
+        let r = rowRect(index)
+        return NSRect(x: r.minX, y: bounds.height - r.maxY, width: r.width, height: r.height)
     }
 }
 
